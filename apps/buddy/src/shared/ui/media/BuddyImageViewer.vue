@@ -231,6 +231,11 @@ function onKeydown(event: KeyboardEvent) {
   backdrop-filter: blur(12px);
 }
 
+/* Native window controls remain above the preview modal. */
+:root:has(.is-win-native-controls, .is-mac-native-controls) .buddy-image-viewer {
+  padding-top: max(var(--buddy-titlebar-height), env(titlebar-area-height, 0px));
+}
+
 .buddy-image-viewer__stage {
   :deep(.viewer-container) {
     background: transparent;

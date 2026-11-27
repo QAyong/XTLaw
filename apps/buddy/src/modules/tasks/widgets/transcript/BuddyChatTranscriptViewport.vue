@@ -7,6 +7,7 @@ import type {
 import { useTemplateRef } from 'vue'
 import BuddyChatReturnToLatest from './BuddyChatReturnToLatest.vue'
 import BuddyChatVirtualRow from './BuddyChatVirtualRow.vue'
+import { provideChatTranscriptRowRemeasure } from './chatTranscriptPresentation'
 import { useChatTranscriptViewport } from './useChatTranscriptViewport'
 
 const props = defineProps<{
@@ -28,7 +29,7 @@ const emit = defineEmits<{
 
 const root = useTemplateRef<HTMLElement>('root')
 const content = useTemplateRef<HTMLElement>('content')
-const { handle, handleScroll, measureRow, virtualRows, totalHeight, tailOffset } = useChatTranscriptViewport(root, content, {
+const { handle, handleScroll, measureRow, syncRowHeight, virtualRows, totalHeight, tailOffset } = useChatTranscriptViewport(root, content, {
   rows: () => props.rows,
   editingMessageId: () => props.editingMessageId ?? null,
   hasTail: () => props.hasTail ?? false,
@@ -40,6 +41,7 @@ const { handle, handleScroll, measureRow, virtualRows, totalHeight, tailOffset }
   onReaderScrollIntent: () => emit('readerScrollIntent'),
   onScroll: (metrics, options) => emit('scroll', metrics, options),
 })
+provideChatTranscriptRowRemeasure(syncRowHeight)
 defineExpose<BuddyChatTranscriptViewportHandle>(handle)
 </script>
 

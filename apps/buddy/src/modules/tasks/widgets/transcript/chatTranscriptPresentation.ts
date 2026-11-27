@@ -15,6 +15,7 @@ interface ChatTranscriptRowState {
 
 const presentationKey: InjectionKey<ChatTranscriptPresentation> = Symbol('chatTranscriptPresentation')
 const rowStateKey: InjectionKey<ChatTranscriptRowState | null> = Symbol('chatTranscriptRowState')
+const rowRemeasureKey: InjectionKey<(rowKey: string) => void> = Symbol('chatTranscriptRowRemeasure')
 
 export function provideChatTranscriptPresentation(scope: () => string, rowKeys: () => readonly string[]) {
   const values = shallowReactive(new Map<string, Map<string, unknown>>())
@@ -37,6 +38,20 @@ export function provideChatTranscriptPresentation(scope: () => string, rowKeys: 
 export function provideChatTranscriptRowState(rowKey: () => string) {
   const presentation = inject(presentationKey, null)
   provide(rowStateKey, presentation ? { presentation, rowKey, generation: presentation.generation.value } : null)
+}
+
+export function provideChatTranscriptRowRemeasure(remeasure: (rowKey: string) => void) {
+  provide(rowRemeasureKey, remeasure)
+}
+
+export function useChatTranscriptRowRemeasure(): () => void {
+  const row = inject(rowStateKey, null)
+  const remeasure = inject(rowRemeasureKey, null)
+  return () => {
+    if (!row || !remeasure || row.generation !== row.presentation.generation.value)
+      return
+    remeasure(row.rowKey())
+  }
 }
 
 export function useChatTranscriptValue<T>(key: string | (() => string), initialValue: T): Ref<T> {

@@ -3,7 +3,7 @@ import type { Ref, VNode } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, defineComponent, h, nextTick, onBeforeUnmount, shallowRef } from 'vue'
 import BuddyChatPanelGroup from '../BuddyChatPanelGroup.vue'
-import { provideChatTranscriptPresentation, provideChatTranscriptRowState, useChatTranscriptValue } from '../chatTranscriptPresentation'
+import { provideChatTranscriptPresentation, provideChatTranscriptRowRemeasure, provideChatTranscriptRowState, useChatTranscriptRowRemeasure, useChatTranscriptValue } from '../chatTranscriptPresentation'
 
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()))
@@ -213,5 +213,38 @@ describe('transcript presentation lifetime', () => {
     await view.remount()
     expect(view.button().getAttribute('aria-expanded')).toBe('true')
     expect(view.root.querySelectorAll('[data-testid="context-panel-operation"]')).toHaveLength(2)
+  })
+
+  it('ignores stale row remeasure callbacks after switching branches', async () => {
+    const remeasured: string[] = []
+    let triggerRemeasure!: () => void
+    const Remeasurable = defineComponent({
+      setup() {
+        const remeasure = useChatTranscriptRowRemeasure()
+        triggerRemeasure = remeasure
+        return () => h('button', { onClick: remeasure }, 'remeasure')
+      },
+    })
+    const scope = shallowRef('conversation:branch-a')
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      setup() {
+        provideChatTranscriptPresentation(() => scope.value, () => ['first'])
+        provideChatTranscriptRowRemeasure(key => remeasured.push(key))
+        return () => h(Row, { rowKey: 'first' }, () => h(Remeasurable))
+      },
+    })
+    app.mount(root)
+    cleanups.push(() => {
+      app.unmount()
+      root.remove()
+    })
+    triggerRemeasure()
+    expect(remeasured).toEqual(['first'])
+    scope.value = 'conversation:branch-b'
+    await nextTick()
+    triggerRemeasure()
+    expect(remeasured).toEqual(['first'])
   })
 })

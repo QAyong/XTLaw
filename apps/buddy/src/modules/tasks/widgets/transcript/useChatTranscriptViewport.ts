@@ -87,6 +87,8 @@ export function useChatTranscriptViewport(
   let width = 0
   let generation = 0
   let disposed = false
+  let hiddenViewport = false
+  let needsMountedSync = false
   let interactingUntil = 0
   let pointerDragging = false
   let programmaticTop: number | null = null
@@ -120,8 +122,12 @@ export function useChatTranscriptViewport(
       elementScroll(offset, scrollOptions, instance)
     },
     observeElementRect: (instance, callback) => observeElementRect(instance, (rect) => {
-      if (!rect.width || !rect.height)
+      if (!rect.width || !rect.height) {
+        hiddenViewport = true
         return
+      }
+      const restoredFromHidden = hiddenViewport
+      hiddenViewport = false
       const offset = instance.scrollOffset
       if (width && offset !== null && instance.scrollElement && Math.abs(instance.scrollElement.scrollTop - offset) > 1)
         instance.scrollToOffset(offset)
@@ -134,6 +140,12 @@ export function useChatTranscriptViewport(
       else if (width && Math.abs(width - rect.width) > 0.5) {
         layoutAnchor ??= captureScrollAnchor()
         scheduleLayout(layout)
+      }
+      else if (restoredFromHidden || needsMountedSync) {
+        void nextTick(() => {
+          if (!disposed)
+            syncMountedRowHeights()
+        })
       }
       width = rect.width
       callback(rect)
@@ -296,9 +308,10 @@ export function useChatTranscriptViewport(
 
   function rebuildLayout() {
     layoutTimer = undefined
-    if (!readScrollMetrics()) {
+    if (hiddenViewport || !readScrollMetrics()) {
       pendingLayout = null
       layoutAnchor = null
+      needsMountedSync = true
       return
     }
     if (pendingLayout)
@@ -314,10 +327,14 @@ export function useChatTranscriptViewport(
     void nextTick(() => {
       if (disposed || revision !== generation)
         return
-      if (following)
+      syncMountedRowHeights()
+      if (following) {
         scrollToTail()
-      else if (anchor)
+      }
+      else if (anchor) {
         restoreScrollAnchor(anchor)
+        syncMountedRowHeights()
+      }
     })
   }
 
@@ -433,6 +450,72 @@ export function useChatTranscriptViewport(
     readerIntent()
   })
   useEventListener(window, ['pointerup', 'pointercancel', 'blur'], () => pointerDragging = false)
+  useEventListener(document, 'visibilitychange', () => {
+    if (document.visibilityState !== 'visible')
+      return
+    void nextTick(() => {
+      if (!disposed)
+        syncMountedRowHeights()
+    })
+  })
+
+  function syncElementHeight(key: string, element: HTMLElement | undefined): boolean {
+    if (!element?.isConnected || !element.offsetParent || key === replacementGapKey)
+      return false
+    const index = indexes.value.keys.get(key)
+    if (index === undefined)
+      return false
+    const height = element.offsetHeight
+    if (!height)
+      return false
+    const instance = virtualizer.value
+    if (typeof instance.resizeItem !== 'function')
+      return false
+    const cached = instance.itemSizeCache.get(key)
+    if (cached !== undefined && Math.abs(cached - height) < 1)
+      return false
+    measureContentInset(element, instance)
+    instance.resizeItem(index, height)
+    return true
+  }
+
+  function syncRowHeight(key: string) {
+    if (disposed || key === replacementGapKey)
+      return
+    if (hiddenViewport || !readScrollMetrics()) {
+      needsMountedSync = true
+      return
+    }
+    const element = virtualizer.value.elementsCache.get(key)
+    if (!element || !element.offsetParent) {
+      needsMountedSync = true
+      return
+    }
+    syncElementHeight(key, element)
+  }
+
+  function syncMountedRowHeights() {
+    if (disposed)
+      return
+    if (hiddenViewport || !readScrollMetrics()) {
+      needsMountedSync = true
+      return
+    }
+    needsMountedSync = false
+    const instance = virtualizer.value
+    if (typeof instance.resizeItem !== 'function')
+      return
+    const mounted = [...instance.elementsCache.entries()]
+      .map(([rawKey, element]) => {
+        const key = String(rawKey)
+        const index = indexes.value.keys.get(key)
+        return index === undefined ? null : { index, key, element }
+      })
+      .filter((entry): entry is { index: number, key: string, element: HTMLElement } => entry !== null)
+      .sort((left, right) => left.index - right.index)
+    for (const entry of mounted)
+      syncElementHeight(entry.key, entry.element)
+  }
 
   function measureRow(component: Element | ComponentPublicInstance | null) {
     const element = component instanceof Element ? component as HTMLElement : component?.$el ?? null
@@ -462,7 +545,7 @@ export function useChatTranscriptViewport(
     report.cancel()
     clearTimeout(layoutTimer)
   })
-  return { handle, handleScroll, measureRow, virtualRows, totalHeight, tailOffset }
+  return { handle, handleScroll, measureRow, syncRowHeight, virtualRows, totalHeight, tailOffset }
 }
 
 function messageId(row: ChatTranscriptDisplayRow): string | null {

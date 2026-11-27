@@ -31,6 +31,7 @@ let currentVirtualizer: GeometryVirtualizer
 class GeometryVirtualizer {
   readonly itemSizeCache = new Map<string, number>()
   readonly elementsCache = new Map<string, HTMLElement>()
+  readonly resized: Array<{ index: number, size: number }> = []
   scrollRect = { width: 800, height: 200 }
 
   constructor(public options: GeometryOptions) {
@@ -44,6 +45,11 @@ class GeometryVirtualizer {
 
   setOptions(options: GeometryOptions) {
     this.options = options
+  }
+
+  resizeItem(index: number, size: number) {
+    this.resized.push({ index, size })
+    this.itemSizeCache.set(this.options.getItemKey(index), size)
   }
 
   getVirtualItems() {
@@ -185,6 +191,7 @@ async function mountViewport() {
   await nextTick()
   return {
     handle: viewport.handle,
+    syncRowHeight: viewport.syncRowHeight,
     scrollport,
     content,
     rows,
@@ -194,17 +201,18 @@ async function mountViewport() {
       viewport.handleScroll()
       runFrame()
     },
-    measured(index: number) {
+    measured(index: number, readHeight: () => number = () => geometry.rowHeight) {
       const element = document.createElement('div')
       content.append(element)
       Object.defineProperties(element, {
-        offsetHeight: { get: () => geometry.rowHeight },
-        offsetParent: { get: () => content },
+        offsetHeight: { configurable: true, get: readHeight },
+        offsetParent: { configurable: true, get: () => content },
       })
       currentVirtualizer.elementsCache.set(`row-${index}`, element)
+      return element
     },
-    resize(width = 700) {
-      rectListeners.forEach(listener => listener({ width, height: 200 }))
+    resize(width = 700, height = 200) {
+      rectListeners.forEach(listener => listener({ width, height }))
     },
   }
 }
@@ -399,5 +407,84 @@ describe('transcript resize and explicit navigation ordering', () => {
       await nextTick()
       expectTarget(fixture, target)
     })
+  })
+})
+
+describe('transcript mounted row height reconciliation', () => {
+  it('reconciles a stale cached row height via syncRowHeight and skips unchanged rows', async () => {
+    const fixture = await mountViewport()
+    let rowHeight = 130
+    fixture.instance.itemSizeCache.set('row-1', 130)
+    fixture.measured(1, () => rowHeight)
+
+    fixture.syncRowHeight('row-1')
+    expect(fixture.instance.resized).toEqual([])
+
+    rowHeight = 53
+    fixture.syncRowHeight('row-1')
+    expect(fixture.instance.resized).toEqual([{ index: 1, size: 53 }])
+    expect(fixture.instance.itemSizeCache.get('row-1')).toBe(53)
+  })
+
+  it('defers row height reconciliation while the viewport is 0x0 and flushes on same-width recovery', async () => {
+    const fixture = await mountViewport()
+    // Let initial estimateLayout settle at width=800 so restoring to 800x200 exercises the same-width recovery path.
+    vi.advanceTimersByTime(150)
+    await nextTick()
+    fixture.instance.resized.length = 0
+
+    const rowHeight = 53
+    fixture.instance.itemSizeCache.set('row-1', 130)
+    fixture.measured(1, () => rowHeight)
+
+    fixture.resize(0, 0)
+    fixture.syncRowHeight('row-1')
+    expect(fixture.instance.resized).toEqual([])
+    expect(fixture.instance.itemSizeCache.get('row-1')).toBe(130)
+
+    fixture.resize(800, 200)
+    await nextTick()
+    expect(fixture.instance.resized).toEqual([{ index: 1, size: 53 }])
+    expect(fixture.instance.itemSizeCache.get('row-1')).toBe(53)
+  })
+
+  it('reconciles mismatched mounted rows when document visibility returns to visible without touching accurate rows', async () => {
+    const fixture = await mountViewport()
+    let visibility: DocumentVisibilityState = 'hidden'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    try {
+      fixture.instance.itemSizeCache.set('row-0', 100)
+      fixture.instance.itemSizeCache.set('row-1', 130)
+      fixture.measured(0, () => 100)
+      fixture.measured(1, () => 53)
+
+      document.dispatchEvent(new Event('visibilitychange'))
+      await nextTick()
+      expect(fixture.instance.resized).toEqual([])
+
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await nextTick()
+      expect(fixture.instance.resized).toEqual([{ index: 1, size: 53 }])
+      expect(fixture.instance.itemSizeCache.get('row-1')).toBe(53)
+    }
+    finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    }
+  })
+
+  it('reconciles mounted rows left uncached after rebuildLayout', async () => {
+    const fixture = await mountViewport()
+    fixture.measured(1, () => 53)
+    fixture.measured(2, () => 100)
+    fixture.resize(700, 200)
+    vi.advanceTimersByTime(150)
+    await nextTick()
+    expect(fixture.instance.resized).toEqual([
+      { index: 1, size: 53 },
+      { index: 2, size: 100 },
+    ])
+    expect(fixture.instance.itemSizeCache.get('row-1')).toBe(53)
+    expect(fixture.instance.itemSizeCache.get('row-2')).toBe(100)
   })
 })

@@ -2,7 +2,7 @@
 import type { ChatAgentTurnNode } from '../../model/transcript/chatStreamingMessage'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { ChevronRight20Regular, Thinking20Regular } from '@vicons/fluent'
-import { computed, useId } from 'vue'
+import { computed, useId, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { createChatAgentActivityProjector } from '../../model/transcript/chatAgentActivities'
@@ -10,7 +10,7 @@ import BuddyChatActivityGroup from './BuddyChatActivityGroup.vue'
 import BuddyChatCompactionRow from './BuddyChatCompactionRow.vue'
 import BuddyChatNarrationBody from './BuddyChatNarrationBody.vue'
 import BuddyChatPanelGroup from './BuddyChatPanelGroup.vue'
-import { useChatTranscriptValue } from './chatTranscriptPresentation'
+import { useChatTranscriptRowRemeasure, useChatTranscriptValue } from './chatTranscriptPresentation'
 import { useChatActivityNavigation } from './useChatActivityNavigation'
 
 const props = defineProps<{
@@ -34,8 +34,13 @@ function setEntry(id: string, open: boolean) {
   openEntries.value = new Map(openEntries.value).set(id, open)
 }
 const standaloneCollapsed = useChatTranscriptValue('agent-turn:standalone-collapsed', false)
+const remeasureRow = useChatTranscriptRowRemeasure()
 const standaloneDisclosureId = useId()
 const effectiveCollapsed = computed(() => props.collapsed ?? standaloneCollapsed.value)
+watch(standaloneCollapsed, () => {
+  if (props.collapsed === undefined)
+    remeasureRow()
+}, { flush: 'post' })
 const disclosureId = computed(() => props.disclosureId ?? standaloneDisclosureId)
 function toggleEntry(id: string) {
   setEntry(id, !openEntries.value.get(id))

@@ -9,7 +9,7 @@ import { useProvideBuddiesContext } from '@/modules/buddies'
 import { useProvideDesktopUi } from '@/shared/ui/desktopUiContext'
 import BuddyChatAgentTurn from '../BuddyChatAgentTurn.vue'
 import { useProvideChatContent } from '../chatContentContext'
-import { provideChatTranscriptPresentation, provideChatTranscriptRowState } from '../chatTranscriptPresentation'
+import { provideChatTranscriptPresentation, provideChatTranscriptRowRemeasure, provideChatTranscriptRowState } from '../chatTranscriptPresentation'
 
 vi.mock('../BuddyChatActionToolbar.vue', () => ({ default: { render: () => null } }))
 const cleanups: (() => void)[] = []
@@ -24,6 +24,7 @@ const Row = defineComponent({
 })
 
 function mountTurn(status: ChatAgentTurn['status'], provided = true) {
+  const remeasured: Array<{ rowKey: string, expanded: string | null }> = []
   const turn = shallowRef<ChatAgentTurn>({
     branchId: 'branch',
     runId: 'run',
@@ -56,8 +57,12 @@ function mountTurn(status: ChatAgentTurn['status'], provided = true) {
         chat: shallowRef({ ...DEFAULT_DESKTOP_CHAT_PREFERENCES, permissionMode: 'policy_approval' }),
       })
       useProvideChatContent({ openWebLink: () => {}, canPreviewFile: () => false, previewFile: () => {}, writeClipboardText: async () => {} })
-      if (provided)
+      if (provided) {
         provideChatTranscriptPresentation(() => 'conversation:branch', () => ['run'])
+        provideChatTranscriptRowRemeasure((rowKey) => {
+          remeasured.push({ rowKey, expanded: root.querySelector<HTMLButtonElement>('button.buddy-chat-agent-turn__process-toggle')?.getAttribute('aria-expanded') ?? null })
+        })
+      }
       return () => h(NMessageProvider, null, {
         default: () => visible.value
           ? h(Row, { rowKey: 'run' }, () => h(BuddyChatAgentTurn, { language: 'zh-CN', showIdentity: false, turn: turn.value }))
@@ -83,7 +88,7 @@ function mountTurn(status: ChatAgentTurn['status'], provided = true) {
     turn.value = { ...turn.value, status: next }
     await nextTick()
   }
-  return { expanded, remount, setStatus, toggle }
+  return { expanded, remeasured, remount, setStatus, toggle }
 }
 
 describe('process folding across virtual row remounting', () => {
@@ -125,5 +130,18 @@ describe('process folding across virtual row remounting', () => {
     view.toggle().click()
     await nextTick()
     expect(view.expanded()).toBe('true')
+  })
+
+  it('requests a virtual row remeasure after automatic completion folding and manual toggles', async () => {
+    const view = mountTurn('running')
+    expect(view.remeasured).toEqual([])
+    await view.setStatus('completed')
+    expect(view.remeasured).toEqual([{ rowKey: 'run', expanded: 'false' }])
+    view.toggle().click()
+    await nextTick()
+    expect(view.remeasured).toEqual([
+      { rowKey: 'run', expanded: 'false' },
+      { rowKey: 'run', expanded: 'true' },
+    ])
   })
 })

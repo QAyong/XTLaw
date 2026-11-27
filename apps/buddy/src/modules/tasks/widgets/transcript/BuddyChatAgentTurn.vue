@@ -19,7 +19,7 @@ import { formatChatRunDuration } from '../../model/transcript/chatRunDuration'
 import BuddyChatActionToolbar from './BuddyChatActionToolbar.vue'
 import BuddyChatAgentIdentity from './BuddyChatAgentIdentity.vue'
 import BuddyChatAgentTurnFlow from './BuddyChatAgentTurnFlow.vue'
-import { useChatTranscriptValue } from './chatTranscriptPresentation'
+import { useChatTranscriptRowRemeasure, useChatTranscriptValue } from './chatTranscriptPresentation'
 
 const props = defineProps<{
   actionsDisabled?: boolean
@@ -50,6 +50,7 @@ const isActive = computed(() => props.turn.status === 'queued' || props.turn.sta
 // The folding choice lives in the transcript row store so it survives the row being virtualized away and back.
 const collapsed = useChatTranscriptValue('agent-turn:collapsed', props.turn.status === 'completed')
 const manuallyChanged = useChatTranscriptValue('agent-turn:manually-changed', false)
+const remeasureRow = useChatTranscriptRowRemeasure()
 const disclosureId = useId()
 watch(() => [isActive.value, props.turn.status === 'completed'] as const, ([active, completed]) => {
   if (manuallyChanged.value)
@@ -59,6 +60,9 @@ watch(() => [isActive.value, props.turn.status === 'completed'] as const, ([acti
   else if (completed)
     collapsed.value = true
 })
+watch(collapsed, () => {
+  remeasureRow()
+}, { flush: 'post' })
 const duration = computed(() => formatChatRunDuration(
   props.turn.startedAt,
   props.turn.completedAt,

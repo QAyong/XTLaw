@@ -9,6 +9,7 @@ import type { LocalExecution } from '@buddy-shared/executions/executionPresentat
 
 import type { UseTaskCapabilityOptions } from '../useTaskCapability'
 import { actorThreadId } from '@buddy-shared/conversation/actorThread'
+import { buddyComposerDraftScopeKey } from '@buddy-shared/conversation/composerDraft'
 import { ServiceHost } from '@buddy-shared/lifecycle/ServiceHost'
 import { deferred } from '@buddy-tests/deferred'
 import { describe, expect, it, vi } from 'vitest'
@@ -897,12 +898,19 @@ describe('useTaskCapability', () => {
     expect(chat.workspace.composer.draft.value).toBe('')
   })
 
-  it('clears the previous branch projection while an activated branch is loading', async () => {
+  it('clears the previous branch projection and restores the activated branch draft', async () => {
     const api = createBranchingDesktopApi()
     vi.mocked(api.localChat.conversations.listBranches).mockResolvedValue([
       branch('branch-root', null, null, '2026-08-14T00:00:00.000Z'),
       branch('branch-fork', 'branch-root', 'assistant-1', '2026-08-15T00:00:00.000Z'),
     ])
+    await api.localChat.composerDrafts.open({
+      draftId: 'saved-fork-draft',
+      initialContent: createBuddyUserContent('saved input on the fork'),
+      initialExecutionConfig: { approvalPolicy: 'policy', executionProfile: 'workspace_write' },
+      initialModelSelection: null,
+      scope: { kind: 'conversation_branch', conversationId: 'conversation-1', branchId: 'branch-fork' },
+    })
     const pendingTimeline = deferred<Awaited<ReturnType<
       typeof api.localChat.conversations.listTimeline
     >>>()
@@ -925,6 +933,8 @@ describe('useTaskCapability', () => {
     await expect(activating).resolves.toBe(true)
 
     expect(chat.workspace.transcript.messages.value.map(message => message.id)).toEqual(['user-1', 'assistant-1'])
+    expect(chat.workspace.composer.draftId.value).toBe('saved-fork-draft')
+    expect(chat.workspace.composer.draft.value).toBe('saved input on the fork')
   })
 })
 
@@ -1159,7 +1169,7 @@ function createDesktopApi() {
           return structuredClone(draft)
         }),
         open: vi.fn(async (input) => {
-          const key = JSON.stringify(input.scope)
+          const key = buddyComposerDraftScopeKey(input.scope)
           const existing = draftsByScope.get(key)
           if (existing)
             return structuredClone(existing)
@@ -1189,7 +1199,7 @@ function createDesktopApi() {
             updatedAt: '2026-09-06T00:00:01.000Z',
           }
           draftsById.set(draft.draftId, draft)
-          draftsByScope.set(JSON.stringify(draft.scope), draft)
+          draftsByScope.set(buddyComposerDraftScopeKey(draft.scope), draft)
           return structuredClone(draft)
         }),
       },

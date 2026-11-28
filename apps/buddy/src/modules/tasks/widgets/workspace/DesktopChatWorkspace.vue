@@ -13,6 +13,7 @@ import { useTaskEnvironment } from '@/modules/tasks/taskContext'
 import DesktopRuntimePane from '@/platform/runtime/DesktopRuntimePane.vue'
 import WorkbenchSlot from '@/shared/ui/contributions/WorkbenchSlot.vue'
 import { getChatMessageDisplayText } from '../../model/transcript/chatMessageContent'
+import { useConversationCanvasBranchNavigation } from '../../state/conversations/useConversationCanvasBranchNavigation'
 import { useConversationNodeDetail } from '../../state/conversations/useConversationNodeDetail'
 import { provideExecutionTree } from '../../state/runs/chatExecutionContext'
 import ConversationNodeDetail from '../canvas/ConversationNodeDetail.vue'
@@ -68,6 +69,13 @@ const nodeDetail = useConversationNodeDetail({
   changeSets: computed(() => props.workspace.transcript.changeSets.value),
   userQuestions: computed(() => props.workspace.questions.records.value),
 })
+const canvasBranchNavigation = useConversationCanvasBranchNavigation({
+  activeBranchId: computed(() => props.workspace.session.activeBranchId.value),
+  activeConversationId: computed(() => props.workspace.session.activeConversationId.value),
+  branches: computed(() => props.workspace.transcript.branches.value),
+  tree: computed(() => props.workspace.tree.data.value),
+  activateBranch: branchId => props.workspace.transcript.activateBranch(branchId),
+})
 const detailVisible = computed(() => props.viewMode === 'canvas' && nodeDetail.visible.value)
 const selectedNodeId = computed(() => {
   const target = detailVisible.value ? nodeDetail.target.value : null
@@ -84,6 +92,8 @@ const followup = computed(() => {
   const target = props.workspace.composer.target.value
   return target.kind === 'message_followup' ? target : null
 })
+const canvasSubmissionAllowed = computed(() => !canvasBranchNavigation.blocksSend.value
+  || (followup.value !== null && !canvasBranchNavigation.isSwitching.value))
 const followupPreview = computed(() => {
   const target = followup.value
   if (!target)
@@ -108,9 +118,13 @@ const followupPreview = computed(() => {
 })
 const { t } = useBuddyI18n(() => props.workspace.language.value)
 watch(() => props.viewMode, (value) => {
-  if (value === 'canvas')
+  if (value === 'canvas') {
     canvasVisited.value = true
-  else nodeDetail.close()
+  }
+  else {
+    nodeDetail.close()
+    canvasBranchNavigation.clear()
+  }
 }, { immediate: true })
 const messageList = useTemplateRef<BuddyChatMessageListHandle>('messageList')
 const message = useMessage()
@@ -145,15 +159,17 @@ useTaskResultRead({
 
 async function focusComposer() {
   if (!composerVisible.value)
-    nodeDetail.close()
+    closeNodeDetail()
   await nextTick()
   composerRef.value?.focus()
 }
 
 async function beginFollowup(assistantMessageId: string, branchId: string) {
   const conversationId = props.workspace.session.activeConversationId.value
-  if (conversationId && await props.workspace.execution.beginFollowup({ kind: 'message_followup', conversationId, branchId, assistantMessageId }))
+  if (conversationId && await props.workspace.execution.beginFollowup({ kind: 'message_followup', conversationId, branchId, assistantMessageId })) {
+    canvasBranchNavigation.clear()
     await focusComposer()
+  }
 }
 
 async function cancelFollowup() {
@@ -177,7 +193,7 @@ async function locateFollowup() {
 
 async function openModelSelector() {
   if (!composerVisible.value)
-    nodeDetail.close()
+    closeNodeDetail()
   await nextTick()
   composerRef.value?.openModelSelector()
 }
@@ -216,6 +232,7 @@ const quoteNavigation = useChatQuoteNavigation({
       : node.kind === 'answer' && node.attempts.some(attempt => attempt.runId === source.runId))
     if (!node)
       return 'unavailable'
+    canvasBranchNavigation.clear()
     emit('showCanvas')
     const current = nodeDetail.target.value
     const alreadyOpen = nodeDetail.visible.value && !nodeDetail.loading.value && !nodeDetail.error.value && (source.role === 'user'
@@ -232,9 +249,24 @@ const quoteNavigation = useChatQuoteNavigation({
   },
 })
 
+function openCanvasNode(node: LocalConversationTreeNode) {
+  nodeDetail.open(node)
+  canvasBranchNavigation.select(node)
+}
+
+function closeNodeDetail() {
+  nodeDetail.close()
+  canvasBranchNavigation.clear()
+}
+
+function retryCanvasBranchActivation() {
+  canvasBranchNavigation.retry()
+}
+
 async function editNode(node: LocalConversationTreeNode) {
   if (node.kind !== 'question' || !node.messageId)
     return
+  canvasBranchNavigation.clear()
   nodeDetail.open(node)
   if (await props.workspace.execution.editUserMessage(node.messageId, node.active ? undefined : node.branchId)) {
     await nextTick()
@@ -257,13 +289,13 @@ function editDetail() {
 }
 
 function openDetailArtifact(artifact: LocalArtifact) {
-  nodeDetail.close()
+  closeNodeDetail()
   emit('openNodeArtifact', artifact)
 }
 
 function openDetailChanges(id: string) {
   const changes = nodeDetail.data.value?.changeSets.find(changes => changes.changeSetId === id)
-  nodeDetail.close()
+  closeNodeDetail()
   if (changes)
     emit('openNodeChanges', changes)
   else emit('openChanges', id)
@@ -282,10 +314,10 @@ function openDetailChanges(id: string) {
           :workspace="workspace"
           :selected-node-id="selectedNodeId"
           @focus-composer="focusComposer"
-          @open-node="nodeDetail.open"
+          @open-node="openCanvasNode"
           @open-quote="quoteNavigation.locateStored"
           @edit-node="editNode"
-          @open-node-artifact="nodeDetail.close(); emit('openNodeArtifact', $event)"
+          @open-node-artifact="closeNodeDetail(); emit('openNodeArtifact', $event)"
         />
         <WorkbenchSlot v-if="viewMode !== 'canvas' && isEmpty && !isLoading && workspace.welcomeEnabled.value" target="task.welcome">
           <DesktopChatWelcome
@@ -330,10 +362,26 @@ function openDetailChanges(id: string) {
           :stopping-run-id="workspace.execution.stoppingRunId.value"
           :loading="nodeDetail.loading.value" :error="nodeDetail.error.value"
           :can-edit="workspace.execution.canMutateBranch.value" :editing="editingQuestion"
-          @close="nodeDetail.close" @reload="nodeDetail.refresh"
+          @close="closeNodeDetail" @reload="nodeDetail.refresh"
           @edit="editDetail"
           @open-artifact="openDetailArtifact" @open-changes="openDetailChanges"
         />
+        <div
+          v-if="canvasBranchNavigation.status.value && (!followup || canvasBranchNavigation.isSwitching.value)"
+          class="desktop-chat-page__branch-notice"
+          :data-state="canvasBranchNavigation.status.value.state"
+        >
+          <span role="status">
+            {{ canvasBranchNavigation.status.value.state === 'pending' ? t('desktop.canvas.switchingBranch') : t('desktop.canvas.branchSwitchFailed') }}
+          </span>
+          <button
+            v-if="canvasBranchNavigation.status.value.state === 'failed'"
+            type="button"
+            @click="retryCanvasBranchActivation"
+          >
+            {{ t('desktop.canvas.retryBranchSwitch') }}
+          </button>
+        </div>
       </aside>
 
       <footer v-show="composerVisible" class="desktop-chat-page__composer-dock" :data-composer-placement="composerVisible ? detailVisible ? 'detail' : 'bottom' : 'hidden'">
@@ -363,6 +411,7 @@ function openDetailChanges(id: string) {
               :inline-materials="hasQuestions"
               :skill-scope-id="workspace.session.spaceId.value"
               :focus-ready="active && composerVisible && !isLoading && workspace.status.runtimeState.value.status === 'ready'"
+              :submission-allowed="canvasSubmissionAllowed"
               :execution="workspace.execution"
               :language="language"
             >
@@ -463,12 +512,20 @@ function openDetailChanges(id: string) {
 .desktop-chat-page.is-resizing-detail { user-select: none; }
 
 .desktop-chat-page__node-detail {
+  display: flex;
+  flex-direction: column;
   grid-area: detail;
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--buddy-border-subtle);
   overflow: hidden;
 }
+.desktop-chat-page__node-detail :deep(.conversation-node-detail) { height: auto; min-height: 0; flex: 1; }
+
+.desktop-chat-page__branch-notice { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--buddy-border-subtle); color: var(--buddy-text-secondary); font-size: 12px; }
+.desktop-chat-page__branch-notice[data-state='failed'] { color: var(--buddy-status-danger-text); }
+.desktop-chat-page__branch-notice button { flex: none; padding: 4px 8px; border: 1px solid var(--buddy-border-subtle); border-radius: 6px; background: var(--buddy-surface-raised); color: var(--buddy-accent-text); cursor: pointer; }
+.desktop-chat-page__branch-notice button:focus-visible { outline: 2px solid var(--buddy-focus-ring); }
 
 .has-node-detail .desktop-chat-page__composer-dock {
   border-left: 1px solid var(--buddy-border-subtle);

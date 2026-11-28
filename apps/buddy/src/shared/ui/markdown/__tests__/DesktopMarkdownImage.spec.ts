@@ -48,7 +48,7 @@ async function mount(content: string, options: { resolveImage?: MarkdownImageRes
 }
 
 describe('markdown local images', () => {
-  it('loads an image through the resolved address and leaves other images to the stock renderer', async () => {
+  it('loads relative images through the resolver and HTTPS images without a referrer', async () => {
     const seen: string[] = []
     const root = await mount('![截图](截图/a.png)\n\n![远程](https://example.test/b.png)', {
       resolveImage: (src) => {
@@ -63,8 +63,8 @@ describe('markdown local images', () => {
     expect(local!.getAttribute('alt')).toBe('截图')
     expect(local!.classList.contains('desktop-markdown-image')).toBe(true)
     expect(remote!.getAttribute('src')).toBe('https://example.test/b.png')
-    expect(remote!.classList.contains('desktop-markdown-image')).toBe(false)
-    expect(seen).toContain('%E6%88%AA%E5%9B%BE/a.png')
+    expect(remote!.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(seen).toEqual(['%E6%88%AA%E5%9B%BE/a.png'])
   })
 
   it('falls back to the stock renderer when the resolved image fails to load', async () => {

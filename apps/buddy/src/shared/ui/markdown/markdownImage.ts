@@ -10,6 +10,19 @@ export type MarkdownImageResolution
 export type MarkdownImageResolverResult = MarkdownImageResolution | string | null
 export type MarkdownImageResolver = (src: string) => MarkdownImageResolverResult | Promise<MarkdownImageResolverResult>
 
+export function normalizeMarkdownImage(result: MarkdownImageResolverResult): MarkdownImageResolution {
+  if (typeof result === 'string')
+    return { kind: 'local', src: result }
+  return result ?? { kind: 'default' }
+}
+
+export function remoteMarkdownImageUrl(src: string): string | undefined {
+  const url = src.trim()
+  if (!/^https:\/\//i.test(url) || !URL.canParse(url))
+    return undefined
+  return url
+}
+
 interface MarkdownImageContext {
   resolve: ComputedRef<MarkdownImageResolver | undefined>
   language: ComputedRef<BuddyLocale>

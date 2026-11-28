@@ -29,17 +29,15 @@ describe('buddyChatMessageContent', () => {
     expect(parseHtml(html).querySelector('.buddy-chat-user-bubble__body')?.textContent?.trim()).toBe(text)
   })
 
-  it('renders assistant Markdown links while leaving raw HTML inert', async () => {
-    const html = await renderMessage('assistant', '参考 **说明** 和 [版本](https://example.com)，不要加载 <img src="https://example.com/pixel.png" alt="像素">')
+  it('renders assistant Markdown links', async () => {
+    const html = await renderMessage('assistant', '参考 **说明** 和 [版本](https://example.com)')
     const document = parseHtml(html)
     const link = document.querySelector('a')
 
     expect(document.querySelector('strong')?.textContent).toBe('说明')
     expect(link?.textContent).toBe('版本')
     expect(link?.getAttribute('href')).toBe('https://example.com')
-    expect(document.querySelector('img')).toBeNull()
     expect(document.querySelector('.buddy-chat-user-bubble')).toBeNull()
-    expect(document.body.textContent).toContain('<img src="https://example.com/pixel.png" alt="像素">')
   })
 
   it.each([false, true])('propagates the application dark mode to nested Markdown: %s', async (isDark) => {

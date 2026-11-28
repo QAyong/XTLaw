@@ -349,7 +349,7 @@ describe('activity disclosure', () => {
     await vi.waitFor(() => expect(root.querySelector('.buddy-chat-reasoning-entry__body')).toBeNull())
   })
 
-  it('renders process narration as safe Markdown', () => {
+  it('renders process narration as safe Markdown', async () => {
     const text = [
       '**Review complete** with `inline code`.',
       '',
@@ -360,7 +360,7 @@ describe('activity disclosure', () => {
       'const healthy = true',
       '```',
       '',
-      '<img src="https://example.com/tracker.png">',
+      '<img src="https://example.test/diagram.png" alt="Diagram">',
     ].join('\n')
     const { root } = mountTurn([{ id: 'narration', kind: 'text', messageId: 'narration', text }], 'completed')
     const body = root.querySelector('.buddy-chat-narration-body')!
@@ -369,8 +369,8 @@ describe('activity disclosure', () => {
     expect(body.querySelector(':not(pre) > code')?.textContent).toBe('inline code')
     expect([...body.querySelectorAll('li')].map(item => item.textContent)).toEqual(['First finding', 'Second finding'])
     expect(body.querySelector('pre code')?.textContent).toContain('const healthy = true')
-    expect(body.querySelector('img')).toBeNull()
-    expect(body.textContent).toContain('<img src="https://example.com/tracker.png">')
+    await vi.waitFor(() => expect(body.querySelector('img')?.getAttribute('src')).toBe('https://example.test/diagram.png'))
+    expect(body.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer')
   })
 
   it('shows a single finished tool directly and retains its open output when a group forms', async () => {

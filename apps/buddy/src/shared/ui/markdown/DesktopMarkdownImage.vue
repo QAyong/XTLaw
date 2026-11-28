@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { ImageNodeProps } from 'markstream-vue'
-import type { MarkdownImageResolution, MarkdownImageResolverResult } from './markdownImage'
+import type { MarkdownImageResolution } from './markdownImage'
 import { ImageNode } from 'markstream-vue'
 import { NButton } from 'naive-ui'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
-import { markdownImageContextKey } from './markdownImage'
+import { markdownImageContextKey, normalizeMarkdownImage, remoteMarkdownImageUrl } from './markdownImage'
 
 // Markstream drops every URL scheme outside http, https and data from an image, so an image the app serves itself needs its own element.
 defineOptions({ inheritAttrs: false })
@@ -14,29 +14,28 @@ const props = defineProps<{
 }>()
 
 const context = inject(markdownImageContextKey, undefined)
-const state = shallowRef<MarkdownImageResolution | { kind: 'loading' }>({ kind: 'default' })
+const state = shallowRef<MarkdownImageResolution | { kind: 'loading' } | { kind: 'remote', src: string }>({ kind: 'default' })
 const image = useTemplateRef<HTMLImageElement>('image')
 const attempt = shallowRef(0)
 const labels = computed(() => context?.language.value === 'zh-CN'
   ? { loading: '正在加载图片…', failed: '图片加载失败', retry: '重试' }
   : { loading: 'Loading image…', failed: 'Image failed to load', retry: 'Retry' })
 
-function normalizeResolution(result: MarkdownImageResolverResult): MarkdownImageResolution {
-  if (typeof result === 'string')
-    return { kind: 'local', src: result }
-  return result ?? { kind: 'default' }
-}
-
 watch([() => props.node.src, () => props.node.loading, () => context?.resolve.value, () => attempt.value], async ([src, loading, resolve], _, onCleanup) => {
   let active = true
   onCleanup(() => active = false)
+  const remote = remoteMarkdownImageUrl(src)
+  if (remote) {
+    state.value = loading ? { kind: 'loading' } : { kind: 'remote', src: remote }
+    return
+  }
   if (!resolve || loading) {
     state.value = { kind: 'default' }
     return
   }
   state.value = { kind: 'loading' }
   try {
-    const result = normalizeResolution(await resolve(src))
+    const result = normalizeMarkdownImage(await resolve(src))
     if (active)
       state.value = result
   }
@@ -54,14 +53,16 @@ function imageFailed(event: Event) {
 
 <template>
   <img
-    v-if="state.kind === 'local'"
+    v-if="state.kind === 'local' || state.kind === 'remote'"
     :key="state.src"
     ref="image"
     class="desktop-markdown-image"
+    loading="lazy"
+    decoding="async"
+    :referrerpolicy="state.kind === 'remote' ? 'no-referrer' : undefined"
     :src="state.src"
     :alt="node.alt"
     :title="node.title ?? undefined"
-    loading="lazy"
     @error="imageFailed"
   >
   <ImageNode v-else-if="state.kind === 'default'" v-bind="$attrs" :node="node" />

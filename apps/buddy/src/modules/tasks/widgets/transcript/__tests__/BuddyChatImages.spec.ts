@@ -93,8 +93,12 @@ it.each(['message', 'narration'] as const)('resolves %s images in their own task
   })
 })
 
-it('keeps a resolved image mounted while later message text grows', async () => {
-  const prefix = '![Cat](cat.png)\n\n'
+it.each([
+  ['Markdown', '![Cat](cat.png)'],
+  ['HTML block', '<p><img src="cat.png" alt="Cat"></p>'],
+  ['inline HTML', 'Cat: <img src="cat.png" alt="Cat">'],
+])('keeps a resolved %s image mounted while later message text grows', async (_kind, markup) => {
+  const prefix = `${markup}\n\n`
   const f = mount('message', async ({ conversationId }) => file(conversationId), prefix)
   await vi.waitFor(() => expect(f.root.querySelector('img')?.getAttribute('src')).toBe(taskFileMediaUrl(file('message-conversation').target)))
   const image = f.root.querySelector('img')
@@ -119,16 +123,21 @@ it('keeps denied local images out of the browser and retries through the resolve
   await vi.waitFor(() => expect(f.root.querySelector('img')?.getAttribute('src')).toBe(taskFileMediaUrl(file('message-conversation').target)))
 })
 
-it('preserves encoded local paths and leaves remote images to the existing renderer', async () => {
+it('preserves encoded local paths and loads HTTPS images in chat without a referrer', async () => {
   const requests: TaskFileLink[] = []
   const f = mount('message', async (link) => {
     requests.push(link)
     return file(link.conversationId)
-  }, '![Local](%E7%8C%AB%20%231%20%2520.png)\n\n![Remote](https://example.test/cat.png)')
-  await vi.waitFor(() => expect(f.root.querySelectorAll('img')).toHaveLength(2))
+  }, '![Local](%E7%8C%AB%20%231%20%2520.png)\n\n![Remote](https://example.test/cat.png)\n\n<p><img src="https://example.test/html.png" alt="HTML"></p>')
+  await vi.waitFor(() => expect(f.root.querySelectorAll('img')).toHaveLength(3))
   expect(requests).toEqual([{ conversationId: 'message-conversation', href: '%E7%8C%AB%20%231%20%2520.png' }])
   expect(f.root.querySelector('img[alt="Local"]')?.getAttribute('src')).toBe(taskFileMediaUrl(file('message-conversation').target))
-  expect(f.root.querySelector('img[alt="Remote"]')?.getAttribute('src')).toBe('https://example.test/cat.png')
+  const remote = f.root.querySelector('img[alt="Remote"]')
+  const html = f.root.querySelector('img[alt="HTML"]')
+  expect(remote?.getAttribute('src')).toBe('https://example.test/cat.png')
+  expect(remote?.getAttribute('referrerpolicy')).toBe('no-referrer')
+  expect(html?.getAttribute('src')).toBe('https://example.test/html.png')
+  expect(html?.getAttribute('referrerpolicy')).toBe('no-referrer')
 })
 
 it('does not turn missing task ownership, directories or non-images into media URLs', async () => {

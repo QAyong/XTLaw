@@ -107,7 +107,10 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
       }
       options.taskIndexData.applyConversation(conversation)
       options.session.setActiveBranch(conversation.activeBranchId)
-      await refreshAcceptedBranchState(conversationId)
+      await Promise.all([
+        options.persistWorkspaceState(),
+        refreshAcceptedBranchState(conversationId),
+      ])
       return true
     }
     catch (error) {

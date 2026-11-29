@@ -86,7 +86,16 @@ describe('execution admission and fences', () => {
     expect(() => f.executions.admitChild(rehash({ ...request, initialInput: { ...request.initialInput, prompt: 'Conflicting goal' } }))).toThrow(expect.objectContaining({ code: 'conflict' }))
   })
 
-  it.each(['cancel', 'close', 'branch', 'definition'] as const)('rejects stale %s admission without creating a child or thread', (change) => {
+  it('can admit a child after another branch becomes active', () => {
+    const f = fixture()
+    f.database.prepare('UPDATE conversations SET active_branch_id = ? WHERE id = ?').run('other', 'conversation')
+    expect(f.executions.admitChild(f.child('background-child'))).toMatchObject({
+      created: true,
+      execution: { run: { branchId: 'branch', id: 'background-child' } },
+    })
+  })
+
+  it.each(['cancel', 'close', 'definition'] as const)('rejects stale %s admission without creating a child or thread', (change) => {
     const f = fixture()
     const request = f.child('rejected')
     const before = f.database.prepare('SELECT COUNT(*) AS count FROM execution_threads').get()?.count
@@ -94,8 +103,6 @@ describe('execution admission and fences', () => {
       f.executions.requestCancel('root', executionNow)
     if (change === 'close')
       f.executions.beginClosing(f.fence('root'), 'success')
-    if (change === 'branch')
-      f.database.prepare('UPDATE conversations SET active_branch_id = ? WHERE id = ?').run('other', 'conversation')
     if (change === 'definition')
       f.buddies.update({ buddyId: f.npc.id, expectedRevision: f.npc.revision, enabled: false })
     expect(() => f.executions.admitChild(request)).toThrow()

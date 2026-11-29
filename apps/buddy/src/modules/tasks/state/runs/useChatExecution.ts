@@ -67,7 +67,7 @@ export function useChatExecution(options: UseChatExecutionOptions) {
 
   return {
     composerTarget,
-    beginFollowup: (target: Parameters<typeof composerTarget.beginFollowup>[0]) => composerTarget.beginFollowup(target, () => branchMutations.canMutateBranch.value),
+    beginFollowup: (target: Parameters<typeof composerTarget.beginFollowup>[0]) => composerTarget.beginFollowup(target, () => branchMutations.canActivateBranch.value),
     cancelFollowup: composerTarget.cancelFollowup,
     ...branchMutations,
     ...turnExecution,

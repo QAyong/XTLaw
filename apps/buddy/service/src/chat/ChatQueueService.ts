@@ -46,7 +46,7 @@ export class ChatQueueService {
   readonly #options: ChatQueueServiceOptions
   readonly #operations = new Map<string, Promise<void>>()
   readonly #enqueues = new Set<Promise<unknown>>()
-  readonly #cancellations = new Map<string, { conversationId: string, buddyId: string, completion: Promise<LocalRun> }>()
+  readonly #cancellations = new Map<string, LocalChatQueueScope & { buddyId: string, completion: Promise<LocalRun> }>()
   readonly #changes: Emitter<ChatQueueChange>
   readonly #stopping = new AbortController()
   readonly onDidChange: Emitter<ChatQueueChange>['event']
@@ -97,10 +97,10 @@ export class ChatQueueService {
     if (!run)
       return this.#options.turns.cancel(runId)
     const active = this.#options.queue.activeRun(run, run.buddyId)
-    if (active ? active.id !== runId : this.#options.queue.latestRun(run, run.buddyId)?.id !== runId || !this.#options.runner.hasActiveExecution(run.conversationId))
+    if (active ? active.id !== runId : this.#options.queue.latestRun(run, run.buddyId)?.id !== runId || !this.#options.runner.hasActiveExecution(run.conversationId, undefined, run.branchId))
       return this.#options.turns.cancel(runId)
     const cancellation = Promise.withResolvers<LocalRun>()
-    this.#cancellations.set(runId, { conversationId: run.conversationId, buddyId: run.buddyId, completion: cancellation.promise })
+    this.#cancellations.set(runId, { conversationId: run.conversationId, branchId: run.branchId, buddyId: run.buddyId, completion: cancellation.promise })
     void this.#cancelRun(run).then(cancellation.resolve, cancellation.reject)
     return cancellation.promise
   }
@@ -428,11 +428,12 @@ export class ChatQueueService {
       && this.#options.queue.canDispatchDelivery(scope)
       && !this.#options.queue.activeRun(scope, scope.buddyId)
       && (scope.queueRouting?.mode === 'actor' || !this.#options.queue.activeRun(scope))
-      && !this.#options.runner.hasActiveExecution(scope.conversationId, scope.buddyId)
+      && !this.#options.runner.hasActiveExecution(scope.conversationId, scope.buddyId, scope.branchId)
   }
 
   #isCancelling(scope: LocalChatQueueScope, actorId?: string): boolean {
-    return [...this.#cancellations.values()].some(cancellation => cancellation.conversationId === scope.conversationId && (!actorId || cancellation.buddyId === actorId))
+    return [...this.#cancellations.values()].some(cancellation => cancellation.conversationId === scope.conversationId
+      && cancellation.branchId === scope.branchId && (!actorId || cancellation.buddyId === actorId))
   }
 
   #changed(kind: ChatQueueChange['kind'], scope: LocalChatQueueScope, committed?: ChatQueueChange['committed']): void {

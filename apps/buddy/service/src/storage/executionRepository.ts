@@ -153,9 +153,16 @@ export function createExecutionRepository(database: DatabaseSync) {
 
   function assertLive(record: ExecutionStateRecord): ExecutionStateRecord[] {
     const chain = ancestors(record)
-    const conversation = database.prepare('SELECT active_branch_id, deleted_at FROM conversations WHERE id = ?').get(record.run.conversationId)
-    if (!conversation || conversation.deleted_at !== null || conversation.active_branch_id !== record.run.branchId || chain.some(item => !isOpen(item)))
+    const conversation = database.prepare(`
+      SELECT c.active_branch_id FROM conversations c
+      JOIN conversation_branches b ON b.conversation_id = c.id
+      WHERE c.id = ? AND b.id = ? AND c.deleted_at IS NULL
+    `).get(record.run.conversationId, record.run.branchId)
+    if (!conversation
+      || (record.run.executionKind === 'maintenance' && conversation.active_branch_id !== record.run.branchId)
+      || chain.some(item => !isOpen(item))) {
       throw new ExecutionAdmissionError('stale')
+    }
     for (let index = 0; index < chain.length - 1; index++) {
       if (chain[index]!.admittedParentGeneration !== chain[index + 1]!.run.generation || chain[index]!.admittedRootGeneration !== chain.at(-1)!.run.generation)
         throw new ExecutionAdmissionError('stale')

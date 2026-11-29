@@ -185,6 +185,7 @@ export interface TaskExecution {
   cancelFollowup: () => void
   activeRun: State<LocalRun | null>
   approvalViews: State<readonly LocalApproval[]>
+  canActivateBranch: State<boolean>
   canMutateBranch: State<boolean>
   canSend: State<boolean>
   editingMessageId: State<string | null>

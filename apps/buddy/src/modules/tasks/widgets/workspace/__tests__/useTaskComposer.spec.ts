@@ -16,6 +16,7 @@ describe('useTaskComposer canvas submission guard', () => {
         isUpdatingPermissionSettings: shallowRef(false),
         composerContent: shallowRef(null),
         contextUsage: shallowRef(null),
+        target: shallowRef({ kind: 'conversation_branch' }),
         draft: shallowRef('draft'),
         draftId: shallowRef('draft-id'),
         editorKey: shallowRef('editor'),
@@ -46,7 +47,7 @@ describe('useTaskComposer canvas submission guard', () => {
         canSend: shallowRef(true),
         isMutatingBranch: shallowRef(false),
         isSending: shallowRef(false),
-        activeRun: shallowRef(null),
+        activeRun: shallowRef<{ id: string } | null>(null),
         stoppingRunId: shallowRef(null),
         send,
         submitEditedMessage: vi.fn(async () => true),
@@ -64,5 +65,11 @@ describe('useTaskComposer canvas submission guard', () => {
     expect(bindings.value.canSend).toBe(true)
     await sendMessage(payload)
     expect(send).toHaveBeenCalledExactlyOnceWith(payload)
+
+    props.execution.activeRun.value = { id: 'original-run' }
+    expect(bindings.value.isRunning).toBe(true)
+    props.composer.target.value = { kind: 'message_followup' }
+    expect(bindings.value.isRunning).toBe(false)
+    expect(bindings.value.canSend).toBe(true)
   })
 })

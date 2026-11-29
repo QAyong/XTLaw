@@ -23,6 +23,7 @@ export function useConversationCanvas(options: {
   minimapVisible: Readonly<Ref<boolean>>
   active: Readonly<Ref<boolean>>
   canMutate: Readonly<Ref<boolean>>
+  canActivate: Readonly<Ref<boolean>>
 }) {
   const graph = shallowRef<Graph | null>(null)
   const zoom = shallowRef(100)
@@ -232,6 +233,7 @@ export function useConversationCanvas(options: {
       message,
       direction: options.direction.value,
       canMutate: options.canMutate.value,
+      canActivate: options.canActivate.value,
     }
   }
 
@@ -245,7 +247,7 @@ export function useConversationCanvas(options: {
   }
 
   function sameData(previous: ConversationCanvasData | undefined, next: ConversationCanvasData) {
-    return previous && previous.direction === next.direction && previous.canMutate === next.canMutate
+    return previous && previous.direction === next.direction && previous.canMutate === next.canMutate && previous.canActivate === next.canActivate
       && (previous.message === next.message || messageSignature(previous.message) === messageSignature(next.message))
   }
 
@@ -430,7 +432,7 @@ export function useConversationCanvas(options: {
   }, { flush: 'sync' })
   watch(options.nodes, schedulePresentation, { flush: 'post' })
   // Permission changes must not wait behind a long held pointer interaction.
-  watch(options.canMutate, () => {
+  watch([options.canMutate, options.canActivate], () => {
     finishInteraction()
     schedulePresentation()
   }, { flush: 'sync' })

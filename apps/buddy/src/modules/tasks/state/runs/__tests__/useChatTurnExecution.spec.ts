@@ -18,6 +18,41 @@ import { useChatTurnExecution } from '../useChatTurnExecution'
 const scopes: ReturnType<typeof effectScope>[] = []
 afterEach(() => scopes.splice(0).forEach(scope => scope.stop()))
 
+describe('useChatTurnExecution followup routing', () => {
+  it('starts a new branch directly while the source branch is running', async () => {
+    const f = createFixture()
+    const target = { kind: 'message_followup' as const, conversationId: 'conversation-a', branchId: 'branch-a', assistantMessageId: 'older-answer' }
+    await expect(f.composerTarget.beginFollowup(target, () => true)).resolves.toBe(true)
+    f.selectedModel.value = { modelId: 'model-a', providerId: 'provider-a' } as LocalRuntimeModelOption
+    f.drafts.updateComposerContent('fork input', null)
+    const snapshot = f.drafts.snapshot(f.drafts.targetKey.value)
+    f.drafts.confirmOpen(snapshot, {
+      content: snapshot.content,
+      draftId: snapshot.draftId,
+      executionConfig: { approvalPolicy: snapshot.approvalPolicy, executionProfile: snapshot.executionProfile },
+      modelSelection: null,
+      revision: 1,
+      scope: target,
+      updatedAt: '2026-09-08T00:00:00.000Z',
+    })
+    f.actorInput.delivery.value = { actorId: 'default', mode: 'current', target: null }
+    f.api.chat.startTurn.mockResolvedValue({
+      conversationId: 'conversation-a',
+      branchId: 'branch-fork',
+      run: { ...f.run, id: 'run-fork', branchId: 'branch-fork' },
+      draftReceipt: { draftId: snapshot.draftId, sourceRevision: 1, committedRevision: 2 },
+    })
+
+    expect(f.execution.canSend.value).toBe(true)
+    await expect(f.execution.send('fork input')).resolves.toBe(true)
+    expect(f.api.chat.startTurn).toHaveBeenCalledExactlyOnceWith({ draftId: snapshot.draftId, expectedRevision: 1, requestId: expect.any(String) })
+    expect(f.api.chat.enqueue).not.toHaveBeenCalled()
+    expect(f.api.executions.sendDraft).not.toHaveBeenCalled()
+    expect(f.session.activeBranchId.value).toBe('branch-fork')
+    expect(f.projectedRuns.value).toEqual([f.run])
+  })
+})
+
 describe('useChatTurnExecution cancellation ownership', () => {
   it('applies cancellation to the current projection and preserves its Draft', async () => {
     const fixture = createFixture()
@@ -507,7 +542,7 @@ function createFixture() {
       canSendDraft: shallowRef(true),
       drafts,
       draftChangedMessage: () => 'Draft changed',
-      draftScopeKey: targetKey,
+      draftScopeKey: drafts.targetKey,
       executionProfile: drafts.executionProfile,
       flushModelSelection,
       getRunTerminationMessage: () => 'Run ended',
@@ -547,7 +582,7 @@ function createFixture() {
       drafts.updateComposerContent('current view input', null)
       error.value = 'current view status'
     }
-    return { actorInput, api, drafts, error, execution, flushModelSelection, navigate, pending, persistWorkspaceState, presentation, projectedRuns, run, scope, selectedModel }
+    return { actorInput, api, composerTarget, drafts, error, execution, flushModelSelection, navigate, pending, persistWorkspaceState, presentation, projectedRuns, run, scope, selectedModel, session }
   })!
 }
 

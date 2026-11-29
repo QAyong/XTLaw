@@ -18,6 +18,7 @@ import { useChatContent } from './chatContentContext'
 
 const props = defineProps<{
   actions: ChatMessageActions
+  branchActionsDisabled?: boolean
   branchNavigator: ChatMessageBranchNavigator | null
   copyText: string
   createdAt: string
@@ -126,7 +127,7 @@ async function copyContent() {
       <template #trigger>
         <NButton
           :data-testid="`followup-${regenerateTargetKey ?? targetKey}`"
-          :disabled="actions.disabled"
+          :disabled="branchActionsDisabled ?? actions.disabled"
           :aria-pressed="followingUp === true"
           class="buddy-icon-button buddy-chat-action-toolbar__followup-button"
           :class="{ 'is-selected': followingUp }"
@@ -146,7 +147,7 @@ async function copyContent() {
       <NTooltip placement="bottom">
         <template #trigger>
           <NButton
-            :disabled="actions.disabled || !branchNavigator.previousBranchId"
+            :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.previousBranchId"
             class="buddy-icon-button buddy-chat-action-toolbar__branch-button"
             quaternary
             size="tiny"
@@ -164,7 +165,7 @@ async function copyContent() {
       <NTooltip placement="bottom">
         <template #trigger>
           <NButton
-            :disabled="actions.disabled || !branchNavigator.nextBranchId"
+            :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.nextBranchId"
             class="buddy-icon-button buddy-chat-action-toolbar__branch-button"
             quaternary
             size="tiny"

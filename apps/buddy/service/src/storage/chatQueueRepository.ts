@@ -147,9 +147,9 @@ export function createChatQueueRepository(database: DatabaseSync) {
         )`).get(conversationId) as LocalChatQueueScope | undefined ?? null
     },
     latestRun(scope: LocalChatQueueScope, actorId?: string) {
-      return database.prepare(`SELECT id, status FROM runs WHERE conversation_id = ?
+      return database.prepare(`SELECT id, status FROM runs WHERE conversation_id = ? AND branch_id = ?
         AND ((? IS NOT NULL AND buddy_id = ?) OR (? IS NULL AND scheduling_lane = 'conversation' AND execution_kind IN ('root', 'maintenance')))
-        ORDER BY rowid DESC LIMIT 1`).get(scope.conversationId, actorId ?? null, actorId ?? null, actorId ?? null) as { id: string, status: string } | undefined
+        ORDER BY rowid DESC LIMIT 1`).get(scope.conversationId, scope.branchId, actorId ?? null, actorId ?? null, actorId ?? null) as { id: string, status: string } | undefined
     },
     pending(target: LocalChatQueueTarget) {
       assertScope(target)
@@ -175,9 +175,9 @@ export function createChatQueueRepository(database: DatabaseSync) {
       return Number(database.prepare('UPDATE chat_queue SET state = \'cancelled\' WHERE id = ? AND state IN (\'waiting\', \'paused\')').run(target.id).changes) === 1
     },
     activeRun(scope: LocalChatQueueScope, actorId?: string) {
-      return database.prepare(`SELECT id, purpose, model, provider FROM runs WHERE conversation_id = ?
+      return database.prepare(`SELECT id, purpose, model, provider FROM runs WHERE conversation_id = ? AND branch_id = ?
         AND ((? IS NOT NULL AND buddy_id = ?) OR (? IS NULL AND scheduling_lane = 'conversation' AND execution_kind IN ('root', 'maintenance')))
-        AND status IN ('queued', 'running') ORDER BY started_at DESC LIMIT 1`).get(scope.conversationId, actorId ?? null, actorId ?? null, actorId ?? null) as { id: string, purpose: string, model: string, provider: string } | undefined
+        AND status IN ('queued', 'running') ORDER BY started_at DESC LIMIT 1`).get(scope.conversationId, scope.branchId, actorId ?? null, actorId ?? null, actorId ?? null) as { id: string, purpose: string, model: string, provider: string } | undefined
     },
     pauseActor(scope: LocalChatQueueScope, actorId: string) {
       return withTransaction(database, () => {

@@ -192,9 +192,9 @@ export function createConversationHistoryStore(database: DatabaseSync): Conversa
     WHERE conversation_id = ?
     ORDER BY created_at, id
   `)
-  const findIncompleteRun = database.prepare(`
+  const findMaintenanceRun = database.prepare(`
     SELECT 1 FROM runs
-    WHERE conversation_id = ? AND execution_kind IN ('root', 'maintenance') AND status IN ('queued', 'running')
+    WHERE conversation_id = ? AND execution_kind = 'maintenance' AND status IN ('queued', 'running')
     LIMIT 1
   `)
   const collectBranchMessages = (
@@ -281,7 +281,7 @@ export function createConversationHistoryStore(database: DatabaseSync): Conversa
       }
       if (conversation.active_branch_id === input.branchId)
         return
-      if (findIncompleteRun.get(input.conversationId))
+      if (findMaintenanceRun.get(input.conversationId))
         throw new ConversationHistoryError('branch is not activatable')
       activateBranch.run(input.branchId, input.updatedAt, input.conversationId)
     },

@@ -13,6 +13,7 @@ const props = defineProps<{
   nodes: readonly ConversationCanvasNode[]
   conversationId: string | null
   canMutate: boolean
+  canActivate: boolean
   language: BuddyLocale
   active: boolean
   loading: boolean
@@ -44,6 +45,7 @@ const canvas = useConversationCanvas({
   minimapContainer,
   minimapVisible,
   canMutate: computed(() => props.canMutate),
+  canActivate: computed(() => props.canActivate),
   conversationId: computed(() => props.conversationId),
 })
 

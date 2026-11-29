@@ -5,12 +5,14 @@ import type { ProviderExecutionModelResolver } from '../../providers/ProviderExe
 import type { UsageService } from '../../usage/UsageService'
 import type { BuddyCapability } from './BuddyCapability'
 import type { BuddyExtensionRunContextStore } from './BuddyExtensionRunContext'
+import type { CodemodeModelLimiter } from './codemodeModelLimiter'
 import { Type } from 'typebox'
+import { DEFAULT_CODEMODE_MODEL_CONCURRENCY } from '../../../../shared/runtime/runtimePreferences'
+import { createCodemodeModelLimiter } from './codemodeModelLimiter'
 
 export const CODEMODE_TEXT_EXTENSION = 'lexora-codemode-text'
 export const CODEMODE_TEXT_TOOL_NAME = 'lexora_generate_text'
 
-const DEFAULT_MAX_CONCURRENCY = 4
 const UNAVAILABLE_MESSAGE = 'CodeMode text generation is not available.'
 const EMPTY_PROMPT_MESSAGE = 'prompt must not be empty.'
 
@@ -44,6 +46,7 @@ export interface CodemodeTextCapabilityOptions {
   textModels: Pick<ProviderExecutionModelResolver, 'isChatModelAvailable' | 'resolveSession'>
   usage?: Pick<UsageService, 'record'>
   runContext: BuddyExtensionRunContextStore
+  limiter?: CodemodeModelLimiter
   maxConcurrency?: number
 }
 
@@ -66,8 +69,8 @@ interface TextToolPayload {
 type TextToolResult = AgentToolResult<TextToolPayload>
 
 export function createCodemodeTextCapability(options: CodemodeTextCapabilityOptions): BuddyCapability {
-  const limit = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY
-  const limiter = createTextLimiter(limit)
+  const limit = options.maxConcurrency ?? DEFAULT_CODEMODE_MODEL_CONCURRENCY
+  const limiter = options.limiter ?? createCodemodeModelLimiter(() => limit)
   const isAvailable = () => {
     if (options.getCodemodeMode() === 'off')
       return false
@@ -249,66 +252,4 @@ async function recordUsage(options: CodemodeTextCapabilityOptions, toolCallId: s
 
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')
-}
-
-function abortError(signal?: AbortSignal): Error {
-  const reason = signal?.reason
-  const message = reason instanceof Error && reason.message ? reason.message : 'The operation was aborted.'
-  return Object.assign(new Error(message), { name: 'AbortError' })
-}
-
-function createTextLimiter(limit: number) {
-  let active = 0
-  const waiting: Array<() => void> = []
-  const handoffOrRelease = () => {
-    const next = waiting.shift()
-    if (next)
-      next()
-    else
-      active -= 1
-  }
-  return {
-    async acquire(signal?: AbortSignal): Promise<void> {
-      if (signal?.aborted)
-        throw abortError(signal)
-      if (active < limit && waiting.length === 0) {
-        active += 1
-        return
-      }
-      await new Promise<void>((resolve, reject) => {
-        let settled = false
-        let grant!: () => void
-        const onAbort = () => {
-          if (settled)
-            return
-          settled = true
-          signal?.removeEventListener('abort', onAbort)
-          const index = waiting.indexOf(grant)
-          if (index >= 0)
-            waiting.splice(index, 1)
-          reject(abortError(signal))
-        }
-        grant = () => {
-          if (settled)
-            return
-          settled = true
-          signal?.removeEventListener('abort', onAbort)
-          if (signal?.aborted) {
-            handoffOrRelease()
-            reject(abortError(signal))
-            return
-          }
-          resolve()
-        }
-        waiting.push(grant)
-        if (signal?.aborted)
-          onAbort()
-        else
-          signal?.addEventListener('abort', onAbort, { once: true })
-      })
-    },
-    release(): void {
-      handoffOrRelease()
-    },
-  }
 }

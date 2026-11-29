@@ -196,6 +196,7 @@ export class BuddySessionFactory {
         setCodemodeMode: extensions.setCodemodeMode,
         setCodemodeClassifierModel: extensions.setCodemodeClassifierModel,
         setCodemodeTextModel: extensions.setCodemodeTextModel,
+        setCodemodeModelConcurrency: extensions.setCodemodeModelConcurrency,
         assertCodemodeReady: extensions.assertCodemodeReady,
         skillReferences: blueprint.resources.availableSkillReferences ?? blueprint.resources.skillReferences,
         tree,

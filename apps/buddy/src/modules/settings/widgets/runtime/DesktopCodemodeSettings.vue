@@ -3,7 +3,7 @@ import type { LocalRuntimeModelOption } from '@buddy-shared/providers/providerAp
 import type { CodemodeMode, CodemodeWorkerLimit, RuntimePreferences } from '@buddy-shared/runtime/runtimePreferences'
 import type { ApplicationSettingsProps } from '../app/typing'
 import type { ModelPickerOption } from '@/modules/models/ui'
-import { DEFAULT_CODEMODE_WORKER_LIMIT } from '@buddy-shared/runtime/runtimePreferences'
+import { DEFAULT_CODEMODE_MODEL_CONCURRENCY, DEFAULT_CODEMODE_WORKER_LIMIT, MAX_CODEMODE_MODEL_CONCURRENCY } from '@buddy-shared/runtime/runtimePreferences'
 import { NInputNumber, useMessage } from 'naive-ui'
 import { computed, shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
@@ -14,7 +14,7 @@ import { useSettingMutation } from '../../state/useSettingMutation'
 import DesktopPluginModelSetting from '../plugins/DesktopPluginModelSetting.vue'
 import DesktopSettingRow from '../shared/DesktopSettingRow.vue'
 
-type Field = 'codemode' | 'codemodeWorkerLimit' | 'codemodeOverflow' | 'codemodeClassifierModel' | 'codemodeTextModel'
+type Field = 'codemode' | 'codemodeWorkerLimit' | 'codemodeOverflow' | 'codemodeClassifierModel' | 'codemodeTextModel' | 'codemodeModelConcurrency'
 type LimitMode = 'limited' | 'unlimited'
 type ModelReference = Pick<LocalRuntimeModelOption, 'providerId' | 'modelId'>
 const props = defineProps<ApplicationSettingsProps>()
@@ -185,6 +185,18 @@ function updateTextModel(value: ModelReference | null) {
     runtime: { codemodeTextModel: { providerId: value.providerId, modelId: value.modelId } },
   })
 }
+
+const hasCodemodeModel = computed(() => configuredClassifier.value !== null || configuredTextModel.value !== null)
+const modelConcurrency = computed(() => props.config?.runtime.codemodeModelConcurrency ?? DEFAULT_CODEMODE_MODEL_CONCURRENCY)
+
+function updateModelConcurrency(value: number | null) {
+  if (value === null || pending.value.has('codemodeModelConcurrency'))
+    return
+  const next = Math.min(MAX_CODEMODE_MODEL_CONCURRENCY, Math.max(1, Math.floor(value)))
+  if (next === props.config?.runtime.codemodeModelConcurrency)
+    return
+  void save('codemodeModelConcurrency', { runtime: { codemodeModelConcurrency: next } })
+}
 </script>
 
 <template>
@@ -253,6 +265,9 @@ function updateTextModel(value: ModelReference | null) {
             {{ t('desktop.settings.runtime.codemodeTextModelEmpty') }}
           </p>
         </template>
+      </DesktopSettingRow>
+      <DesktopSettingRow v-if="hasCodemodeModel" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeModelConcurrency')" :description="t('desktop.settings.runtime.codemodeModelConcurrencyDescription')" toggle data-testid="codemode-model-concurrency-setting">
+        <NInputNumber v-bind="controlAttrs" class="w-32" :value="modelConcurrency" :min="1" :max="MAX_CODEMODE_MODEL_CONCURRENCY" :precision="0" :update-value-on-input="false" :disabled="pending.has('codemodeModelConcurrency')" @update:value="updateModelConcurrency" />
       </DesktopSettingRow>
     </template>
     <DesktopRiskConfirmationDialog v-model:show="confirming" class="desktop-codemode-confirmation" :text="confirmation" @confirm="updateLimit('unlimited')" />

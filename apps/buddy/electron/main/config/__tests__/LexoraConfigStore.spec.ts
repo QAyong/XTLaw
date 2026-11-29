@@ -233,7 +233,7 @@ keep=true
     const { store, configPath } = await createConfigStore()
     await mkdir(dirname(configPath), { recursive: true })
     await writeFile(configPath, '[runtime]\ncache_warming = "streaming"\nfuture = true\n')
-    expect((await store.read()).runtime).toEqual({ cacheWarming: 'streaming', codemode: 'on', codemodeWorkerLimit: 8, codemodeOverflow: 'wait', codemodeClassifierModel: null, codemodeTextModel: null, modelRetryLimit: 3 })
+    expect((await store.read()).runtime).toEqual({ cacheWarming: 'streaming', codemode: 'on', codemodeWorkerLimit: 8, codemodeOverflow: 'wait', codemodeClassifierModel: null, codemodeTextModel: null, codemodeModelConcurrency: 4, modelRetryLimit: 3 })
     for (const modelRetryLimit of [0, 7, 'unlimited'] as const) {
       await store.update({ runtime: { modelRetryLimit } })
       await store.update({ desktop: { language: 'en-US' } })
@@ -331,6 +331,28 @@ keep=true
     const persisted = await readFile(configPath, 'utf8')
     for (const invalid of [{ providerId: '', modelId: 'typesafe/jev-text-1' }, { providerId: 'openrouter', modelId: '' }, { providerId: 'openrouter' }, { provider: 'openrouter', modelId: 'typesafe/jev-text-1' }] as const)
       await expect(store.update({ runtime: { codemodeTextModel: invalid as never } })).rejects.toThrow()
+    expect(await readFile(configPath, 'utf8')).toBe(persisted)
+  })
+
+  it('defaults CodeMode model concurrency to 4, persists valid values, preserves it, and rejects out-of-range values', async () => {
+    const fresh = await createConfigStore()
+    expect((await fresh.store.read()).runtime.codemodeModelConcurrency).toBe(4)
+    const legacy = '[runtime]\ncache_warming = "streaming"\nfuture = true\n'
+    const { store, configPath } = await createConfigStore(legacy)
+    expect((await store.read()).runtime.codemodeModelConcurrency).toBe(4)
+
+    for (const codemodeModelConcurrency of [1, 8, 16] as const) {
+      await store.update({ runtime: { codemodeModelConcurrency } })
+      await store.update({ runtime: { modelRetryLimit: 5 } })
+      expect((await new LexoraConfigStore({ configPath }).read()).runtime).toMatchObject({ codemodeModelConcurrency, modelRetryLimit: 5 })
+      expect(parse(await readFile(configPath, 'utf8'))).toMatchObject({
+        runtime: { future: true, codemode_model_concurrency: codemodeModelConcurrency },
+      })
+    }
+
+    const persisted = await readFile(configPath, 'utf8')
+    for (const invalid of [0, -1, 1.5, 17, 'unlimited'] as const)
+      await expect(store.update({ runtime: { codemodeModelConcurrency: invalid as never } })).rejects.toThrow()
     expect(await readFile(configPath, 'utf8')).toBe(persisted)
   })
 

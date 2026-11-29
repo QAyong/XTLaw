@@ -2,11 +2,15 @@ import { z } from 'zod'
 
 export const DEFAULT_MODEL_RETRY_LIMIT = 3
 export const DEFAULT_CODEMODE_WORKER_LIMIT = 8
+export const DEFAULT_CODEMODE_MODEL_CONCURRENCY = 4
+export const MAX_CODEMODE_MODEL_CONCURRENCY = 16
 
 export const modelRetryLimitSchema = z.union([z.number().int().nonnegative(), z.literal('unlimited')])
 export type ModelRetryLimit = z.infer<typeof modelRetryLimitSchema>
 export const codemodeWorkerLimitSchema = z.union([z.number().int().positive(), z.literal('unlimited')])
 export type CodemodeWorkerLimit = z.infer<typeof codemodeWorkerLimitSchema>
+export const codemodeModelConcurrencySchema = z.number().int().min(1).max(MAX_CODEMODE_MODEL_CONCURRENCY)
+export type CodemodeModelConcurrency = z.infer<typeof codemodeModelConcurrencySchema>
 export const codemodeOverflowSchema = z.enum(['wait', 'reject'])
 export const codemodeModeSchema = z.enum(['off', 'on', 'only'])
 export type CodemodeMode = z.infer<typeof codemodeModeSchema>
@@ -28,6 +32,7 @@ export const runtimePreferencesSchema = z.object({
   codemodeOverflow: codemodeOverflowSchema,
   codemodeClassifierModel: codemodeClassifierModelSchema,
   codemodeTextModel: codemodeTextModelSchema,
+  codemodeModelConcurrency: codemodeModelConcurrencySchema,
   modelRetryLimit: modelRetryLimitSchema,
 }).strict()
 
@@ -40,6 +45,7 @@ export const DEFAULT_RUNTIME_PREFERENCES: RuntimePreferences = {
   codemodeOverflow: 'wait',
   codemodeClassifierModel: null,
   codemodeTextModel: null,
+  codemodeModelConcurrency: DEFAULT_CODEMODE_MODEL_CONCURRENCY,
   modelRetryLimit: DEFAULT_MODEL_RETRY_LIMIT,
 }
 

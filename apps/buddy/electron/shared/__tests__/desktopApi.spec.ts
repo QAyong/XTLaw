@@ -54,6 +54,15 @@ describe('desktop Preload API contract', () => {
     expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeTextModel: { provider: 'openrouter', model: 'typesafe/jev-text-1' } } })).toThrow()
   })
 
+  it('validates shared CodeMode model concurrency between 1 and 16', () => {
+    expect(lexoraConfigPatchSchema.parse({ runtime: { codemodeModelConcurrency: 1 } })).toEqual({ runtime: { codemodeModelConcurrency: 1 } })
+    expect(lexoraConfigPatchSchema.parse({ runtime: { codemodeModelConcurrency: 4 } })).toEqual({ runtime: { codemodeModelConcurrency: 4 } })
+    expect(lexoraConfigPatchSchema.parse({ runtime: { codemodeModelConcurrency: 16 } })).toEqual({ runtime: { codemodeModelConcurrency: 16 } })
+    expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeModelConcurrency: 0 } })).toThrow()
+    expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeModelConcurrency: 17 } })).toThrow()
+    expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeModelConcurrency: 2.5 } })).toThrow()
+  })
+
   it('rejects unknown outline positions before updating the application configuration', () => {
     expect(() => lexoraConfigPatchSchema.parse({ desktop: { chat: { outlinePosition: 'center' } } })).toThrow()
     expect(lexoraConfigPatchSchema.parse({ desktop: { chat: { outlinePosition: 'bottom-left', permissionMode: 'full_access', welcome: 'none' } } }))

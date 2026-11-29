@@ -94,7 +94,7 @@
 2. **CodeMode 工具 `lexora_generate_text`**：
    - `exposure: 'codemode'`，仅当 CodeMode 未关闭且所选聊天模型处于已启用可用状态时向 CodeMode 开放。
    - 入参支持 `{ prompt, system?, maxTokens?, model? }`，返回结构化 `{ provider, model, text, usage?, stopReason, errorMessage? }`。
-   - 底层复用 `runtime.completeSimple`（`cacheRetention: 'none'`，不传 `reasoning` 参数即默认不思考），支持最多 4 并发排队、拿槽后二次校验开关、`AbortSignal` 取消与 `UsageService`（`purpose: 'tool'`）记账。
+   - 底层复用 `runtime.completeSimple`（`cacheRetention: 'none'`，不传 `reasoning` 参数即默认不思考），与 `lexora_classify` 共享单会话模型请求并发池（`RuntimePreferences.codemodeModelConcurrency` / `runtime.codemode_model_concurrency`，默认 `4`，范围 `1–16`；当配置了任一 CodeMode 模型时在运行时设置页显示）、支持拿槽后二次校验开关、`AbortSignal` 取消与 `UsageService`（`purpose: 'tool'`）记账。
 
 ## 3. 复用现有能力与涉及文件
 

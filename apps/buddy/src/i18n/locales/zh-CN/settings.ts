@@ -76,6 +76,8 @@ export default {
   'desktop.settings.runtime.codemodeTextModelPlaceholder': '未启用（不开放）',
   'desktop.settings.runtime.codemodeTextModelUnavailable': '当前已选模型不可用，CodeMode 文本处理能力已停用，请重新选择或清空。',
   'desktop.settings.runtime.codemodeTextModelEmpty': '暂无可用的已启用聊天模型',
+  'desktop.settings.runtime.codemodeModelConcurrency': '模型请求并发',
+  'desktop.settings.runtime.codemodeModelConcurrencyDescription': '单个脚本同时发出的决策与文本模型请求上限（1–16，默认 4），超出时自动排队。下次运行时生效。',
   'desktop.settings.runtime.taskPermissions': '任务权限',
   'desktop.settings.runtime.defaultPermissionMode': '新任务权限',
   'desktop.settings.runtime.defaultPermissionModeDescription': '新建任务时使用所选权限；已有任务（包括未发送的草稿）保持当前设置。',

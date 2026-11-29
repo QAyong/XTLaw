@@ -78,6 +78,8 @@ export default {
   'desktop.settings.runtime.codemodeTextModelPlaceholder': 'Disabled (not exposed)',
   'desktop.settings.runtime.codemodeTextModelUnavailable': 'The selected model is unavailable. CodeMode text processing is disabled until you choose another model or clear it.',
   'desktop.settings.runtime.codemodeTextModelEmpty': 'No enabled chat models are available',
+  'desktop.settings.runtime.codemodeModelConcurrency': 'Model request concurrency',
+  'desktop.settings.runtime.codemodeModelConcurrencyDescription': 'Maximum simultaneous decision and text model requests per script (1–16, default 4). Extra calls wait in order. Applies on the next run.',
   'desktop.settings.runtime.taskPermissions': 'Task permissions',
   'desktop.settings.runtime.defaultPermissionMode': 'New task permissions',
   'desktop.settings.runtime.defaultPermissionModeDescription': 'New tasks start with the selected permissions. Existing tasks, including unsent drafts, keep their current settings.',

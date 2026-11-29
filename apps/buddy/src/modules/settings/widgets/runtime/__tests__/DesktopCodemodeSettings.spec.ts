@@ -390,10 +390,45 @@ describe('codemode text model setting', () => {
   })
 })
 
+describe('codemode shared model request concurrency setting', () => {
+  it('shows only when CodeMode is active and at least one CodeMode model is configured, defaulting to 4', async () => {
+    const none = await mount({ codemode: 'on' })
+    expect(none.root.querySelector('[data-testid="codemode-model-concurrency-setting"]')).toBeNull()
+
+    const off = await mount({
+      codemode: 'off',
+      classifier: { providerId: 'openrouter', modelId: 'jev' },
+    })
+    expect(off.root.querySelector('[data-testid="codemode-model-concurrency-setting"]')).toBeNull()
+
+    const withClassifier = await mount({
+      codemode: 'on',
+      classifier: { providerId: 'openrouter', modelId: 'jev' },
+      modelConcurrency: 4,
+    })
+    const classifierConcurrencyRow = withClassifier.root.querySelector('[data-testid="codemode-model-concurrency-setting"]')!
+    expect(classifierConcurrencyRow).not.toBeNull()
+    expect(classifierConcurrencyRow.textContent).toContain('模型请求并发')
+    expect(classifierConcurrencyRow.querySelector<HTMLInputElement>('input')?.value).toBe('4')
+
+    const withText = await mount({
+      codemode: 'only',
+      textModel: { providerId: 'openrouter', modelId: 'gpt' },
+      modelConcurrency: 8,
+      language: 'en-US',
+    })
+    const textConcurrencyRow = withText.root.querySelector('[data-testid="codemode-model-concurrency-setting"]')!
+    expect(textConcurrencyRow).not.toBeNull()
+    expect(textConcurrencyRow.textContent).toContain('Model request concurrency')
+    expect(textConcurrencyRow.querySelector<HTMLInputElement>('input')?.value).toBe('8')
+  })
+})
+
 async function mount(options: {
   codemode?: CodemodeMode
   classifier?: { providerId: string, modelId: string } | null
   textModel?: { providerId: string, modelId: string } | null
+  modelConcurrency?: number
   providerSettings?: ModelProvidersStore
   language?: 'zh-CN' | 'en-US'
 } = {}) {
@@ -402,7 +437,7 @@ async function mount(options: {
   document.body.append(root)
   const app = createApp({
     setup: () => () => h(DesktopCodemodeSettings, {
-      config: runtimeConfig(options.codemode ?? 'on', options.classifier ?? null, options.textModel ?? null),
+      config: runtimeConfig(options.codemode ?? 'on', options.classifier ?? null, options.textModel ?? null, options.modelConcurrency ?? 4),
       error: null,
       language: options.language ?? 'zh-CN',
       updateSettings,
@@ -462,7 +497,7 @@ function modelOption(row: ParentNode, label: string): HTMLButtonElement {
   return match
 }
 
-function runtimeConfig(codemode: CodemodeMode, codemodeClassifierModel: { providerId: string, modelId: string } | null, codemodeTextModel: { providerId: string, modelId: string } | null = null): LexoraConfig {
+function runtimeConfig(codemode: CodemodeMode, codemodeClassifierModel: { providerId: string, modelId: string } | null, codemodeTextModel: { providerId: string, modelId: string } | null = null, codemodeModelConcurrency = 4): LexoraConfig {
   return {
     runtime: {
       cacheWarming: 'off',
@@ -471,6 +506,7 @@ function runtimeConfig(codemode: CodemodeMode, codemodeClassifierModel: { provid
       codemodeWorkerLimit: 8,
       codemodeClassifierModel,
       codemodeTextModel,
+      codemodeModelConcurrency,
       modelRetryLimit: 3,
     },
   } as LexoraConfig

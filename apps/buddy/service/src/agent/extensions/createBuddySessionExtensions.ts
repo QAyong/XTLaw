@@ -36,6 +36,7 @@ import type { BuddyExtensionRunContext, BuddyExtensionRunContextStore } from './
 import type { BuddyInProcessExtension } from './BuddyInProcessExtension'
 import type { BuddyToolExposureResolver } from './discovery/toolDiscoveryContract'
 import { copyEventSnapshot } from '../../../../shared/events/eventSnapshot'
+import { DEFAULT_CODEMODE_MODEL_CONCURRENCY } from '../../../../shared/runtime/runtimePreferences'
 import { createCapturedFileWriter } from '../../changes/CapturedFileWriter'
 import { SessionDirectoryGrants } from '../../directories/SessionDirectoryGrants'
 import { createImageReadingCapability } from '../../images/imageReadingExtension'
@@ -51,6 +52,7 @@ import { createMutationToolWrapper } from './changeCaptureExtension'
 import { createChatQueueExtension } from './chatQueueExtension'
 import { createCodemodeClassifierCapability } from './codemodeClassifierCapability'
 import { createCodemodeCapability } from './codemodeExtension'
+import { createCodemodeModelLimiter } from './codemodeModelLimiter'
 import { createCodemodeTextCapability } from './codemodeTextCapability'
 import { createCompactionTimingExtension } from './compactionTimingExtension'
 import { createDelegationCapability } from './delegationCapability'
@@ -129,6 +131,7 @@ export interface BuddySessionExtensions {
   setCodemodeMode: (mode: CodemodeMode) => void
   setCodemodeClassifierModel: (model: CodemodeClassifierModel | null) => void
   setCodemodeTextModel: (model: CodemodeTextModel | null) => void
+  setCodemodeModelConcurrency: (limit: number) => void
   assertCodemodeReady: () => void
   toolCapabilities: Pick<SessionToolCapabilities, 'onDidChange' | 'snapshot'>
   dispose: () => Promise<void>
@@ -153,6 +156,8 @@ export async function createBuddySessionExtensions(
   let codemodeMode: CodemodeMode = 'off'
   let codemodeClassifierModel: CodemodeClassifierModel = null
   let codemodeTextModel: CodemodeTextModel = null
+  let codemodeModelConcurrency = DEFAULT_CODEMODE_MODEL_CONCURRENCY
+  const codemodeModelLimiter = createCodemodeModelLimiter(() => codemodeModelConcurrency)
   const codemode = createCodemodeCapability(() => codemodeMode, {
     async acquireWorker(toolCallId, signal) {
       const run = runContext.current
@@ -177,6 +182,7 @@ export async function createBuddySessionExtensions(
     classifiers: services.classifiers ?? unavailableClassifiers,
     usage: services.usage,
     runContext,
+    limiter: codemodeModelLimiter,
   })
   const codemodeText = createCodemodeTextCapability({
     getCodemodeMode: () => codemodeMode,
@@ -184,6 +190,7 @@ export async function createBuddySessionExtensions(
     textModels: services.textModels ?? unavailableTextModels,
     usage: services.usage,
     runContext,
+    limiter: codemodeModelLimiter,
   })
   const fileAccessLimit = options.fileAccessLimit ?? 'inherit'
   const getFileExecutionProfile = () => fileAccessLimit === 'read_only' ? 'read_only' : permissionSettings.executionProfile
@@ -396,6 +403,10 @@ export async function createBuddySessionExtensions(
       },
       setCodemodeTextModel: (model) => {
         codemodeTextModel = model
+      },
+      setCodemodeModelConcurrency: (limit) => {
+        codemodeModelConcurrency = Math.max(1, Math.floor(limit))
+        codemodeModelLimiter.drain()
       },
       assertCodemodeReady: codemode.assertReady,
       dispose,

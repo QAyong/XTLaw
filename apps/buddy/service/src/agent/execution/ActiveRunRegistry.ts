@@ -67,8 +67,9 @@ export class ActiveRunRegistry {
     this.onDidSettle = this.#settled.event
   }
 
-  hasActiveExecution(conversationId: string, actorId?: string): boolean {
-    return [...this.#executions.values()].some(execution => execution.state.identity.conversationId === conversationId && (!actorId || execution.state.identity.actorId === actorId))
+  hasActiveExecution(conversationId: string, actorId?: string, branchId?: string): boolean {
+    return [...this.#executions.values()].some(({ state: { identity } }) => identity.conversationId === conversationId
+      && (!actorId || identity.actorId === actorId) && (!branchId || identity.branchId === branchId))
   }
 
   activeRunIds(canonicalRoot: string): string[] {

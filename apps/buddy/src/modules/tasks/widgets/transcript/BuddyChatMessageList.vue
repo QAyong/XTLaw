@@ -39,6 +39,7 @@ import { provideChatTranscriptPresentation } from './chatTranscriptPresentation'
 const props = defineProps<{
   activeBranchId: string
   actionsDisabled?: boolean
+  branchActionsDisabled?: boolean
   branchNavigators: ReadonlyMap<string, ChatMessageBranchNavigator>
   conversationId: string
   displayRows: ReadonlyArray<ChatTranscriptDisplayRow>
@@ -248,6 +249,7 @@ onBeforeUnmount(clearOutlineHighlight)
           v-else-if="item.kind === 'message'"
           :data-chat-row-key="item.key"
           :actions-disabled="actionsDisabled ?? false"
+          :branch-actions-disabled="branchActionsDisabled"
           :branch-navigator="branchNavigators.get(item.turnResult?.runId ?? item.message.id) ?? null"
           class="buddy-chat-transcript-row" :class="[
             { 'is-outline-highlighted': item.message.id === highlightedOutlineMessageId, 'is-speech-end': item.endsSpeech },
@@ -310,6 +312,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :data-chat-row-key="item.key"
           :data-message-id="item.turn.finalMessageId ?? undefined"
           :actions-disabled="actionsDisabled ?? false"
+          :branch-actions-disabled="branchActionsDisabled"
           :branch-navigator="branchNavigators.get(item.turn.runId) ?? null"
           class="buddy-chat-transcript-row"
           :class="{ 'is-outline-highlighted': item.turn.finalMessageId === highlightedOutlineMessageId }"
@@ -327,6 +330,7 @@ onBeforeUnmount(clearOutlineHighlight)
           v-else-if="item.kind === 'agent-turn'"
           :data-chat-row-key="item.key"
           :actions-disabled="actionsDisabled ?? false"
+          :branch-actions-disabled="branchActionsDisabled"
           :branch-navigator="branchNavigators.get(item.turn.runId) ?? null"
           class="buddy-chat-transcript-row"
           :class="{ 'is-speech-end': item.endsSpeech }"

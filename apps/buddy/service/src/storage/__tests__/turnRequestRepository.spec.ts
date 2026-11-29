@@ -346,6 +346,15 @@ describe('turnRequestRepository', () => {
       INSERT INTO messages VALUES ('answer-1', 'conversation-1', 'branch-1', 'run-1', 'assistant', '{"text":"answer"}', '2026-08-14T00:00:01.000Z');
     `)
     const drafts = createComposerDraftRepository(database)
+    repository.prepare({
+      ...createInput(),
+      requestId: 'ongoing-request',
+      runId: 'ongoing-run',
+      userMessageId: 'ongoing-question',
+      createdAt: '2026-08-14T00:00:01.500Z',
+      draft: { draftId: 'draft-1', expectedRevision: 1 },
+    })
+    database.prepare('UPDATE runs SET status = \'running\' WHERE id = \'ongoing-run\'').run()
     const original = drafts.findById('draft-1')
     drafts.open({
       ...createDraftInput(),
@@ -365,8 +374,16 @@ describe('turnRequestRepository', () => {
     expect(() => repository.prepare({ ...followup, draft: { ...followup.draft, expectedRevision: 1 } }))
       .toThrow(ComposerDraftCommitConflictError)
     expect(database.prepare('SELECT COUNT(*) AS count FROM conversation_branches').get()).toEqual({ count: 1 })
+    const setExecutionKind = database.prepare('UPDATE runs SET execution_kind = ? WHERE id = ?')
+    setExecutionKind.run('maintenance', 'ongoing-run')
+    expect(() => repository.prepare(followup)).toThrow(TurnRequestConflictError)
+    setExecutionKind.run('root', 'ongoing-run')
     expect(repository.prepare(followup)).toMatchObject({ created: true, branchId: 'branch-followup' })
     expect(repository.prepare(followup)).toMatchObject({ created: false, branchId: 'branch-followup' })
+    const runs = createRunRepository(database)
+    expect(runs.findById('ongoing-run')?.status).toBe('running')
+    expect(runs.findById('run-followup')?.status).toBe('queued')
+    expect(runs.findById('run-followup')?.threadId).not.toBe(runs.findById('ongoing-run')?.threadId)
     expect(database.prepare('SELECT * FROM run_tree_sources WHERE run_id = ?').get('run-followup'))
       .toEqual({ run_id: 'run-followup', source_run_id: 'run-1', position: 'after' })
     expect(drafts.findById('draft-1')).toEqual(original)

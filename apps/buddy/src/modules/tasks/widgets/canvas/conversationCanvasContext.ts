@@ -7,6 +7,7 @@ export interface ConversationCanvasData {
   message: ConversationCanvasNode
   direction: ConversationCanvasDirection
   canMutate: boolean
+  canActivate?: boolean
 }
 
 export const conversationCanvasRendering: InjectionKey<{

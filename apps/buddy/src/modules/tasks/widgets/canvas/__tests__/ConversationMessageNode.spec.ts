@@ -216,10 +216,15 @@ describe('conversationMessageNode header layout and actions', () => {
     expect(actions?.querySelector('[data-testid="canvas-node-retry"]')).not.toBeNull()
   })
 
-  it.each([true, false])('keeps retry on completed answers and respects branch availability: %s', async (canFollowup) => {
+  it.each([
+    { canFollowup: true, canMutate: true, canActivate: true },
+    { canFollowup: false, canMutate: true, canActivate: true },
+    { canFollowup: true, canMutate: false, canActivate: true },
+  ])('keeps retry and followup permissions separate on completed answers: %o', async ({ canFollowup, canMutate, canActivate }) => {
     const root = mountNode({
       direction: 'horizontal',
-      canMutate: true,
+      canMutate,
+      canActivate,
       message: {
         id: 'answer:completed',
         canFollowup,
@@ -248,8 +253,12 @@ describe('conversationMessageNode header layout and actions', () => {
     expect(trailing).not.toBeNull()
     expect(trailing.querySelector('.conversation-node__status')).toBeNull()
     expect(trailing.querySelector('.conversation-node__actions')).not.toBeNull()
-    expect(trailing.querySelector('[data-testid="canvas-node-retry"]')).not.toBeNull()
-    expect(trailing.querySelector('[data-testid="canvas-node-followup"]') !== null).toBe(canFollowup)
+    const retry = trailing.querySelector<HTMLButtonElement>('[data-testid="canvas-node-retry"]')
+    const followup = trailing.querySelector<HTMLButtonElement>('[data-testid="canvas-node-followup"]')
+    expect(retry?.disabled).toBe(!canMutate)
+    expect(followup !== null).toBe(canFollowup)
+    if (followup)
+      expect(followup.disabled).toBe(!canActivate)
   })
 
   it('renders draft node with status in trailing and no actions', async () => {

@@ -8,7 +8,7 @@ import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { createChatRunTranscriptProjector } from '../../model/transcript/chatRunTranscriptProjector'
 import ConversationCanvas from './ConversationCanvas.vue'
 
-const props = defineProps<{ workspace: TaskChatWorkspace, active: boolean, selectedNodeId: string | null }>()
+const props = defineProps<{ workspace: TaskChatWorkspace, active: boolean, selectedNodeId: string | null, branchActionsAllowed: boolean }>()
 const emit = defineEmits<{ focusComposer: [], openNode: [node: LocalConversationTreeNode], editNode: [node: LocalConversationTreeNode], openQuote: [messageId: string, quoteId: string], openNodeArtifact: [artifact: LocalArtifact] }>()
 const canvasRef = useTemplateRef<InstanceType<typeof ConversationCanvas>>('canvasRef')
 const tree = computed(() => props.workspace.tree.data.value)
@@ -68,7 +68,7 @@ const nodes = computed<readonly ConversationCanvasNode[]>(() => {
 async function beginFollowup(id: string) {
   const node = tree.value?.nodes.find(node => node.id === id)
   const conversationId = props.workspace.session.activeConversationId.value
-  if (!conversationId || !node?.messageId || node.kind !== 'answer' || node.status !== 'completed' || node.id === tree.value?.headId)
+  if (!props.branchActionsAllowed || !conversationId || !node?.messageId || node.kind !== 'answer' || node.status !== 'completed')
     return
   if (await props.workspace.execution.beginFollowup({ kind: 'message_followup', conversationId, branchId: node.branchId, assistantMessageId: node.messageId })) {
     await nextTick()
@@ -123,6 +123,7 @@ onBeforeUnmount(() => props.workspace.tree.setVisible(false))
     :nodes="nodes"
     :conversation-id="workspace.session.activeConversationId.value"
     :can-mutate="workspace.execution.canMutateBranch.value"
+    :can-activate="branchActionsAllowed"
     :language="workspace.language.value"
     :active="active"
     :loading="workspace.tree.loading.value"

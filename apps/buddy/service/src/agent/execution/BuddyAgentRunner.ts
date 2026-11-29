@@ -104,8 +104,8 @@ export class BuddyAgentRunner {
     return this.#activeRuns.steer(runId, prepare, skills)
   }
 
-  hasActiveExecution(conversationId: string, actorId?: string): boolean {
-    return this.#activeRuns.hasActiveExecution(conversationId, actorId)
+  hasActiveExecution(conversationId: string, actorId?: string, branchId?: string): boolean {
+    return this.#activeRuns.hasActiveExecution(conversationId, actorId, branchId)
   }
 
   get hasActiveExecutions(): boolean {

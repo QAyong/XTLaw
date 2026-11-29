@@ -65,21 +65,22 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
   const isMutatingBranch = shallowRef(false)
   const editingMessage = options.composerTarget.editing
   const requestIds = createRequestIdRegistry()
-  const canRunBranchMutation = computed(() =>
+  const branchActionsReady = computed(() =>
     options.runtimeSupervisor.runtimeState.value.status === 'ready'
     && !options.archived?.value
     && options.session.activeConversationId.value !== null
     && options.session.activeBranchId.value !== null
-    && !options.activeRun.value
     && !isMutatingBranch.value
     && !options.isSending.value
     && !options.isUpdatingPermissionSettings.value,
   )
+  const canRunBranchMutation = computed(() => branchActionsReady.value && !options.activeRun.value)
   const canMutateBranch = computed(() => canRunBranchMutation.value && editingMessage.value === null)
+  const canActivateBranch = computed(() => branchActionsReady.value && editingMessage.value === null)
 
-  async function activateBranch(branchId: string) {
+  async function activateBranch(branchId: string, allowed: () => boolean = () => canActivateBranch.value) {
     const conversationId = options.session.activeConversationId.value
-    if (!conversationId || !canMutateBranch.value)
+    if (!conversationId || !allowed())
       return false
     if (branchId === options.session.activeBranchId.value) {
       options.composerTarget.cancelFollowup()
@@ -107,7 +108,10 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
       }
       options.taskIndexData.applyConversation(conversation)
       options.session.setActiveBranch(conversation.activeBranchId)
-      await refreshAcceptedBranchState(conversationId)
+      await Promise.all([
+        options.persistWorkspaceState(),
+        refreshAcceptedBranchState(conversationId),
+      ])
       return true
     }
     catch (error) {
@@ -127,7 +131,7 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
     if (sourceBranchId && sourceBranchId !== options.session.activeBranchId.value) {
       const generation = options.session.generation()
       if (!await options.persistWorkspaceState() || !options.session.isCurrent(generation, conversationId)
-        || !await activateBranch(sourceBranchId) || options.session.activeConversationId.value !== conversationId
+        || !await activateBranch(sourceBranchId, () => canMutateBranch.value) || options.session.activeConversationId.value !== conversationId
         || options.session.activeBranchId.value !== sourceBranchId) {
         return false
       }
@@ -413,6 +417,7 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
   return {
     activateBranch,
     cancelEditUserMessage,
+    canActivateBranch: readonly(canActivateBranch),
     canMutateBranch: readonly(canMutateBranch),
     editUserMessage,
     editingMessageId: computed(() => editingMessage.value?.userMessageId ?? null),

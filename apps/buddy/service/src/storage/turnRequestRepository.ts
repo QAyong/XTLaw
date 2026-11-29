@@ -404,6 +404,16 @@ export function createTurnRequestRepository(database: DatabaseSync): TurnRequest
     WHERE conversation_id = ? AND execution_kind IN ('root', 'maintenance') AND status IN ('queued', 'running')
     LIMIT 1
   `)
+  const findMaintenanceRun = database.prepare(`
+    SELECT 1 FROM runs
+    WHERE conversation_id = ? AND execution_kind = 'maintenance' AND status IN ('queued', 'running')
+    LIMIT 1
+  `)
+  const findThreadRunOnOtherBranch = database.prepare(`
+    SELECT 1 FROM runs
+    WHERE thread_id = ? AND branch_id <> ? AND status IN ('queued', 'running')
+    LIMIT 1
+  `)
   const findPreviousCompletedSession = database.prepare(`
     SELECT pi_session_file FROM runs
     WHERE thread_id = ? AND branch_id = ?
@@ -610,12 +620,11 @@ export function createTurnRequestRepository(database: DatabaseSync): TurnRequest
             || conversation.approval_policy !== input.approvalPolicy
             || conversation.execution_profile !== input.executionProfile
             || conversation.deleted_at !== null
-            || (input.followup
-              ? findIncompleteRun.get(input.conversationId)
-              : database.prepare(`SELECT 1 FROM runs
-              WHERE conversation_id = ? AND status IN ('queued', 'running')
-                AND (buddy_id = ? OR execution_kind = 'maintenance' OR (? = 0 AND execution_kind = 'root' AND scheduling_lane = 'conversation')) LIMIT 1`)
-                  .get(input.conversationId, buddyId, actorLane ? 1 : 0))
+            || findMaintenanceRun.get(input.conversationId)
+            || (!input.followup && database.prepare(`SELECT 1 FROM runs
+              WHERE conversation_id = ? AND branch_id = ? AND status IN ('queued', 'running')
+                AND (buddy_id = ? OR (? = 0 AND execution_kind = 'root' AND scheduling_lane = 'conversation')) LIMIT 1`)
+              .get(input.conversationId, input.branchId, buddyId, actorLane ? 1 : 0))
           ) {
             throw new TurnRequestConflictError()
           }
@@ -658,7 +667,15 @@ export function createTurnRequestRepository(database: DatabaseSync): TurnRequest
           ? database.prepare(`SELECT thread_id FROM runs WHERE conversation_id = ? AND branch_id = ? AND buddy_id = ?
           AND status IN ('completed', 'failed', 'cancelled') AND pi_session_file IS NOT NULL ORDER BY rowid DESC LIMIT 1`).get(input.conversationId, input.branchId, buddyId)?.thread_id as string | undefined
           : undefined
-        const threadId = questionOwner?.run.threadId ?? actorThread ?? actorThreadId(input.conversationId, buddyId)
+        const defaultThreadId = actorThreadId(input.conversationId, buddyId)
+        const branchThreadId = actorThreadId(input.conversationId, buddyId, input.branchId)
+        const candidateThreadId = actorThread ?? defaultThreadId
+        // Preserve existing session history, but never open a journal another branch is writing.
+        const threadId = questionOwner?.run.threadId
+          ?? threads.find(branchThreadId)?.id
+          ?? (findThreadRunOnOtherBranch.get(candidateThreadId, input.branchId)
+            ? threads.ensureActor(input.conversationId, buddyId, input.createdAt, input.branchId).id
+            : candidateThreadId)
         const previous = threads.findPreviousSession(threadId, input.branchId)
         insertMessage.run(
           input.userMessageId,

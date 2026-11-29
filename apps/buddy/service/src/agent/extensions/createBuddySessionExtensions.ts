@@ -8,7 +8,7 @@ import type { BuddyApprovalPolicy } from '../../../../shared/permissions/approva
 import type { BuddyExecutionProfile } from '../../../../shared/permissions/executionProfile'
 import type { BuddyPermissionSettings } from '../../../../shared/permissions/permissionMode'
 import type { BuddySessionMode } from '../../../../shared/permissions/sessionMode'
-import type { CodemodeClassifierModel, CodemodeMode } from '../../../../shared/runtime/runtimePreferences'
+import type { CodemodeClassifierModel, CodemodeMode, CodemodeTextModel } from '../../../../shared/runtime/runtimePreferences'
 import type { ApprovalService } from '../../approvals/ApprovalService'
 import type { BuddyToolClassificationResult } from '../../approvals/toolClassification'
 import type { AttachmentService } from '../../attachments/AttachmentService'
@@ -51,6 +51,7 @@ import { createMutationToolWrapper } from './changeCaptureExtension'
 import { createChatQueueExtension } from './chatQueueExtension'
 import { createCodemodeClassifierCapability } from './codemodeClassifierCapability'
 import { createCodemodeCapability } from './codemodeExtension'
+import { createCodemodeTextCapability } from './codemodeTextCapability'
 import { createCompactionTimingExtension } from './compactionTimingExtension'
 import { createDelegationCapability } from './delegationCapability'
 import { observeSessionTools } from './discovery/observeSessionTools'
@@ -69,9 +70,17 @@ const unavailableClassifiers: Pick<ProviderExecutionModelResolver, 'isClassifier
   },
 }
 
+const unavailableTextModels: Pick<ProviderExecutionModelResolver, 'isChatModelAvailable' | 'resolveSession'> = {
+  isChatModelAvailable: () => false,
+  resolveSession: async () => {
+    throw new Error('TEXT_MODEL_UNAVAILABLE')
+  },
+}
+
 export interface BuddySessionExtensionServices {
   codemodeWorkers: CodemodeWorkerPool
   classifiers?: Pick<ProviderExecutionModelResolver, 'isClassifierModelAvailable' | 'resolveClassifierSession'>
+  textModels?: Pick<ProviderExecutionModelResolver, 'isChatModelAvailable' | 'resolveSession'>
   usage?: Pick<UsageService, 'record'>
   getInputProjection?: (conversationId: string, messageId: string) => Pick<BuddyUserMessageContentV1, 'materialProjection' | 'resourceSnapshots'> | null
   networkPermissions?: NetworkPermissionsStore
@@ -119,6 +128,7 @@ export interface BuddySessionExtensions {
   updatePermissionSettings: (settings: BuddyPermissionSettings) => void
   setCodemodeMode: (mode: CodemodeMode) => void
   setCodemodeClassifierModel: (model: CodemodeClassifierModel | null) => void
+  setCodemodeTextModel: (model: CodemodeTextModel | null) => void
   assertCodemodeReady: () => void
   toolCapabilities: Pick<SessionToolCapabilities, 'onDidChange' | 'snapshot'>
   dispose: () => Promise<void>
@@ -142,6 +152,7 @@ export async function createBuddySessionExtensions(
   let permissionSettings: BuddyPermissionSettings = { approvalPolicy: options.approvalPolicy, executionProfile: options.executionProfile }
   let codemodeMode: CodemodeMode = 'off'
   let codemodeClassifierModel: CodemodeClassifierModel = null
+  let codemodeTextModel: CodemodeTextModel = null
   const codemode = createCodemodeCapability(() => codemodeMode, {
     async acquireWorker(toolCallId, signal) {
       const run = runContext.current
@@ -164,6 +175,13 @@ export async function createBuddySessionExtensions(
     getCodemodeMode: () => codemodeMode,
     getConfiguredModel: () => codemodeClassifierModel,
     classifiers: services.classifiers ?? unavailableClassifiers,
+    usage: services.usage,
+    runContext,
+  })
+  const codemodeText = createCodemodeTextCapability({
+    getCodemodeMode: () => codemodeMode,
+    getConfiguredModel: () => codemodeTextModel,
+    textModels: services.textModels ?? unavailableTextModels,
     usage: services.usage,
     runContext,
   })
@@ -222,7 +240,7 @@ export async function createBuddySessionExtensions(
         ? { id: options.spaceId, kind: 'space' }
         : { id: options.conversationId, kind: 'conversation' },
     })
-    capabilities.push(codemode, codemodeClassifier, ...await services.createCapabilities({
+    capabilities.push(codemode, codemodeClassifier, codemodeText, ...await services.createCapabilities({
       writeGeneratedImageMaterial: options.writeGeneratedImageMaterial,
       createFileWriter: (event) => {
         const run = runContext.current
@@ -375,6 +393,9 @@ export async function createBuddySessionExtensions(
       setCodemodeMode: mode => codemodeMode = mode,
       setCodemodeClassifierModel: (model) => {
         codemodeClassifierModel = model
+      },
+      setCodemodeTextModel: (model) => {
+        codemodeTextModel = model
       },
       assertCodemodeReady: codemode.assertReady,
       dispose,

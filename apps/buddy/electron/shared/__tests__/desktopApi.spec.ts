@@ -44,6 +44,16 @@ describe('desktop Preload API contract', () => {
     expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeClassifierModel: { provider: 'openrouter', model: 'typesafe/jev-1.13' } } })).toThrow()
   })
 
+  it('accepts a CodeMode text model or an explicit clear without inventing one', () => {
+    const codemodeTextModel = { providerId: 'openrouter', modelId: 'typesafe/jev-text-1' }
+    expect(lexoraConfigPatchSchema.parse({ runtime: { codemodeTextModel } })).toEqual({ runtime: { codemodeTextModel } })
+    expect(lexoraConfigPatchSchema.parse({ runtime: { codemodeTextModel: null } })).toEqual({ runtime: { codemodeTextModel: null } })
+    expect(lexoraConfigPatchSchema.parse({ runtime: { codemode: 'only' } })).toEqual({ runtime: { codemode: 'only' } })
+    expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeTextModel: { providerId: '', modelId: 'typesafe/jev-text-1' } } })).toThrow()
+    expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeTextModel: { providerId: 'openrouter', modelId: 'typesafe/jev-text-1', extra: true } } })).toThrow()
+    expect(() => lexoraConfigPatchSchema.parse({ runtime: { codemodeTextModel: { provider: 'openrouter', model: 'typesafe/jev-text-1' } } })).toThrow()
+  })
+
   it('rejects unknown outline positions before updating the application configuration', () => {
     expect(() => lexoraConfigPatchSchema.parse({ desktop: { chat: { outlinePosition: 'center' } } })).toThrow()
     expect(lexoraConfigPatchSchema.parse({ desktop: { chat: { outlinePosition: 'bottom-left', permissionMode: 'full_access', welcome: 'none' } } }))

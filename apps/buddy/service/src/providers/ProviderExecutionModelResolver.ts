@@ -32,6 +32,11 @@ export interface ClassifierModelSelection {
   modelId: string
 }
 
+export interface ChatModelSelection {
+  providerId: string
+  modelId: string
+}
+
 export interface ResolvedClassifierSession {
   model: ClassifierModel<ClassifierApi>
   runtime: ModelRuntime
@@ -53,7 +58,7 @@ export interface ProviderExecutionModelResolverOptions {
   metadata: Pick<ModelMetadataCatalog, 'getModels'>
   modelCatalog: Pick<
     ProviderModelCatalog,
-    'isEnabledAvailable' | 'resolve' | 'listClassifierModels'
+    'getModelType' | 'isEnabledAvailable' | 'resolve' | 'listClassifierModels'
   >
   sessionRuntime?: ModelRuntime
   states: Pick<ProviderStateRepository, 'findByProviderId'>
@@ -92,13 +97,8 @@ export class ProviderExecutionModelResolver {
   }
 
   async resolveAvailable(input: ProviderExecutionModelInput): Promise<Model<Api>> {
-    const state = this.#states.findByProviderId(input.providerId)
-    if (!state?.enabled || !this.#modelCatalog.isEnabledAvailable(
-      input.providerId,
-      input.modelId,
-    )) {
+    if (!this.#enabledChat(input.providerId, input.modelId))
       throw new ProviderUnavailableError()
-    }
     input = { ...input }
     const config = this.#configs?.findById(input.providerId)
     if (config?.authentication !== 'none') {
@@ -106,7 +106,7 @@ export class ProviderExecutionModelResolver {
       if (config?.credentialRef === null || !credentials.some(credential => credential.providerId === input.providerId))
         throw new ProviderAuthenticationRequiredError()
     }
-    if (!this.#states.findByProviderId(input.providerId)?.enabled || !this.#modelCatalog.isEnabledAvailable(input.providerId, input.modelId))
+    if (!this.#enabledChat(input.providerId, input.modelId))
       throw new ProviderUnavailableError()
     return this.resolve(input)
   }
@@ -115,6 +115,18 @@ export class ProviderExecutionModelResolver {
     return {
       model: await this.resolveAvailable(input),
       runtime: this.getRuntime(),
+    }
+  }
+
+  isChatModelAvailable(selection: ChatModelSelection): boolean {
+    if (!this.#enabledChat(selection.providerId, selection.modelId) || !this.#sessionRuntime)
+      return false
+    try {
+      this.#modelCatalog.resolve(selection.providerId, selection.modelId)
+      return true
+    }
+    catch {
+      return false
     }
   }
 
@@ -158,6 +170,12 @@ export class ProviderExecutionModelResolver {
           }]
         : []
     })
+  }
+
+  #enabledChat(providerId: string, modelId: string): boolean {
+    return Boolean(this.#states.findByProviderId(providerId)?.enabled)
+      && this.#modelCatalog.getModelType(providerId, modelId) === 'chat'
+      && this.#modelCatalog.isEnabledAvailable(providerId, modelId)
   }
 
   #selectedClassifier(selection: ClassifierModelSelection) {

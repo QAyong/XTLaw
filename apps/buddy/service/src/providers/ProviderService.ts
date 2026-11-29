@@ -324,6 +324,10 @@ export class ProviderService {
     return this.#modelCatalog.getModelType(providerId, modelId)
   }
 
+  isChatModelAvailable(selection: { providerId: string, modelId: string }): boolean {
+    return this.executionModels.isChatModelAvailable(selection)
+  }
+
   isClassifierModelAvailable(selection: { providerId: string, modelId: string }): boolean {
     return this.executionModels.isClassifierModelAvailable(selection)
   }

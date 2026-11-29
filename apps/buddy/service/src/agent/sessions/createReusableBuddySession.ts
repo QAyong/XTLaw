@@ -49,6 +49,7 @@ export interface CreateReusableBuddySessionOptions {
   updatePermissionSettings?: (settings: BuddyPermissionSettings) => void
   setCodemodeMode?: (mode: RuntimePreferences['codemode']) => void
   setCodemodeClassifierModel?: (model: RuntimePreferences['codemodeClassifierModel']) => void
+  setCodemodeTextModel?: (model: RuntimePreferences['codemodeTextModel']) => void
   assertCodemodeReady?: () => void
   skillReferences?: readonly SkillReference[]
   tree?: BuddyConversationTreeCursor
@@ -441,6 +442,7 @@ export function createReusableBuddySession(
       pendingRetryOffset = null
       options.setCodemodeMode?.(preferences.codemode)
       options.setCodemodeClassifierModel?.(preferences.codemodeClassifierModel)
+      options.setCodemodeTextModel?.(preferences.codemodeTextModel)
       options.runContext.current = {
         actorIdentity: input.actorIdentity ? Object.freeze({ ...input.actorIdentity }) : undefined,
         deferQueuedInputs: input.deferQueuedInputs,

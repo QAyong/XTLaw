@@ -1,8 +1,8 @@
-# Spec-054：模型设置支持决策模型与 CodeMode 按配置开放决策能力
+# Spec-054：模型设置支持决策模型与 CodeMode 按配置开放决策 / 文本模型能力
 
 **日期：** 2026-11-29
 
-**状态：** 第一版已实现，WSL 自动化测试与类型检查已通过；Windows 开发预览与真实服务商联调待在 Windows 本机验证
+**状态：** 已完成决策模型与文本模型（LLM，默认不思考）实现与 WSL 自动化验证；Windows 开发预览验证中
 
 **相关文档：** [单次 AI 处理能力上游议题草稿](../drafts/upstream-issue-single-shot-ai-task.md)（上游 Issue #565）
 
@@ -83,6 +83,19 @@
    - 全程传递 `AbortSignal`，脚本停止、超时或用户中止任务时及时取消在途与排队中的请求。
    - 每次调用复用 XTLaw 现有 `UsageService` 记录用量（`purpose: 'tool'`），计入会话统计。
 
+### 2.4 CodeMode 单次文本模型（LLM，默认不思考）
+
+在「设置 → 运行时 → CodeMode」的「决策模型」下方新增「文本模型（LLM）」配置项，沿用完全一致的「不配置不开放」原则：
+
+1. **运行时配置**：
+   - 新增 `RuntimePreferences.codemodeTextModel`（TOML 字段 `runtime.codemode_text_model`，默认 `null`，支持清空，旧配置缺失自动回退 `null`）。
+   - 仅在 CodeMode 非 `关闭` 时展示；下拉仅列出所属服务商已启用且认证可用（`status === 'available'`）的已启用可用聊天模型（`type === 'chat'`）。
+   - 不提供思考档位配置（默认关闭思考 / 不传 `reasoning`），不添加跨页跳转链接；已选模型失效或目录加载异常时的降级提示与「决策模型」一致。
+2. **CodeMode 工具 `lexora_generate_text`**：
+   - `exposure: 'codemode'`，仅当 CodeMode 未关闭且所选聊天模型处于已启用可用状态时向 CodeMode 开放。
+   - 入参支持 `{ prompt, system?, maxTokens?, model? }`，返回结构化 `{ provider, model, text, usage?, stopReason, errorMessage? }`。
+   - 底层复用 `runtime.completeSimple`（`cacheRetention: 'none'`，不传 `reasoning` 参数即默认不思考），支持最多 4 并发排队、拿槽后二次校验开关、`AbortSignal` 取消与 `UsageService`（`purpose: 'tool'`）记账。
+
 ## 3. 复用现有能力与涉及文件
 
 | 现有文件或模块 | 在本功能中的用途 |
@@ -130,8 +143,8 @@
 
 按本规格确立的「方案 B（CodeMode 专属 XTLaw 工具）+ 运行时按配置开放」骨架，后续可在同一位置平滑扩展，不返工：
 
-- **LLM 单次文本批处理**：在「运行时 → CodeMode」新增「文本处理模型」（默认未启用），开放 `lexora_generate_text`，复用插件侧 [`extensionModelCapabilities.ts`](../../apps/buddy/service/src/providers/extensionModelCapabilities.ts) 的单次无工具调用路径。
 - **生图与音频**：在「运行时 → CodeMode」按相同「未启用 / 绑定或沿用现有图像与语音设置」的方式控制开放策略，避免与现有「图像」「语音」设置重复配置。
+- **文本模型思考档位（按需）**：若后续批处理场景需要启用推理，可在 `codemodeTextModel` 旁平滑扩展可选思考档位。
 - **自定义中转站决策协议**：待明确目标中转站提供的决策接口格式后，再在自定义服务商配置中增加对应的决策协议选项。
 
 ## 6. 验收条件

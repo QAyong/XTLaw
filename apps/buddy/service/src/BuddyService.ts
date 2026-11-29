@@ -998,6 +998,7 @@ export async function startBuddyService(
         return pool
       }),
       classifiers: executionModels,
+      textModels: executionModels,
       usage: usageService,
       shells: new ExtensionShellRegistry(options.rpc),
       networkPermissions: new NetworkPermissionsClient(options.rpc),

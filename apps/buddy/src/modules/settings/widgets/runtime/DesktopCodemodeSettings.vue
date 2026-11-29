@@ -12,17 +12,17 @@ import DesktopSegmentedControl from '@/shared/ui/segmented-control/DesktopSegmen
 import { useSettingMutation } from '../../state/useSettingMutation'
 import DesktopSettingRow from '../shared/DesktopSettingRow.vue'
 
-type Field = 'codemode' | 'codemodeWorkerLimit' | 'codemodeOverflow' | 'codemodeClassifierModel'
+type Field = 'codemode' | 'codemodeWorkerLimit' | 'codemodeOverflow' | 'codemodeClassifierModel' | 'codemodeTextModel'
 type LimitMode = 'limited' | 'unlimited'
 const props = defineProps<ApplicationSettingsProps>()
-const CLASSIFIER_OPTION_SEPARATOR = '\0'
+const MODEL_OPTION_SEPARATOR = '\0'
 
-function classifierOptionKey(providerId: string, modelId: string): string {
-  return `${providerId}${CLASSIFIER_OPTION_SEPARATOR}${modelId}`
+function modelOptionKey(providerId: string, modelId: string): string {
+  return `${providerId}${MODEL_OPTION_SEPARATOR}${modelId}`
 }
 
-function parseClassifierOptionKey(key: string): { providerId: string, modelId: string } | null {
-  const separator = key.indexOf(CLASSIFIER_OPTION_SEPARATOR)
+function parseModelOptionKey(key: string): { providerId: string, modelId: string } | null {
+  const separator = key.indexOf(MODEL_OPTION_SEPARATOR)
   if (separator <= 0 || separator >= key.length - 1)
     return null
   return {
@@ -105,35 +105,35 @@ function updateCodemode(value: CodemodeMode) {
 const configuredClassifier = computed(() => props.config?.runtime.codemodeClassifierModel ?? null)
 const classifierValue = computed(() => {
   const configured = configuredClassifier.value
-  return configured ? classifierOptionKey(configured.providerId, configured.modelId) : null
+  return configured ? modelOptionKey(configured.providerId, configured.modelId) : null
 })
-const classifierLoading = computed(() => props.providerSettings?.isLoadingModelCatalog.value === true)
-const classifierCatalogError = computed(() => Boolean(props.providerSettings?.modelProviderError?.value))
-const classifierCatalogReady = computed(() => {
+const catalogLoading = computed(() => props.providerSettings?.isLoadingModelCatalog.value === true)
+const catalogError = computed(() => Boolean(props.providerSettings?.modelProviderError?.value))
+const catalogReady = computed(() => {
   const settings = props.providerSettings
-  return Boolean(settings && !settings.isLoadingModelCatalog.value && !classifierCatalogError.value)
+  return Boolean(settings && !settings.isLoadingModelCatalog.value && !catalogError.value)
 })
-const classifierDisabled = computed(() => !props.providerSettings || classifierLoading.value || classifierCatalogError.value || pending.value.has('codemodeClassifierModel'))
+const classifierDisabled = computed(() => !props.providerSettings || catalogLoading.value || catalogError.value || pending.value.has('codemodeClassifierModel'))
 // `models` only exposes chat models. Classifier candidates live on the full registered catalog.
 const availableClassifiers = computed(() => {
   const settings = props.providerSettings
-  if (!settings || classifierCatalogError.value)
+  if (!settings || catalogError.value)
     return []
   const providers = new Map(settings.providers.value.map(provider => [provider.id, provider]))
   return settings.registeredModels.value.flatMap((model) => {
     const provider = providers.get(model.providerId)
     if (!provider?.enabled || provider.status !== 'available' || model.type !== 'classifier' || !model.enabled || !model.available)
       return []
-    return [{ provider, model, key: classifierOptionKey(model.providerId, model.modelId) }]
+    return [{ provider, model, key: modelOptionKey(model.providerId, model.modelId) }]
   })
 })
 const classifierUnavailable = computed(() => {
   const key = classifierValue.value
-  if (!configuredClassifier.value || !key || !classifierCatalogReady.value)
+  if (!configuredClassifier.value || !key || !catalogReady.value)
     return false
   return !availableClassifiers.value.some(item => item.key === key)
 })
-const classifierEmpty = computed(() => classifierCatalogReady.value && availableClassifiers.value.length === 0)
+const classifierEmpty = computed(() => catalogReady.value && availableClassifiers.value.length === 0)
 
 function classifierOptionLabel(providerName: string, model: LocalRuntimeModelOption): string {
   const image = classifierSupportsImageInput(model)
@@ -168,7 +168,7 @@ function updateClassifierModel(value: string | null) {
     void save('codemodeClassifierModel', { runtime: { codemodeClassifierModel: null } })
     return
   }
-  const parsed = parseClassifierOptionKey(value)
+  const parsed = parseModelOptionKey(value)
   const chosen = parsed
     ? availableClassifiers.value.find(item => item.model.providerId === parsed.providerId && item.model.modelId === parsed.modelId)
     : undefined
@@ -179,6 +179,71 @@ function updateClassifierModel(value: string | null) {
     return
   void save('codemodeClassifierModel', {
     runtime: { codemodeClassifierModel: { providerId: parsed.providerId, modelId: parsed.modelId } },
+  })
+}
+
+const configuredTextModel = computed(() => props.config?.runtime.codemodeTextModel ?? null)
+const textModelValue = computed(() => {
+  const configured = configuredTextModel.value
+  return configured ? modelOptionKey(configured.providerId, configured.modelId) : null
+})
+const textModelDisabled = computed(() => !props.providerSettings || catalogLoading.value || catalogError.value || pending.value.has('codemodeTextModel'))
+const availableTextModels = computed(() => {
+  const settings = props.providerSettings
+  if (!settings || catalogError.value)
+    return []
+  const providers = new Map(settings.providers.value.map(provider => [provider.id, provider]))
+  return settings.registeredModels.value.flatMap((model) => {
+    const provider = providers.get(model.providerId)
+    if (!provider?.enabled || provider.status !== 'available' || model.type !== 'chat' || !model.enabled || !model.available)
+      return []
+    return [{ provider, model, key: modelOptionKey(model.providerId, model.modelId) }]
+  })
+})
+const textModelUnavailable = computed(() => {
+  const key = textModelValue.value
+  if (!configuredTextModel.value || !key || !catalogReady.value)
+    return false
+  return !availableTextModels.value.some(item => item.key === key)
+})
+const textModelEmpty = computed(() => catalogReady.value && availableTextModels.value.length === 0)
+const textModelSelectOptions = computed(() => {
+  const options: { label: string, value: string, disabled?: boolean }[] = availableTextModels.value.map(item => ({
+    label: `${item.provider.displayName} · ${item.model.displayName}`,
+    value: item.key,
+  }))
+  const configured = configuredTextModel.value
+  const key = textModelValue.value
+  if (configured && key && !availableTextModels.value.some(item => item.key === key)) {
+    options.unshift({
+      label: `${configured.providerId} / ${configured.modelId}`,
+      value: key,
+      disabled: true,
+    })
+  }
+  return options
+})
+
+function updateTextModel(value: string | null) {
+  if (pending.value.has('codemodeTextModel'))
+    return
+  if (!value) {
+    if (configuredTextModel.value === null)
+      return
+    void save('codemodeTextModel', { runtime: { codemodeTextModel: null } })
+    return
+  }
+  const parsed = parseModelOptionKey(value)
+  const chosen = parsed
+    ? availableTextModels.value.find(item => item.model.providerId === parsed.providerId && item.model.modelId === parsed.modelId)
+    : undefined
+  if (!parsed || !chosen)
+    return
+  const current = configuredTextModel.value
+  if (current?.providerId === parsed.providerId && current.modelId === parsed.modelId)
+    return
+  void save('codemodeTextModel', {
+    runtime: { codemodeTextModel: { providerId: parsed.providerId, modelId: parsed.modelId } },
   })
 }
 </script>
@@ -206,7 +271,7 @@ function updateClassifierModel(value: string | null) {
             :options="classifierSelectOptions"
             :placeholder="t('desktop.settings.runtime.codemodeClassifierModelPlaceholder')"
             :disabled="classifierDisabled"
-            :loading="classifierLoading"
+            :loading="catalogLoading"
             clearable
             @update:value="updateClassifierModel"
           />
@@ -220,6 +285,28 @@ function updateClassifierModel(value: string | null) {
           </p>
         </template>
       </DesktopSettingRow>
+      <DesktopSettingRow data-testid="codemode-text-model-setting" :label="t('desktop.settings.runtime.codemodeTextModel')" :description="t('desktop.settings.runtime.codemodeTextModelDescription')">
+        <template #default="{ controlAttrs }">
+          <NSelect
+            v-bind="controlAttrs"
+            :value="textModelValue"
+            :options="textModelSelectOptions"
+            :placeholder="t('desktop.settings.runtime.codemodeTextModelPlaceholder')"
+            :disabled="textModelDisabled"
+            :loading="catalogLoading"
+            clearable
+            @update:value="updateTextModel"
+          />
+        </template>
+        <template #hint>
+          <p v-if="textModelUnavailable" class="desktop-codemode-text__notice" data-testid="codemode-text-unavailable" role="status">
+            {{ t('desktop.settings.runtime.codemodeTextModelUnavailable') }}
+          </p>
+          <p v-if="textModelEmpty" class="desktop-codemode-text__empty" data-testid="codemode-text-empty">
+            {{ t('desktop.settings.runtime.codemodeTextModelEmpty') }}
+          </p>
+        </template>
+      </DesktopSettingRow>
     </template>
     <DesktopRiskConfirmationDialog v-model:show="confirming" class="desktop-codemode-confirmation" :text="confirmation" @confirm="updateLimit('unlimited')" />
   </template>
@@ -227,17 +314,21 @@ function updateClassifierModel(value: string | null) {
 
 <style scoped>
 .desktop-codemode-classifier__notice,
-.desktop-codemode-classifier__empty {
+.desktop-codemode-classifier__empty,
+.desktop-codemode-text__notice,
+.desktop-codemode-text__empty {
   margin: 0.15rem 0 0;
   font-size: 0.7rem;
   line-height: 1.5;
 }
 
-.desktop-codemode-classifier__notice {
+.desktop-codemode-classifier__notice,
+.desktop-codemode-text__notice {
   color: var(--buddy-status-warning-text);
 }
 
-.desktop-codemode-classifier__empty {
+.desktop-codemode-classifier__empty,
+.desktop-codemode-text__empty {
   color: var(--buddy-text-secondary);
 }
 </style>

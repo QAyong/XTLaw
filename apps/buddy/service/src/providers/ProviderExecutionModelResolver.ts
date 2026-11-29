@@ -1,4 +1,4 @@
-import type { Api, Model } from '@earendil-works/pi-ai'
+import type { Api, ClassifierApi, ClassifierModel, Model } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { BuddyServiceTierOption } from '../../../shared/conversation/modelSelection'
 import type { BuiltinProviderConfigRepository } from '../storage/builtinProviderConfigRepository'
@@ -27,6 +27,25 @@ export interface ResolvedProviderSessionModel {
   runtime: ModelRuntime
 }
 
+export interface ClassifierModelSelection {
+  providerId: string
+  modelId: string
+}
+
+export interface ResolvedClassifierSession {
+  model: ClassifierModel<ClassifierApi>
+  runtime: ModelRuntime
+  displayName: string
+  input: readonly ('text' | 'image')[]
+}
+
+export interface EnabledClassifierModel {
+  providerId: string
+  modelId: string
+  displayName: string
+  input: readonly ('text' | 'image')[]
+}
+
 export interface ProviderExecutionModelResolverOptions {
   builtins: Pick<BuiltinProviderConfigRepository, 'findById'>
   configs?: Pick<ProviderConfigRepository, 'findById'>
@@ -34,7 +53,7 @@ export interface ProviderExecutionModelResolverOptions {
   metadata: Pick<ModelMetadataCatalog, 'getModels'>
   modelCatalog: Pick<
     ProviderModelCatalog,
-    'isEnabledAvailable' | 'resolve'
+    'isEnabledAvailable' | 'resolve' | 'listClassifierModels'
   >
   sessionRuntime?: ModelRuntime
   states: Pick<ProviderStateRepository, 'findByProviderId'>
@@ -97,6 +116,68 @@ export class ProviderExecutionModelResolver {
       model: await this.resolveAvailable(input),
       runtime: this.getRuntime(),
     }
+  }
+
+  isClassifierModelAvailable(selection: ClassifierModelSelection): boolean {
+    return this.#selectedClassifier(selection) !== null && this.#authenticated(selection.providerId)
+  }
+
+  async resolveClassifierModel(selection: ClassifierModelSelection): Promise<ClassifierModel<ClassifierApi>> {
+    return (await this.resolveClassifierSession(selection)).model
+  }
+
+  async resolveClassifierSession(selection: ClassifierModelSelection): Promise<ResolvedClassifierSession> {
+    if (!this.#selectedClassifier(selection))
+      throw new ProviderUnavailableError()
+    const config = this.#configs?.findById(selection.providerId)
+    if (config?.authentication !== 'none') {
+      const credentials = await this.#credentialStatus.list()
+      if (config?.credentialRef === null || !credentials.some(credential => credential.providerId === selection.providerId))
+        throw new ProviderAuthenticationRequiredError()
+    }
+    const selected = this.#selectedClassifier(selection)
+    if (!selected)
+      throw new ProviderUnavailableError()
+    return {
+      model: selected.runtimeModel,
+      runtime: this.getRuntime(),
+      displayName: selected.model.displayName,
+      input: selected.model.input,
+    }
+  }
+
+  listEnabledClassifierModels(): readonly EnabledClassifierModel[] {
+    return this.#modelCatalog.listClassifierModels().flatMap((model) => {
+      const selection = { providerId: model.providerId, modelId: model.modelId }
+      return this.isClassifierModelAvailable(selection)
+        ? [{
+            providerId: model.providerId,
+            modelId: model.modelId,
+            displayName: model.displayName,
+            input: model.input,
+          }]
+        : []
+    })
+  }
+
+  #selectedClassifier(selection: ClassifierModelSelection) {
+    const state = this.#states.findByProviderId(selection.providerId)
+    if (!state?.enabled)
+      return null
+    const model = this.#modelCatalog.listClassifierModels().find(item => item.providerId === selection.providerId && item.modelId === selection.modelId)
+    if (!model?.enabled || !model.available)
+      return null
+    const runtimeModel = this.#sessionRuntime?.getModelOfType('classifier', selection.providerId, selection.modelId)
+    if (!runtimeModel)
+      return null
+    return { model, runtimeModel }
+  }
+
+  #authenticated(providerId: string): boolean {
+    const config = this.#configs?.findById(providerId)
+    if (config?.authentication === 'none')
+      return true
+    return this.#credentialStatus.type(providerId) !== null
   }
 
   getRuntime(): ModelRuntime {

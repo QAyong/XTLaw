@@ -1,4 +1,4 @@
-import type { Api, Model, Provider } from '@earendil-works/pi-ai'
+import type { Api, ClassifierApi, ClassifierModel, Model, Provider } from '@earendil-works/pi-ai'
 import type { ModelCapabilityOverrides } from '../../../shared/providers/providerCapabilities'
 import type { ModelCatalogReference } from '../../../shared/providers/providerCatalog'
 import type { ServiceModelMetadata } from '../../../shared/providers/providerDiscovery'
@@ -60,6 +60,15 @@ export interface ProviderModelCatalogRuntime {
 export interface ProviderModelSummary {
   readonly enabledModelCount: number
   readonly modelCount: number
+}
+
+export interface ProviderClassifierModel {
+  readonly available: boolean
+  readonly displayName: string
+  readonly enabled: boolean
+  readonly input: readonly ('text' | 'image')[]
+  readonly modelId: string
+  readonly providerId: string
 }
 
 export interface ProviderModelCatalogOptions {
@@ -152,6 +161,21 @@ export class ProviderModelCatalog {
     return Boolean(model?.enabled && this.#available(model))
   }
 
+  listClassifierModels(): readonly ProviderClassifierModel[] {
+    return this.#models.list().flatMap((model) => {
+      if (effectiveType(model) !== 'classifier')
+        return []
+      return [{
+        available: this.#available(model),
+        displayName: model.displayName,
+        enabled: model.enabled,
+        input: [...model.input],
+        modelId: model.modelId,
+        providerId: model.providerId,
+      }]
+    })
+  }
+
   removeForProvider(providerId: string): void {
     this.#models.removeForProvider(providerId)
   }
@@ -208,7 +232,7 @@ export class ProviderModelCatalog {
     }
   }
 
-  reconcileBuiltinModels(providerId: string, builtinProviderId = providerId, options: { models?: readonly Model<Api>[], metadataOnly?: boolean, preserveUnchanged?: boolean } = {}): void {
+  reconcileBuiltinModels(providerId: string, builtinProviderId = providerId, options: { models?: readonly Model<Api>[], classifierModels?: readonly ClassifierModel<ClassifierApi>[], metadataOnly?: boolean, preserveUnchanged?: boolean } = {}): void {
     const now = new Date().toISOString()
     const runtimeModels = options.models ?? this.#modelRuntime.getModels(providerId)
     const seen = new Set(runtimeModels.map(model => model.id))
@@ -254,10 +278,67 @@ export class ProviderModelCatalog {
         updatedAt: now,
       }, current, options.preserveUnchanged)
     }
+    const classifierModels = options.classifierModels
+    const seenClassifiers = new Set<string>()
+    if (classifierModels) {
+      for (const model of classifierModels) {
+        if (seen.has(model.id))
+          continue
+        seenClassifiers.add(model.id)
+        const current = this.#models.find(providerId, model.id)
+        if (current?.source === 'manual' || (options.metadataOnly && !current))
+          continue
+        const source = createSourceMetadata({
+          type: 'classifier',
+          api: model.api,
+          catalogProviderId: null,
+          catalogModelId: null,
+          compat: (model.compat ?? null) as Model<Api>['compat'] | null,
+          cost: model.cost,
+          displayName: model.name,
+          input: classifierModalities(model.input),
+          reasoning: false,
+          samplingParams: null,
+          sourceContextWindow: null,
+          sourceMaxTokens: null,
+          thinkingLevelMap: null,
+        })
+        this.#upsertReconciled({
+          catalogSelection: null,
+          typeOverride: current?.typeOverride ?? null,
+          capabilityOverrides: current?.capabilityOverrides ?? null,
+          acknowledgedSourceRevision: current?.acknowledgedSourceRevision ?? null,
+          available: options.metadataOnly ? current!.available : true,
+          createdAt: current?.createdAt ?? now,
+          enabled: current?.enabled ?? false,
+          lastSeenAt: options.metadataOnly ? current!.lastSeenAt : now,
+          modelId: model.id,
+          overrideContextWindow: current?.overrideContextWindow ?? null,
+          overrideMaxTokens: current?.overrideMaxTokens ?? null,
+          providerId,
+          ...source,
+          sourceContextWindow: null,
+          sourceMaxTokens: null,
+          source: 'builtin',
+          sourceRevision: sourceParametersChanged(current, source)
+            ? nextSourceRevision(current?.sourceRevision, now)
+            : current?.sourceRevision ?? now,
+          updatedAt: now,
+        }, current, options.preserveUnchanged)
+      }
+    }
     if (options.metadataOnly)
       return
     for (const current of this.#models.list(providerId)) {
       if (current.source === 'manual' || effectiveType(current) !== 'chat' || seen.has(current.modelId))
+        continue
+      if (current.available)
+        this.#models.upsert({ ...current, available: false, updatedAt: now })
+    }
+    if (!classifierModels)
+      return
+    for (const current of this.#models.list(providerId)) {
+      if (current.source !== 'builtin' || effectiveType(current) !== 'classifier' || seenClassifiers.has(current.modelId) || seen.has(current.modelId))
         continue
       if (current.available)
         this.#models.upsert({ ...current, available: false, updatedAt: now })
@@ -340,6 +421,8 @@ export class ProviderModelCatalog {
 
   upsertManualModel(provider: Pick<ProviderConfigRecord, 'id' | 'api'>, input: ProviderModelInput): BuddyModel {
     const model = providerModelInputSchema.parse(input)
+    if (model.type === 'classifier' && !this.#supportsOperation(provider.id, 'classifier'))
+      throw new ProviderValidationError()
     const now = new Date().toISOString()
     const current = this.#models.find(provider.id, model.id)
     const source = createSourceMetadata({
@@ -386,6 +469,8 @@ export class ProviderModelCatalog {
     if (!providerModelTypeSchema.nullable().safeParse(type).success)
       throw new ProviderValidationError()
     const nextType = type ?? current.type ?? 'chat'
+    if (nextType === 'classifier' && !this.#supportsOperation(providerId, 'classifier'))
+      throw new ProviderValidationError()
     const next = this.#models.upsert({
       ...current,
       typeOverride: type,
@@ -690,7 +775,7 @@ export class ProviderModelCatalog {
         id: model.modelId,
         providerId: model.providerId,
         displayName: model.displayName,
-        api: model.api === 'plugin-speech' ? model.api : type === 'image-generation' ? 'openai-images' : 'openai-audio',
+        api: model.api === 'plugin-speech' ? model.api : type === 'image-generation' ? 'openai-images' : type === 'classifier' ? model.api : 'openai-audio',
         enabled: model.enabled,
         available: this.#available(model),
         source: model.source,
@@ -698,10 +783,10 @@ export class ProviderModelCatalog {
         catalogMatch: model.catalogProviderId ? 'matched' : 'not_applicable',
         catalog: { source: model.catalogProviderId && model.catalogModelId ? { providerId: model.catalogProviderId, modelId: model.catalogModelId, providerName: this.#catalogMatcher.providerName(model.catalogProviderId) } : null, selection: null, candidates: [] },
         metadataKnown: true,
-        capabilities: [],
+        capabilities: type === 'classifier' ? classifierCapabilityList(model.input) : [],
         fileInputMimeTypes: [],
         capabilityOverrides: null,
-        sourceCapabilities: { image: false, pdf: false, audio: false, video: false, reasoningOptions: ['off'] },
+        sourceCapabilities: { image: type === 'classifier' && model.input.includes('image'), pdf: false, audio: false, video: false, reasoningOptions: ['off'] },
         reasoningOptions: [],
         contextWindow: null,
         maxTokens: null,
@@ -951,4 +1036,16 @@ function hasServiceMetadata(model: ProviderModelStateRecord): boolean {
 
 function effectiveType(model: ProviderModelStateRecord): ProviderModelType {
   return model.typeOverride ?? model.type ?? 'chat'
+}
+
+function classifierModalities(input: readonly string[]): Array<'text' | 'image'> {
+  const modalities = input.filter((value): value is 'text' | 'image' => value === 'text' || value === 'image')
+  return modalities.length > 0 ? modalities : ['text']
+}
+
+function classifierCapabilityList(input: readonly ('text' | 'image')[]): Array<'text' | 'image'> {
+  return [
+    ...(input.includes('text') ? ['text' as const] : []),
+    ...(input.includes('image') ? ['image' as const] : []),
+  ]
 }

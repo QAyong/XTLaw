@@ -194,6 +194,7 @@ export class BuddySessionFactory {
         },
         updatePermissionSettings: settings => extensions.updatePermissionSettings(restrictPermissions(settings)),
         setCodemodeMode: extensions.setCodemodeMode,
+        setCodemodeClassifierModel: extensions.setCodemodeClassifierModel,
         assertCodemodeReady: extensions.assertCodemodeReady,
         skillReferences: blueprint.resources.availableSkillReferences ?? blueprint.resources.skillReferences,
         tree,

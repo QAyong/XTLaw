@@ -1,6 +1,8 @@
 import type {
   Api,
   AuthType,
+  ClassifierApi,
+  ClassifierModel,
   LoginOptions,
   Model,
   Provider,
@@ -33,7 +35,7 @@ import type { ModelMetadataChange, ProviderModelSnapshotStatus } from './Provide
 import type { BuddyModel, BuddyProvider, ModelParametersOverride } from './providerSchemas'
 import type { ProviderCommit } from './ProviderState'
 import { randomUUID } from 'node:crypto'
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels, isModelType } from '@earendil-works/pi-ai'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { Emitter } from '../../../shared/events/Emitter'
 import { providerRequestHeadersSchema } from '../../../shared/providers/providerHeaders'
@@ -66,6 +68,9 @@ export interface ProviderModelRuntime extends ProviderModelCatalogRuntime {
   registerNativeProvider: ModelRuntime['registerNativeProvider']
   unregisterProvider: (providerId: string) => void
   getAvailable: ModelRuntime['getAvailable']
+  getAllAvailable?: ModelRuntime['getAllAvailable']
+  getAllModels?: ModelRuntime['getAllModels']
+  getModelOfType?: ModelRuntime['getModelOfType']
 }
 
 type ModelSnapshot = Pick<ProviderModelSnapshotService, 'initialize' | 'getModels' | 'getProviders' | 'getStatus' | 'refresh'> & Partial<Pick<ProviderModelSnapshotService, 'onDidChange' | 'dispose' | 'getMediaModels' | 'getFingerprint'>>
@@ -160,10 +165,7 @@ export class ProviderService {
       metadata: this.#modelSnapshot,
       modelRuntime: options.modelRuntime,
       models: options.providers.models,
-      supportsOperation: (providerId, type) => {
-        const source = this.#builtins.findById(providerId)?.builtinProviderId
-        return type === 'chat' || !((source === 'openai' || source === 'openai-codex') && this.#credentialStatus.type(providerId) === 'oauth')
-      },
+      supportsOperation: (providerId, type) => this.#supportsOperation(providerId, type),
     })
     this.#states = options.providers.states
     this.#transaction = options.providers.transaction
@@ -202,12 +204,16 @@ export class ProviderService {
         this.#registerBuiltinInstance(instance)
       if (instances.size)
         await this.#modelRuntime.refresh({ signal: this.#shutdown.signal, allowNetwork: false, providers: [...instances.keys()] })
-      const prepared = new Map<string, readonly Model<Api>[]>()
+      const prepared = new Map<string, { models: readonly Model<Api>[], classifierModels: readonly ClassifierModel<ClassifierApi>[] }>()
       for (const instance of instances.values()) {
         if (this.#modelRuntime.getProvider(instance.id)) {
-          prepared.set(instance.id, credentialProviderIds.has(instance.id)
-            ? await this.#modelRuntime.getAvailable(instance.id)
-            : this.#modelRuntime.getModels(instance.id))
+          const authenticated = credentialProviderIds.has(instance.id)
+          prepared.set(instance.id, {
+            models: authenticated
+              ? await this.#modelRuntime.getAvailable(instance.id)
+              : this.#modelRuntime.getModels(instance.id),
+            classifierModels: await this.#runtimeClassifierModels(instance.id, authenticated),
+          })
         }
       }
       this.#assertOperationCurrent(generation)
@@ -224,11 +230,11 @@ export class ProviderService {
           this.#ensureProviderState(instance.id, false)
           if (!this.#builtins.findById(instance.id))
             this.#builtins.upsert(instance)
-          const models = prepared.get(instance.id)
-          if (!models)
+          const preparedModels = prepared.get(instance.id)
+          if (!preparedModels)
             continue
           const authenticated = credentialProviderIds.has(instance.id)
-          this.#restoreResolution(instance.id, this.#builtinResolutionInput(instance, authenticated, models), () => this.#commitBuiltinModels(instance, authenticated, models, true))
+          this.#restoreResolution(instance.id, this.#builtinResolutionInput(instance, authenticated, preparedModels.models, preparedModels.classifierModels), () => this.#commitBuiltinModels(instance, authenticated, preparedModels.models, preparedModels.classifierModels, true))
         }
       })
     })
@@ -291,6 +297,7 @@ export class ProviderService {
         displayName: plugin?.extensionName ?? custom?.displayName ?? builtin?.displayName ?? template?.name ?? id,
         baseUrl: custom?.baseUrl ?? provider?.baseUrl ?? null,
         canSyncModels: !plugin && Boolean(provider && syncUnavailableReason === null),
+        supportsClassifierModels: this.#hasClassifierSupport(id),
         authTypes: plugin ? [] : provider ? providerAuthTypes(provider) : custom ? ['api_key'] : [],
         authentication: custom?.authentication ?? storedCredentialType ?? 'api_key',
         storedCredentialType,
@@ -315,6 +322,22 @@ export class ProviderService {
 
   getModelType(providerId: string, modelId: string): ProviderModelType | null {
     return this.#modelCatalog.getModelType(providerId, modelId)
+  }
+
+  isClassifierModelAvailable(selection: { providerId: string, modelId: string }): boolean {
+    return this.executionModels.isClassifierModelAvailable(selection)
+  }
+
+  resolveClassifierModel(selection: { providerId: string, modelId: string }): Promise<ClassifierModel<ClassifierApi>> {
+    return this.executionModels.resolveClassifierModel(selection)
+  }
+
+  resolveClassifierSession(selection: { providerId: string, modelId: string }): ReturnType<ProviderExecutionModelResolver['resolveClassifierSession']> {
+    return this.executionModels.resolveClassifierSession(selection)
+  }
+
+  listEnabledClassifierModels(): ReturnType<ProviderExecutionModelResolver['listEnabledClassifierModels']> {
+    return this.executionModels.listEnabledClassifierModels()
   }
 
   async prepareModelRequest(providerId: string, signal?: AbortSignal): Promise<{ baseUrl: string, headers: Record<string, string> }> {
@@ -353,8 +376,13 @@ export class ProviderService {
       await this.#modelSnapshot.refresh()
       await this.#credentialStatus.listOrEmpty()
       for (const instance of this.#builtins.list()) {
-        if (this.#modelRuntime.getProvider(instance.id))
-          this.#state.commit('metadata', () => this.#modelCatalog.reconcileBuiltinModels(instance.id, instance.builtinProviderId, { metadataOnly: true }))
+        if (!this.#modelRuntime.getProvider(instance.id))
+          continue
+        const classifierModels = await this.#runtimeClassifierModels(instance.id, this.#credentialStatus.type(instance.id) !== null)
+        this.#state.commit('metadata', () => this.#modelCatalog.reconcileBuiltinModels(instance.id, instance.builtinProviderId, {
+          metadataOnly: true,
+          classifierModels,
+        }))
       }
       for (const instance of this.#builtins.list()) {
         const baseUrl = this.#modelRuntime.getProvider(instance.id)?.baseUrl
@@ -840,15 +868,17 @@ export class ProviderService {
     const models = authenticated
       ? await this.#modelRuntime.getAvailable(instance.id)
       : this.#modelRuntime.getModels(instance.id)
+    const classifierModels = await this.#runtimeClassifierModels(instance.id, authenticated)
     this.#assertOperationCurrent(generation)
     if (JSON.stringify(this.#builtins.findById(instance.id)) !== JSON.stringify(instance))
       throw new ProviderUnavailableError()
-    this.#state.commit('discovery', () => this.#restoreResolution(instance.id, this.#builtinResolutionInput(instance, authenticated, models), () => this.#commitBuiltinModels(instance, authenticated, models), true))
+    this.#state.commit('discovery', () => this.#restoreResolution(instance.id, this.#builtinResolutionInput(instance, authenticated, models, classifierModels), () => this.#commitBuiltinModels(instance, authenticated, models, classifierModels), true))
   }
 
-  #commitBuiltinModels(instance: BuiltinProviderConfigRecord, authenticated: boolean, models: readonly Model<Api>[], preserveUnchanged = false): void {
+  #commitBuiltinModels(instance: BuiltinProviderConfigRecord, authenticated: boolean, models: readonly Model<Api>[], classifierModels: readonly ClassifierModel<ClassifierApi>[], preserveUnchanged = false): void {
     this.#modelCatalog.reconcileBuiltinModels(instance.id, instance.builtinProviderId, {
       models,
+      classifierModels,
       metadataOnly: !authenticated && this.#modelCatalog.hasModels(instance.id),
       preserveUnchanged,
     })
@@ -857,7 +887,7 @@ export class ProviderService {
       this.#modelCatalog.reconcileCatalogModels(instance.id, baseUrl, instance.builtinProviderId, preserveUnchanged)
   }
 
-  #builtinResolutionInput(instance: BuiltinProviderConfigRecord, authenticated: boolean, models: readonly Model<Api>[]) {
+  #builtinResolutionInput(instance: BuiltinProviderConfigRecord, authenticated: boolean, models: readonly Model<Api>[], classifierModels: readonly ClassifierModel<ClassifierApi>[]) {
     return {
       kind: 'builtin',
       builtinProviderId: instance.builtinProviderId,
@@ -879,7 +909,44 @@ export class ProviderService {
         compat: model.compat,
         samplingParams: model.samplingParams,
       })).sort((a, b) => a.id.localeCompare(b.id)),
+      classifierModels: classifierModels.map(model => ({
+        id: model.id,
+        name: model.name,
+        api: model.api,
+        baseUrl: model.baseUrl,
+        input: model.input,
+        cost: model.cost,
+        compat: model.compat ?? null,
+        contextWindow: model.contextWindow,
+      })).sort((a, b) => a.id.localeCompare(b.id)),
     }
+  }
+
+  async #runtimeClassifierModels(providerId: string, authenticated: boolean): Promise<readonly ClassifierModel<ClassifierApi>[]> {
+    const listed = authenticated && this.#modelRuntime.getAllAvailable
+      ? await this.#modelRuntime.getAllAvailable(providerId)
+      : this.#modelRuntime.getAllModels?.(providerId)
+        ?? this.#modelRuntime.getProvider(providerId)?.getAllModels?.()
+        ?? []
+    return listed.filter((model): model is ClassifierModel<ClassifierApi> => isModelType(model, 'classifier'))
+  }
+
+  #supportsOperation(providerId: string, type: ProviderModelType): boolean {
+    const source = this.#builtins.findById(providerId)?.builtinProviderId
+    const oauthBlocked = (source === 'openai' || source === 'openai-codex') && this.#credentialStatus.type(providerId) === 'oauth'
+    if (type === 'classifier')
+      return this.#hasClassifierSupport(providerId) && !oauthBlocked
+    return type === 'chat' || !oauthBlocked
+  }
+
+  #hasClassifierSupport(providerId: string): boolean {
+    const builtin = this.#builtins.findById(providerId)
+    if (!builtin)
+      return false
+    const template = this.#builtinTemplates.get(builtin.builtinProviderId)
+    const runtimeProvider = this.#modelRuntime.getProvider(providerId)
+    const catalogs = [template?.getAllModels?.() ?? [], runtimeProvider?.getAllModels?.() ?? []]
+    return Boolean(template?.classify || runtimeProvider?.classify || catalogs.some(models => models.some(model => isModelType(model, 'classifier'))))
   }
 
   #restoreResolution(providerId: string, input: unknown, reconcile: () => void, force = false): void {

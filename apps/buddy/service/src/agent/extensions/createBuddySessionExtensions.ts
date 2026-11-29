@@ -8,7 +8,7 @@ import type { BuddyApprovalPolicy } from '../../../../shared/permissions/approva
 import type { BuddyExecutionProfile } from '../../../../shared/permissions/executionProfile'
 import type { BuddyPermissionSettings } from '../../../../shared/permissions/permissionMode'
 import type { BuddySessionMode } from '../../../../shared/permissions/sessionMode'
-import type { CodemodeMode } from '../../../../shared/runtime/runtimePreferences'
+import type { CodemodeClassifierModel, CodemodeMode } from '../../../../shared/runtime/runtimePreferences'
 import type { ApprovalService } from '../../approvals/ApprovalService'
 import type { BuddyToolClassificationResult } from '../../approvals/toolClassification'
 import type { AttachmentService } from '../../attachments/AttachmentService'
@@ -23,9 +23,11 @@ import type { ImageReadingMaterialWriter } from '../../images/ImageReadingMateri
 import type { ImageReadingService } from '../../images/ImageReadingService'
 import type { NetworkPermissionsStore } from '../../permissions/NetworkPermissionsClient'
 import type { ExecutionPermissionSettings } from '../../permissions/permissionContract'
+import type { ProviderExecutionModelResolver } from '../../providers/ProviderExecutionModelResolver'
 import type { UserQuestionService } from '../../questions/UserQuestionService'
 import type { ShellSandboxClient } from '../../sandbox/ShellSandboxClient'
 import type { ExtensionShellRegistry } from '../../sandbox/ShellSelection'
+import type { UsageService } from '../../usage/UsageService'
 import type { BuddyInputReferenceStore } from '../context/BuddyInputReference'
 import type { CodemodeWorkerPool } from '../execution/CodemodeWorkerPool'
 import type { ExecutionDelegationService } from '../execution/ExecutionDelegationService'
@@ -47,6 +49,7 @@ import { createWslShellCapability } from '../../sandbox/wslShellCapability'
 import { createAskUserCapability } from './askUserCapability'
 import { createMutationToolWrapper } from './changeCaptureExtension'
 import { createChatQueueExtension } from './chatQueueExtension'
+import { createCodemodeClassifierCapability } from './codemodeClassifierCapability'
 import { createCodemodeCapability } from './codemodeExtension'
 import { createCompactionTimingExtension } from './compactionTimingExtension'
 import { createDelegationCapability } from './delegationCapability'
@@ -59,8 +62,17 @@ import { createInputReferenceExtension } from './inputReferenceExtension'
 import { createModelSwitchExtension } from './modelSwitchExtension'
 import { createToolPolicyExtension } from './toolPolicyExtension'
 
+const unavailableClassifiers: Pick<ProviderExecutionModelResolver, 'isClassifierModelAvailable' | 'resolveClassifierSession'> = {
+  isClassifierModelAvailable: () => false,
+  resolveClassifierSession: async () => {
+    throw new Error('CLASSIFIER_UNAVAILABLE')
+  },
+}
+
 export interface BuddySessionExtensionServices {
   codemodeWorkers: CodemodeWorkerPool
+  classifiers?: Pick<ProviderExecutionModelResolver, 'isClassifierModelAvailable' | 'resolveClassifierSession'>
+  usage?: Pick<UsageService, 'record'>
   getInputProjection?: (conversationId: string, messageId: string) => Pick<BuddyUserMessageContentV1, 'materialProjection' | 'resourceSnapshots'> | null
   networkPermissions?: NetworkPermissionsStore
   imageReading?: Pick<ImageReadingService, 'read' | 'allowsNativeInput'>
@@ -106,6 +118,7 @@ export interface BuddySessionExtensions {
   getPermissionSettings: () => ExecutionPermissionSettings
   updatePermissionSettings: (settings: BuddyPermissionSettings) => void
   setCodemodeMode: (mode: CodemodeMode) => void
+  setCodemodeClassifierModel: (model: CodemodeClassifierModel | null) => void
   assertCodemodeReady: () => void
   toolCapabilities: Pick<SessionToolCapabilities, 'onDidChange' | 'snapshot'>
   dispose: () => Promise<void>
@@ -128,6 +141,7 @@ export async function createBuddySessionExtensions(
   const runContext: BuddyExtensionRunContextStore = { current: null }
   let permissionSettings: BuddyPermissionSettings = { approvalPolicy: options.approvalPolicy, executionProfile: options.executionProfile }
   let codemodeMode: CodemodeMode = 'off'
+  let codemodeClassifierModel: CodemodeClassifierModel = null
   const codemode = createCodemodeCapability(() => codemodeMode, {
     async acquireWorker(toolCallId, signal) {
       const run = runContext.current
@@ -145,6 +159,13 @@ export async function createBuddySessionExtensions(
         throw error
       }
     },
+  })
+  const codemodeClassifier = createCodemodeClassifierCapability({
+    getCodemodeMode: () => codemodeMode,
+    getConfiguredModel: () => codemodeClassifierModel,
+    classifiers: services.classifiers ?? unavailableClassifiers,
+    usage: services.usage,
+    runContext,
   })
   const fileAccessLimit = options.fileAccessLimit ?? 'inherit'
   const getFileExecutionProfile = () => fileAccessLimit === 'read_only' ? 'read_only' : permissionSettings.executionProfile
@@ -201,7 +222,7 @@ export async function createBuddySessionExtensions(
         ? { id: options.spaceId, kind: 'space' }
         : { id: options.conversationId, kind: 'conversation' },
     })
-    capabilities.push(codemode, ...await services.createCapabilities({
+    capabilities.push(codemode, codemodeClassifier, ...await services.createCapabilities({
       writeGeneratedImageMaterial: options.writeGeneratedImageMaterial,
       createFileWriter: (event) => {
         const run = runContext.current
@@ -352,6 +373,9 @@ export async function createBuddySessionExtensions(
         shellCapability.refreshExecution()
       },
       setCodemodeMode: mode => codemodeMode = mode,
+      setCodemodeClassifierModel: (model) => {
+        codemodeClassifierModel = model
+      },
       assertCodemodeReady: codemode.assertReady,
       dispose,
       resourceRevisions,

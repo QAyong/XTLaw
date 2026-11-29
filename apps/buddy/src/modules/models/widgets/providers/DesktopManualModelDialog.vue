@@ -8,6 +8,7 @@ import DesktopManualModelForm from '@/modules/models/widgets/providers/DesktopMa
 
 const props = defineProps<{
   allowChat?: boolean
+  allowClassifier?: boolean
   formKey: number
   language: BuddyLocale
   saving: boolean
@@ -40,6 +41,7 @@ const { t } = useBuddyI18n(() => props.language)
         :key="formKey"
         :language="language"
         :allow-chat="allowChat"
+        :allow-classifier="allowClassifier"
         :saving="saving"
         @save="emit('save', $event)"
       />

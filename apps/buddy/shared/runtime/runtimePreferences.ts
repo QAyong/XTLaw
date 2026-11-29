@@ -10,12 +10,18 @@ export type CodemodeWorkerLimit = z.infer<typeof codemodeWorkerLimitSchema>
 export const codemodeOverflowSchema = z.enum(['wait', 'reject'])
 export const codemodeModeSchema = z.enum(['off', 'on', 'only'])
 export type CodemodeMode = z.infer<typeof codemodeModeSchema>
+export const codemodeClassifierModelSchema = z.object({
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+}).strict().nullable()
+export type CodemodeClassifierModel = z.infer<typeof codemodeClassifierModelSchema>
 
 export const runtimePreferencesSchema = z.object({
   cacheWarming: z.enum(['off', 'streaming']),
   codemode: codemodeModeSchema,
   codemodeWorkerLimit: codemodeWorkerLimitSchema,
   codemodeOverflow: codemodeOverflowSchema,
+  codemodeClassifierModel: codemodeClassifierModelSchema,
   modelRetryLimit: modelRetryLimitSchema,
 }).strict()
 
@@ -26,6 +32,7 @@ export const DEFAULT_RUNTIME_PREFERENCES: RuntimePreferences = {
   codemode: 'on',
   codemodeWorkerLimit: DEFAULT_CODEMODE_WORKER_LIMIT,
   codemodeOverflow: 'wait',
+  codemodeClassifierModel: null,
   modelRetryLimit: DEFAULT_MODEL_RETRY_LIMIT,
 }
 

@@ -233,7 +233,7 @@ keep=true
     const { store, configPath } = await createConfigStore()
     await mkdir(dirname(configPath), { recursive: true })
     await writeFile(configPath, '[runtime]\ncache_warming = "streaming"\nfuture = true\n')
-    expect((await store.read()).runtime).toEqual({ cacheWarming: 'streaming', codemode: 'on', codemodeWorkerLimit: 8, codemodeOverflow: 'wait', modelRetryLimit: 3 })
+    expect((await store.read()).runtime).toEqual({ cacheWarming: 'streaming', codemode: 'on', codemodeWorkerLimit: 8, codemodeOverflow: 'wait', codemodeClassifierModel: null, modelRetryLimit: 3 })
     for (const modelRetryLimit of [0, 7, 'unlimited'] as const) {
       await store.update({ runtime: { modelRetryLimit } })
       await store.update({ desktop: { language: 'en-US' } })
@@ -262,6 +262,41 @@ keep=true
     expect(parse(await readFile(configPath, 'utf8'))).toMatchObject({ runtime: { future: true, codemode_worker_limit: 'unlimited', codemode_overflow: 'reject' } })
     for (const codemodeWorkerLimit of [0, -1, 1.5])
       await expect(store.update({ runtime: { codemodeWorkerLimit } })).rejects.toThrow()
+  })
+
+  it('defaults the CodeMode classifier model to null, persists a selection, and clears it back to null', async () => {
+    const fresh = await createConfigStore()
+    expect((await fresh.store.read()).runtime.codemodeClassifierModel).toBe(null)
+    const legacy = '[runtime]\ncache_warming = "streaming"\nfuture = true\n'
+    const { store, configPath } = await createConfigStore(legacy)
+    expect((await store.read()).runtime.codemodeClassifierModel).toBe(null)
+    expect(await readFile(configPath, 'utf8')).toBe(legacy)
+
+    const codemodeClassifierModel = { providerId: 'openrouter', modelId: 'typesafe/jev-1.13' }
+    await store.update({ runtime: { codemodeClassifierModel } })
+    expect((await new LexoraConfigStore({ configPath }).read()).runtime.codemodeClassifierModel).toEqual(codemodeClassifierModel)
+    expect(parse(await readFile(configPath, 'utf8'))).toMatchObject({
+      runtime: {
+        future: true,
+        cache_warming: 'streaming',
+        codemode_classifier_model: { provider_id: 'openrouter', model_id: 'typesafe/jev-1.13' },
+      },
+    })
+
+    await store.update({ runtime: { modelRetryLimit: 7 } })
+    expect((await new LexoraConfigStore({ configPath }).read()).runtime).toMatchObject({ codemodeClassifierModel, modelRetryLimit: 7 })
+
+    await store.update({ runtime: { codemodeClassifierModel: null } })
+    const cleared = await new LexoraConfigStore({ configPath }).read()
+    expect(cleared.runtime.codemodeClassifierModel).toBe(null)
+    expect(cleared.runtime.modelRetryLimit).toBe(7)
+    const saved = parse(await readFile(configPath, 'utf8'))
+    expect(saved).toMatchObject({ runtime: { future: true, model_retry_limit: 7 } })
+    expect(saved).not.toHaveProperty('runtime.codemode_classifier_model')
+    const persisted = await readFile(configPath, 'utf8')
+    for (const invalid of [{ providerId: '', modelId: 'typesafe/jev-1.13' }, { providerId: 'openrouter', modelId: '' }, { providerId: 'openrouter' }, { provider: 'openrouter', modelId: 'typesafe/jev-1.13' }] as const)
+      await expect(store.update({ runtime: { codemodeClassifierModel: invalid as never } })).rejects.toThrow()
+    expect(await readFile(configPath, 'utf8')).toBe(persisted)
   })
 
   it.each([

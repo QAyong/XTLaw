@@ -21,6 +21,7 @@ export const providerSchema = z.object({
   baseUrl: z.string().nullable(),
   builtinProviderId: idSchema.nullable(),
   canSyncModels: z.boolean(),
+  supportsClassifierModels: z.boolean().optional(),
   custom: z.boolean(),
   description: z.string().max(200).nullable(),
   displayName: z.string().min(1),

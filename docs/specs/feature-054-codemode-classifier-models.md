@@ -2,7 +2,7 @@
 
 **日期：** 2026-11-29
 
-**状态：** 第一版规格已确认，待实现（动手前需确认数据库迁移编号策略）
+**状态：** 第一版已实现，WSL 自动化测试与类型检查已通过；Windows 开发预览与真实服务商联调待在 Windows 本机验证
 
 **相关文档：** [单次 AI 处理能力上游议题草稿](../drafts/upstream-issue-single-shot-ai-task.md)（上游 Issue #565）
 
@@ -112,12 +112,12 @@
   codemodeClassifierModel: z.object({
     providerId: z.string().min(1),
     modelId: z.string().min(1),
-  }).strict().nullable().default(null)
+  }).strict().nullable()
   ```
-  - 兼容既有本地配置文件：旧配置缺少该字段时默认解析为 `null`（不开放决策能力）。
+  - 共享 `runtimePreferencesSchema` 不加 `.default(null)`（避免 `runtimePreferencesSchema.partial()` 在无关局部更新时把已保存的配置冲成 `null`）；`DEFAULT_RUNTIME_PREFERENCES` 设为 `null`，且 `LexoraConfigStore` 在读取缺少 `codemode_classifier_model` 的旧配置文件时默认回退为 `null`。
 - **模型目录状态**（`provider_model_states`）：
   - `model_type` / `type_override` 需支持 `'classifier'`。
-  - **关键数据库约束**：[`v38ImageModels.ts`](../../apps/buddy/service/src/storage/migrations/v38ImageModels.ts) 为 `provider_model_states` 建了 SQLite `CHECK` 约束，当前只允许 `('chat', 'transcription', 'speech', 'image-generation')`；仓库当前最新迁移为 [`v42ConversationArchive.ts`](../../apps/buddy/service/src/storage/migrations/v42ConversationArchive.ts)。实现前需确认迁移编号策略（见第 7 节）。
+  - **数据库升级策略（已确认）**：[`v38ImageModels.ts`](../../apps/buddy/service/src/storage/migrations/v38ImageModels.ts) 为 `provider_model_states` 建了 SQLite `CHECK` 约束，当前只允许 `('chat', 'transcription', 'speech', 'image-generation')`；上游 `upstream/master` 已占用 `v43Persistence.ts`。为彻底避免与上游迁移撞号，采用与 [`providerAuthenticationSchema.ts`](../../apps/buddy/service/src/storage/migrations/providerAuthenticationSchema.ts) 相同的**独立幂等后置升级**（`completeClassifierModelTypeSchema`）：不递增 `BUDDY_SCHEMA_VERSION`（保持 `42`），打开数据库时若检测到 `provider_model_states` 表定义尚未允许 `'classifier'`，则在事务内重建表并完整保留所有列（含 `v39` 的 `resolution_json`）、索引及触发器。
 
 ### 4.2 权限、可用性与边界处理
 
@@ -144,6 +144,6 @@
 - [ ] **不引入原生副作用**：Pi 原生 `models` 保持关闭，CodeMode 中不会出现未受控的 `models.generateImages()` 或绕过开关的 `models.classify()`。
 - [ ] **测试验证**：在 WSL 中补充并跑通相关单元测试（模型类型与同步、运行时配置读写、工具披露开关与执行校验、前端设置组件）；Windows 开发预览与真实服务商联调在 Windows 本机验证并记录结果。
 
-## 7. 待确认事项
+## 7. 已确认决定记录
 
-- **数据库迁移编号策略（编码前必确认）**：`provider_model_states` 的 `model_type` / `type_override` 带有 SQLite `CHECK` 约束，新增 `'classifier'` 需要一次表结构迁移（当前最新为 `v42ConversationArchive.ts`）。按本仓库迁移约定（编号与上游保持一致，不擅自占号），动手写代码前需确认：直接在本仓库新增 `v43` 本地迁移，还是先核对上游 `useLexora/Lexora` 是否有占用 `v43` 的迁移。
+- **数据库迁移策略**：已确认采用**做法 A**（独立幂等升级 `completeClassifierModelTypeSchema`，不占用上游 `v43+` 版本号），因为 `upstream/master` 已使用 `v43Persistence.ts`。

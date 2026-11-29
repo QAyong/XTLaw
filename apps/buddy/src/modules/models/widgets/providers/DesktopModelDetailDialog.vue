@@ -10,11 +10,14 @@ import DesktopManualModelInfoPanel from '@/modules/models/widgets/providers/Desk
 import DesktopModelCapabilitiesPanel from '@/modules/models/widgets/providers/DesktopModelCapabilitiesPanel.vue'
 import DesktopModelParametersPanel from '@/modules/models/widgets/providers/DesktopModelParametersPanel.vue'
 import DesktopModelThinkingPanel from '@/modules/models/widgets/providers/DesktopModelThinkingPanel.vue'
+import { classifierSupportsImageInput } from './classifierImageInput'
 
 const props = defineProps<{
   actions: ModelParameterActions | null
+  allowClassifier?: boolean
   language: BuddyLocale
   model: LocalRuntimeModelOption | null
+  providerName?: string
   saving: boolean
   disabled: boolean
   show: boolean
@@ -23,10 +26,26 @@ const emit = defineEmits<{
   'update:show': [show: boolean]
 }>()
 const { t } = useBuddyI18n(() => props.language)
-const typeOptions = computed(() => [
-  { value: 'auto', label: `${t('desktop.providers.modelTypeAutomatic')} · ${t(`desktop.providers.modelTypes.${props.model?.sourceType ?? 'chat'}`)}` },
-  ...(['chat', 'transcription', 'speech', 'image-generation'] as const).map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) })),
-])
+const typeOptions = computed(() => {
+  const types = ['chat', 'transcription', 'speech', 'image-generation'] as const
+  const includeClassifier = Boolean(props.allowClassifier || props.model?.sourceType === 'classifier' || props.model?.type === 'classifier')
+  return [
+    { value: 'auto', label: `${t('desktop.providers.modelTypeAutomatic')} · ${t(`desktop.providers.modelTypes.${props.model?.sourceType ?? 'chat'}`)}` },
+    ...(includeClassifier ? [...types, 'classifier' as const] : types).map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) })),
+  ]
+})
+const classifierInputSummary = computed(() => {
+  const model = props.model
+  if (!model || model.type !== 'classifier')
+    return ''
+  const inputs = [t('desktop.providers.classifierInputText')]
+  if (classifierSupportsImageInput(model))
+    inputs.push(t('desktop.providers.classifierInputImage'))
+  return inputs.join(props.language === 'en-US' ? ', ' : '、')
+})
+const classifierAvailability = computed(() => (
+  props.model?.available ? t('provider.status.available') : t('provider.status.unavailable')
+))
 function saveType(value: string) {
   return props.actions?.saveType(value === 'auto' ? null : providerModelTypeSchema.parse(value))
 }
@@ -48,7 +67,7 @@ const modelSourceSummary = computed(() => (
       <template #header>
         <div class="desktop-model-detail-dialog__title">
           <strong>{{ model.displayName }}</strong>
-          <span>{{ model.modelId }} · {{ modelSourceSummary }}</span>
+          <span>{{ providerName ? `${providerName} · ` : '' }}{{ model.modelId }} · {{ modelSourceSummary }}</span>
         </div>
       </template>
 
@@ -57,6 +76,11 @@ const modelSourceSummary = computed(() => (
           <span>{{ t('desktop.providers.modelType') }}</span>
           <NSelect :value="model.typeOverride ?? 'auto'" :options="typeOptions" :disabled="saving || disabled" @update:value="saveType" />
         </label>
+        <section v-if="model.type === 'classifier'" class="desktop-model-detail-dialog__classifier" data-testid="classifier-model-info">
+          <p>{{ t('desktop.providers.classifierDescription') }}</p>
+          <p>{{ t('desktop.providers.classifierInputs', { inputs: classifierInputSummary }) }}</p>
+          <p>{{ t('desktop.providers.classifierAvailability', { status: classifierAvailability }) }}</p>
+        </section>
         <DesktopManualModelInfoPanel
           v-if="model.source === 'manual' && model.type === 'chat'"
           :actions="actions"
@@ -129,5 +153,21 @@ const modelSourceSummary = computed(() => (
 .desktop-model-detail-dialog__type {
   display: grid;
   gap: 0.5rem;
+}
+
+.desktop-model-detail-dialog__classifier {
+  display: grid;
+  gap: 0.35rem;
+  border: 1px solid var(--buddy-border-subtle);
+  border-radius: 0.65rem;
+  background: var(--buddy-surface-base);
+  padding: 0.85rem 1rem;
+}
+
+.desktop-model-detail-dialog__classifier p {
+  margin: 0;
+  color: var(--buddy-text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.5;
 }
 </style>

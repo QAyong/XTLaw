@@ -11,6 +11,7 @@ import DesktopModelDetailDialog from '@/modules/models/widgets/providers/Desktop
 import DesktopProviderConnectionDialog from '@/modules/models/widgets/providers/DesktopProviderConnectionDialog.vue'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import DesktopSegmentedControl from '@/shared/ui/segmented-control/DesktopSegmentedControl.vue'
+import { classifierSupportsImageInput } from './classifierImageInput'
 import { useProviderDetail } from './useProviderDetail'
 import { providerModelRowKey, useProviderModelVirtualList } from './useProviderModelVirtualList'
 
@@ -45,7 +46,7 @@ const {
 } = useProviderDetail(() => props.providerSettings, () => props.providerId)
 const typeFilter = ref('all')
 const query = ref('')
-const typeOptions = computed(() => (['all', 'chat', 'transcription', 'speech', 'image-generation'] as const).map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) })))
+const typeOptions = computed(() => (['all', 'chat', 'transcription', 'speech', 'image-generation', 'classifier'] as const).map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) })))
 const visibleModels = computed(() => {
   const search = query.value.trim().toLocaleLowerCase()
   return models.value.filter(model => (typeFilter.value === 'all' || model.type === typeFilter.value)
@@ -244,6 +245,12 @@ watch(() => props.providerId, () => {
               </small>
               <small>{{ t(`desktop.providers.modelTypes.${row.model.type}`) }}</small>
               <DesktopModelCapabilityTags v-if="row.model.type === 'chat'" :language="language" :model="row.model" />
+              <DesktopModelCapabilityTags
+                v-else-if="row.model.type === 'classifier' && classifierSupportsImageInput(row.model)"
+                image-input-only
+                :language="language"
+                :model="row.model"
+              />
             </div>
             <div class="desktop-provider-detail__model-actions">
               <template v-if="row.model.available">
@@ -303,6 +310,7 @@ watch(() => props.providerId, () => {
     v-model:show="showManualModelDialog"
     :form-key="manualFormKey"
     :allow-chat="!!provider?.custom"
+    :allow-classifier="Boolean(provider?.supportsClassifierModels && !(provider.storedCredentialType === 'oauth' && (provider.builtinProviderId === 'openai' || provider.builtinProviderId === 'openai-codex')))"
     :language="language"
     :saving="savingManualModel"
     @save="saveManualModel"
@@ -310,8 +318,10 @@ watch(() => props.providerId, () => {
   <DesktopModelDetailDialog
     v-model:show="showModelDetailDialog"
     :actions="modelActions"
+    :allow-classifier="Boolean(provider?.supportsClassifierModels && !(provider.storedCredentialType === 'oauth' && (provider.builtinProviderId === 'openai' || provider.builtinProviderId === 'openai-codex')))"
     :language="language"
     :model="selectedModel"
+    :provider-name="provider?.displayName"
     :disabled="(provider?.activeRunCount ?? 0) > 0"
     :saving="providerSettings.mutatingProviderId.value === providerId"
   />

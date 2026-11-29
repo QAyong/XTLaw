@@ -17,9 +17,12 @@ export function createProviderModelRuntime(runtime: ModelRuntime, headers: Provi
   }
   return {
     getModels: runtime.getModels.bind(runtime),
+    getAllModels: runtime.getAllModels.bind(runtime),
+    getModelOfType: runtime.getModelOfType.bind(runtime),
     getProvider: runtime.getProvider.bind(runtime),
     getProviders: runtime.getProviders.bind(runtime),
     getAvailable: runtime.getAvailable.bind(runtime),
+    getAllAvailable: runtime.getAllAvailable.bind(runtime),
     login: runtime.login.bind(runtime),
     logout: runtime.logout.bind(runtime),
     refresh: runtime.refresh.bind(runtime),

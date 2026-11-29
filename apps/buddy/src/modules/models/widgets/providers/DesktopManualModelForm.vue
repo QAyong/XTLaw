@@ -11,6 +11,7 @@ import DesktopContextWindowPresetField from './DesktopContextWindowPresetField.v
 
 const props = defineProps<{
   allowChat?: boolean
+  allowClassifier?: boolean
   language: BuddyLocale
   saving: boolean
 }>()
@@ -18,7 +19,14 @@ const emit = defineEmits<{
   save: [model: LocalCustomProviderModel]
 }>()
 const { t } = useBuddyI18n(() => props.language)
-const typeOptions = computed(() => (props.allowChat === false ? ['transcription', 'speech'] as const : ['chat', 'transcription', 'speech', 'image-generation'] as const).map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) })))
+const typeOptions = computed(() => {
+  const types: ProviderModelType[] = props.allowChat === false
+    ? ['transcription', 'speech']
+    : ['chat', 'transcription', 'speech', 'image-generation']
+  if (props.allowClassifier === true)
+    types.push('classifier')
+  return types.map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) }))
+})
 const form = reactive({
   type: (props.allowChat === false ? 'transcription' : 'chat') as ProviderModelType,
   contextWindow: DEFAULT_CONTEXT_WINDOW,
@@ -36,13 +44,15 @@ const valid = computed(() => Boolean(
 function save() {
   if (!valid.value)
     return
+  const chat = form.type === 'chat'
+  const acceptsImage = chat || form.type === 'classifier'
   emit('save', {
     type: form.type,
     id: form.id.trim(),
-    input: form.type === 'chat' && form.image ? ['text', 'image'] : ['text'],
-    reasoning: form.type === 'chat' && form.reasoning,
+    input: acceptsImage && form.image ? ['text', 'image'] : ['text'],
+    reasoning: chat && form.reasoning,
     ...(form.name.trim() ? { name: form.name.trim() } : {}),
-    ...(form.type !== 'chat' ? {} : { contextWindow: form.contextWindow, maxTokens: maxTokens.value }),
+    ...(chat ? { contextWindow: form.contextWindow, maxTokens: maxTokens.value } : {}),
   })
 }
 
@@ -71,8 +81,8 @@ function formatTokens(value: number): string {
     <p v-if="form.type === 'image-generation'" class="m-0 text-muted text-[0.75rem]">
       {{ t('desktop.providers.imageProtocolHint') }}
     </p>
-    <div v-if="form.type === 'chat'" class="desktop-manual-model-form__capabilities">
-      <NCheckbox v-model:checked="form.reasoning">
+    <div v-if="form.type === 'chat' || form.type === 'classifier'" class="desktop-manual-model-form__capabilities">
+      <NCheckbox v-if="form.type === 'chat'" v-model:checked="form.reasoning">
         {{ t('desktop.providers.reasoning') }}
       </NCheckbox>
       <NCheckbox v-model:checked="form.image">

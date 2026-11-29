@@ -104,26 +104,16 @@ export function buildAutomationTiming(
   }
 }
 
-export function parsePinnedModelKey(key: string | null): { modelId: string, providerId: string } | null {
-  if (!key)
+function parsePinnedModel(value: AutomationEditorForm) {
+  if (!value.pinnedModelKey)
     return null
-  const separator = key.indexOf(':')
+  const separator = value.pinnedModelKey.indexOf(':')
   if (separator < 1)
     return null
   return {
-    modelId: key.slice(separator + 1),
-    providerId: key.slice(0, separator),
-  }
-}
-
-function parsePinnedModel(value: AutomationEditorForm) {
-  const parsed = parsePinnedModelKey(value.pinnedModelKey)
-  if (!parsed)
-    return null
-  return {
     mode: 'pinned' as const,
-    modelId: parsed.modelId,
-    providerId: parsed.providerId,
+    modelId: value.pinnedModelKey.slice(separator + 1),
+    providerId: value.pinnedModelKey.slice(0, separator),
     reasoning: value.reasoning,
   }
 }

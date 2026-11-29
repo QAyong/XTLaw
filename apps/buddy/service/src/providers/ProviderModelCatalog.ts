@@ -48,6 +48,7 @@ export interface ProviderRegistration {
     samplingParams?: Record<string, unknown>
     compat?: Model<Api>['compat']
   }>
+  classifierModels?: ClassifierModel<ClassifierApi>[]
   name: string
 }
 
@@ -181,11 +182,20 @@ export class ProviderModelCatalog {
   }
 
   registerCustomProvider(provider: ProviderConfigRecord): void {
+    const models = this.#models.list(provider.id)
+    const isSystemOne = provider.api === 'typesafe-system-one'
     this.#modelRuntime.registerProvider(provider.id, {
       authentication: provider.authentication ?? 'api_key',
       api: provider.api,
       baseUrl: provider.baseUrl,
-      models: this.#models.list(provider.id).filter(model => effectiveType(model) === 'chat').map(model => this.#sourceModel(model)),
+      models: isSystemOne ? [] : models.filter(model => effectiveType(model) === 'chat').map(model => this.#sourceModel(model)),
+      ...(isSystemOne
+        ? {
+            classifierModels: models
+              .filter(model => effectiveType(model) === 'classifier')
+              .map(model => this.#sourceClassifierModel(provider, model)),
+          }
+        : {}),
       name: provider.displayName,
     })
   }
@@ -421,7 +431,7 @@ export class ProviderModelCatalog {
 
   upsertManualModel(provider: Pick<ProviderConfigRecord, 'id' | 'api'>, input: ProviderModelInput): BuddyModel {
     const model = providerModelInputSchema.parse(input)
-    if (model.type === 'classifier' && !this.#supportsOperation(provider.id, 'classifier'))
+    if ((model.type === 'classifier' || provider.api === 'typesafe-system-one') && !this.#supportsOperation(provider.id, model.type))
       throw new ProviderValidationError()
     const now = new Date().toISOString()
     const current = this.#models.find(provider.id, model.id)
@@ -469,7 +479,7 @@ export class ProviderModelCatalog {
     if (!providerModelTypeSchema.nullable().safeParse(type).success)
       throw new ProviderValidationError()
     const nextType = type ?? current.type ?? 'chat'
-    if (nextType === 'classifier' && !this.#supportsOperation(providerId, 'classifier'))
+    if ((nextType === 'classifier' || current.api === 'typesafe-system-one') && !this.#supportsOperation(providerId, nextType))
       throw new ProviderValidationError()
     const next = this.#models.upsert({
       ...current,
@@ -868,6 +878,23 @@ export class ProviderModelCatalog {
     current: ProviderModelStateRecord | null,
     serviceMetadata = this.#serviceMetadata(provider, current),
   ): ModelSourceMetadata {
+    if (provider.api === 'typesafe-system-one') {
+      return createSourceMetadata({
+        type: 'classifier',
+        api: provider.api,
+        catalogProviderId: null,
+        catalogModelId: null,
+        compat: current?.api === provider.api ? current.compat : null,
+        cost: current?.cost ?? emptyModelCost(),
+        displayName: definition.name?.trim() || current?.displayName || definition.id,
+        input: current?.api === provider.api && current.input.length ? [...current.input] : ['text'],
+        reasoning: false,
+        samplingParams: null,
+        sourceContextWindow: null,
+        sourceMaxTokens: null,
+        thinkingLevelMap: null,
+      }, serviceMetadata)
+    }
     const catalogType = this.#metadata.getMediaModels?.().find(model => model.id === definition.id && model.type && model.type !== 'chat' && model.api === 'openai-audio' && normalizeProviderBaseUrl(model.baseUrl ?? '') === normalizeProviderBaseUrl(provider.baseUrl))
     const type = serviceMetadata?.metadata.type ?? catalogType?.type ?? current?.type ?? 'chat'
     if (type !== 'chat') {
@@ -913,6 +940,26 @@ export class ProviderModelCatalog {
         return current
     }
     return this.#models.upsert(next)
+  }
+
+  #sourceClassifierModel(provider: ProviderConfigRecord, model: ProviderModelStateRecord): ClassifierModel<'typesafe-system-one'> {
+    return {
+      type: 'classifier',
+      api: 'typesafe-system-one',
+      baseUrl: provider.baseUrl,
+      contextWindow: model.sourceContextWindow ?? 64_000,
+      cost: {
+        cacheRead: model.cost.cacheRead,
+        cacheWrite: model.cost.cacheWrite,
+        input: model.cost.input,
+        output: model.cost.output,
+      },
+      id: model.modelId,
+      input: classifierModalities(model.input),
+      name: model.displayName,
+      provider: provider.id,
+      ...(model.compat ? { compat: model.compat as ClassifierModel<'typesafe-system-one'>['compat'] } : {}),
+    }
   }
 
   #requireModelState(providerId: string, modelId: string): ProviderModelStateRecord {

@@ -12,6 +12,7 @@ import DesktopContextWindowPresetField from './DesktopContextWindowPresetField.v
 const props = defineProps<{
   allowChat?: boolean
   allowClassifier?: boolean
+  onlyClassifier?: boolean
   language: BuddyLocale
   saving: boolean
 }>()
@@ -20,6 +21,8 @@ const emit = defineEmits<{
 }>()
 const { t } = useBuddyI18n(() => props.language)
 const typeOptions = computed(() => {
+  if (props.onlyClassifier)
+    return [{ value: 'classifier' as const, label: t('desktop.providers.modelTypes.classifier') }]
   const types: ProviderModelType[] = props.allowChat === false
     ? ['transcription', 'speech']
     : ['chat', 'transcription', 'speech', 'image-generation']
@@ -28,7 +31,7 @@ const typeOptions = computed(() => {
   return types.map(value => ({ value, label: t(`desktop.providers.modelTypes.${value}`) }))
 })
 const form = reactive({
-  type: (props.allowChat === false ? 'transcription' : 'chat') as ProviderModelType,
+  type: (props.onlyClassifier ? 'classifier' : props.allowChat === false ? 'transcription' : 'chat') as ProviderModelType,
   contextWindow: DEFAULT_CONTEXT_WINDOW,
   id: '',
   image: false,

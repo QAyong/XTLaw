@@ -159,6 +159,7 @@ export const customProviderSchema = z.object({
     'openai-completions',
     'openai-responses',
     'pi-messages',
+    'typesafe-system-one',
   ]),
   baseUrl: providerBaseUrlSchema,
   description: z.string().trim().max(200).optional(),

@@ -244,6 +244,68 @@ describe('classifier models', () => {
     expect(service.listEnabledClassifierModels()).toEqual([])
     await expect(service.resolveClassifierSession(selection)).rejects.toMatchObject({ code: 'AUTHENTICATION_REQUIRED' })
   })
+
+  it('lists builtin classifier-only TypeSafe preset and supports custom typesafe-system-one relays end-to-end', async () => {
+    const runtime = new ClassifierRuntime()
+    runtime.providers.push({ ...provider('typesafe', true), name: 'TypeSafe' })
+    runtime.allModels.push(classifier('typesafe', 'jev-latest', ['text', 'image']))
+    const database = openDatabase()
+    const service = createService(runtime, database, {
+      supports: api => api === 'openai-completions' || api === 'openai-responses' || api === 'typesafe-system-one',
+      discover: async () => ({
+        complete: true,
+        models: [
+          { id: 'jev-latest', name: 'jev-latest' },
+          { id: 'jev-1.14.0', name: 'jev-1.14.0' },
+        ],
+      }),
+    })
+    await service.initializeProviders()
+
+    expect(service.listBuiltinPresets()).toContainEqual(expect.objectContaining({
+      id: 'typesafe',
+      displayName: 'TypeSafe',
+    }))
+
+    await service.upsertCustomProvider({
+      api: 'typesafe-system-one',
+      baseUrl: 'https://cn1.xycai.cn/v1',
+      displayName: 'XycAi Jev',
+      enabled: true,
+      id: 'xycai-jev',
+      models: [],
+    })
+    runtime.credentials.push({ providerId: 'xycai-jev', type: 'api_key' })
+
+    expect(await service.listProviders()).toContainEqual(expect.objectContaining({
+      id: 'xycai-jev',
+      api: 'typesafe-system-one',
+      canSyncModels: true,
+      supportsClassifierModels: true,
+    }))
+
+    const synced = await service.syncModels('xycai-jev')
+    expect(synced).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'jev-latest', type: 'classifier', api: 'typesafe-system-one', enabled: false, available: true }),
+      expect.objectContaining({ id: 'jev-1.14.0', type: 'classifier', api: 'typesafe-system-one', enabled: false, available: true }),
+    ]))
+
+    await expect(service.upsertManualModel('xycai-jev', { id: 'bad-chat', type: 'chat' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+    await expect(service.setModelType('xycai-jev', 'jev-latest', 'chat')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+
+    await service.setModelEnabled('xycai-jev', 'jev-latest', true)
+    expect(service.isClassifierModelAvailable({ providerId: 'xycai-jev', modelId: 'jev-latest' })).toBe(true)
+    await expect(service.resolveClassifierSession({ providerId: 'xycai-jev', modelId: 'jev-latest' })).resolves.toMatchObject({
+      displayName: 'jev-latest',
+      model: expect.objectContaining({
+        id: 'jev-latest',
+        provider: 'xycai-jev',
+        api: 'typesafe-system-one',
+        baseUrl: 'https://cn1.xycai.cn/v1',
+        type: 'classifier',
+      }),
+    })
+  })
 })
 
 function openDatabase(): DatabaseSync {
@@ -252,7 +314,14 @@ function openDatabase(): DatabaseSync {
   return database
 }
 
-function createService(runtime: ClassifierRuntime, database: DatabaseSync): ProviderService {
+function createService(
+  runtime: ClassifierRuntime,
+  database: DatabaseSync,
+  modelDiscovery: { supports: (api: string) => boolean, discover: () => Promise<{ models: Array<{ id: string, name?: string }>, complete: boolean }> } = {
+    supports: () => false,
+    discover: async () => ({ models: [], complete: true }),
+  },
+): ProviderService {
   const status = async () => ({
     checkedAt: null,
     errorCount: 0,
@@ -266,7 +335,7 @@ function createService(runtime: ClassifierRuntime, database: DatabaseSync): Prov
   return new ProviderService({
     authInteractions: new AuthInteractionService(),
     credentialStatus: createProviderCredentialStatus({ list: () => runtime.listCredentials() }),
-    modelDiscovery: { supports: () => false, discover: async () => ({ models: [], complete: true }) },
+    modelDiscovery,
     modelRuntime: runtime,
     modelSnapshot: {
       initialize: async () => {},
@@ -389,7 +458,16 @@ class ClassifierRuntime implements ProviderModelRuntime {
     return Promise.resolve()
   }
 
-  registerProvider(_providerId: string, _config: Parameters<ProviderModelRuntime['registerProvider']>[1]): void {}
+  registerProvider(providerId: string, config: Parameters<ProviderModelRuntime['registerProvider']>[1]): void {
+    this.providers = [
+      ...this.providers.filter(item => item.id !== providerId),
+      provider(providerId, config.api === 'typesafe-system-one'),
+    ]
+    this.allModels = [
+      ...this.allModels.filter(item => item.provider !== providerId),
+      ...(config.classifierModels ?? []),
+    ]
+  }
 
   unregisterProvider(): void {}
 }

@@ -241,7 +241,7 @@ export class ProviderService {
   }
 
   listBuiltinPresets() {
-    return [...this.#builtinTemplates.values()].filter(provider => provider.getModels().length > 0 || !provider.getAllModels?.().length).map(provider => ({
+    return [...this.#builtinTemplates.values()].filter(provider => provider.getModels().length > 0 || (provider.getAllModels?.().some(model => isModelType(model, 'classifier')) ?? false) || !provider.getAllModels?.().length).map(provider => ({
       id: provider.id,
       displayName: provider.name,
       baseUrl: provider.baseUrl ?? null,
@@ -936,6 +936,9 @@ export class ProviderService {
   }
 
   #supportsOperation(providerId: string, type: ProviderModelType): boolean {
+    const custom = this.#configs.findById(providerId)
+    if (custom?.api === 'typesafe-system-one')
+      return type === 'classifier'
     const source = this.#builtins.findById(providerId)?.builtinProviderId
     const oauthBlocked = (source === 'openai' || source === 'openai-codex') && this.#credentialStatus.type(providerId) === 'oauth'
     if (type === 'classifier')
@@ -944,6 +947,9 @@ export class ProviderService {
   }
 
   #hasClassifierSupport(providerId: string): boolean {
+    const custom = this.#configs.findById(providerId)
+    if (custom)
+      return custom.api === 'typesafe-system-one'
     const builtin = this.#builtins.findById(providerId)
     if (!builtin)
       return false

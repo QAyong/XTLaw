@@ -309,8 +309,9 @@ watch(() => props.providerId, () => {
   <DesktopManualModelDialog
     v-model:show="showManualModelDialog"
     :form-key="manualFormKey"
-    :allow-chat="!!provider?.custom"
+    :allow-chat="Boolean(provider?.custom && provider.api !== 'typesafe-system-one')"
     :allow-classifier="Boolean(provider?.supportsClassifierModels && !(provider.storedCredentialType === 'oauth' && (provider.builtinProviderId === 'openai' || provider.builtinProviderId === 'openai-codex')))"
+    :only-classifier="provider?.api === 'typesafe-system-one'"
     :language="language"
     :saving="savingManualModel"
     @save="saveManualModel"
@@ -319,6 +320,7 @@ watch(() => props.providerId, () => {
     v-model:show="showModelDetailDialog"
     :actions="modelActions"
     :allow-classifier="Boolean(provider?.supportsClassifierModels && !(provider.storedCredentialType === 'oauth' && (provider.builtinProviderId === 'openai' || provider.builtinProviderId === 'openai-codex')))"
+    :only-classifier="provider?.api === 'typesafe-system-one'"
     :language="language"
     :model="selectedModel"
     :provider-name="provider?.displayName"

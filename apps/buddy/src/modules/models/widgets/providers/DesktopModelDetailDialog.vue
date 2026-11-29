@@ -15,6 +15,7 @@ import { classifierSupportsImageInput } from './classifierImageInput'
 const props = defineProps<{
   actions: ModelParameterActions | null
   allowClassifier?: boolean
+  onlyClassifier?: boolean
   language: BuddyLocale
   model: LocalRuntimeModelOption | null
   providerName?: string
@@ -27,6 +28,12 @@ const emit = defineEmits<{
 }>()
 const { t } = useBuddyI18n(() => props.language)
 const typeOptions = computed(() => {
+  if (props.onlyClassifier) {
+    return [
+      { value: 'auto', label: `${t('desktop.providers.modelTypeAutomatic')} · ${t(`desktop.providers.modelTypes.${props.model?.sourceType ?? 'classifier'}`)}` },
+      { value: 'classifier', label: t('desktop.providers.modelTypes.classifier') },
+    ]
+  }
   const types = ['chat', 'transcription', 'speech', 'image-generation'] as const
   const includeClassifier = Boolean(props.allowClassifier || props.model?.sourceType === 'classifier' || props.model?.type === 'classifier')
   return [

@@ -2,34 +2,22 @@
 import type { LocalRuntimeModelOption } from '@buddy-shared/providers/providerApi'
 import type { CodemodeMode, CodemodeWorkerLimit, RuntimePreferences } from '@buddy-shared/runtime/runtimePreferences'
 import type { ApplicationSettingsProps } from '../app/typing'
+import type { ModelPickerOption } from '@/modules/models/ui'
 import { DEFAULT_CODEMODE_WORKER_LIMIT } from '@buddy-shared/runtime/runtimePreferences'
-import { NInputNumber, NSelect, useMessage } from 'naive-ui'
+import { NInputNumber, useMessage } from 'naive-ui'
 import { computed, shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { classifierSupportsImageInput } from '@/modules/models'
 import DesktopRiskConfirmationDialog from '@/shared/ui/confirmation/DesktopRiskConfirmationDialog.vue'
 import DesktopSegmentedControl from '@/shared/ui/segmented-control/DesktopSegmentedControl.vue'
 import { useSettingMutation } from '../../state/useSettingMutation'
+import DesktopPluginModelSetting from '../plugins/DesktopPluginModelSetting.vue'
 import DesktopSettingRow from '../shared/DesktopSettingRow.vue'
 
 type Field = 'codemode' | 'codemodeWorkerLimit' | 'codemodeOverflow' | 'codemodeClassifierModel' | 'codemodeTextModel'
 type LimitMode = 'limited' | 'unlimited'
+type ModelReference = Pick<LocalRuntimeModelOption, 'providerId' | 'modelId'>
 const props = defineProps<ApplicationSettingsProps>()
-const MODEL_OPTION_SEPARATOR = '\0'
-
-function modelOptionKey(providerId: string, modelId: string): string {
-  return `${providerId}${MODEL_OPTION_SEPARATOR}${modelId}`
-}
-
-function parseModelOptionKey(key: string): { providerId: string, modelId: string } | null {
-  const separator = key.indexOf(MODEL_OPTION_SEPARATOR)
-  if (separator <= 0 || separator >= key.length - 1)
-    return null
-  return {
-    providerId: key.slice(0, separator),
-    modelId: key.slice(separator + 1),
-  }
-}
 
 const { t } = useBuddyI18n(() => props.language)
 const message = useMessage()
@@ -102,17 +90,15 @@ function updateCodemode(value: CodemodeMode) {
   void save('codemode', { runtime: { codemode: value } })
 }
 
-const configuredClassifier = computed(() => props.config?.runtime.codemodeClassifierModel ?? null)
-const classifierValue = computed(() => {
-  const configured = configuredClassifier.value
-  return configured ? modelOptionKey(configured.providerId, configured.modelId) : null
-})
+const catalogProviders = computed(() => props.providerSettings?.providers.value ?? [])
 const catalogLoading = computed(() => props.providerSettings?.isLoadingModelCatalog.value === true)
 const catalogError = computed(() => Boolean(props.providerSettings?.modelProviderError?.value))
 const catalogReady = computed(() => {
   const settings = props.providerSettings
   return Boolean(settings && !settings.isLoadingModelCatalog.value && !catalogError.value)
 })
+
+const configuredClassifier = computed(() => props.config?.runtime.codemodeClassifierModel ?? null)
 const classifierDisabled = computed(() => !props.providerSettings || catalogLoading.value || catalogError.value || pending.value.has('codemodeClassifierModel'))
 // `models` only exposes chat models. Classifier candidates live on the full registered catalog.
 const availableClassifiers = computed(() => {
@@ -120,46 +106,27 @@ const availableClassifiers = computed(() => {
   if (!settings || catalogError.value)
     return []
   const providers = new Map(settings.providers.value.map(provider => [provider.id, provider]))
-  return settings.registeredModels.value.flatMap((model) => {
+  return settings.registeredModels.value.filter((model) => {
     const provider = providers.get(model.providerId)
-    if (!provider?.enabled || provider.status !== 'available' || model.type !== 'classifier' || !model.enabled || !model.available)
-      return []
-    return [{ provider, model, key: modelOptionKey(model.providerId, model.modelId) }]
+    return Boolean(provider?.enabled && provider.status === 'available' && model.type === 'classifier' && model.enabled && model.available)
   })
 })
+const classifierPickerModels = computed<ModelPickerOption[]>(() => availableClassifiers.value.map(model => ({
+  providerId: model.providerId,
+  modelId: model.modelId,
+  displayName: classifierSupportsImageInput(model)
+    ? `${model.displayName} · ${t('desktop.settings.runtime.codemodeClassifierModelImageSupport')}`
+    : model.displayName,
+})))
 const classifierUnavailable = computed(() => {
-  const key = classifierValue.value
-  if (!configuredClassifier.value || !key || !catalogReady.value)
+  const configured = configuredClassifier.value
+  if (!configured || !catalogReady.value)
     return false
-  return !availableClassifiers.value.some(item => item.key === key)
+  return !availableClassifiers.value.some(model => model.providerId === configured.providerId && model.modelId === configured.modelId)
 })
 const classifierEmpty = computed(() => catalogReady.value && availableClassifiers.value.length === 0)
 
-function classifierOptionLabel(providerName: string, model: LocalRuntimeModelOption): string {
-  const image = classifierSupportsImageInput(model)
-    ? ` · ${t('desktop.settings.runtime.codemodeClassifierModelImageSupport')}`
-    : ''
-  return `${providerName} · ${model.displayName}${image}`
-}
-
-const classifierSelectOptions = computed(() => {
-  const options: { label: string, value: string, disabled?: boolean }[] = availableClassifiers.value.map(item => ({
-    label: classifierOptionLabel(item.provider.displayName, item.model),
-    value: item.key,
-  }))
-  const configured = configuredClassifier.value
-  const key = classifierValue.value
-  if (configured && key && !availableClassifiers.value.some(item => item.key === key)) {
-    options.unshift({
-      label: `${configured.providerId} / ${configured.modelId}`,
-      value: key,
-      disabled: true,
-    })
-  }
-  return options
-})
-
-function updateClassifierModel(value: string | null) {
+function updateClassifierModel(value: ModelReference | null) {
   if (pending.value.has('codemodeClassifierModel'))
     return
   if (!value) {
@@ -168,63 +135,38 @@ function updateClassifierModel(value: string | null) {
     void save('codemodeClassifierModel', { runtime: { codemodeClassifierModel: null } })
     return
   }
-  const parsed = parseModelOptionKey(value)
-  const chosen = parsed
-    ? availableClassifiers.value.find(item => item.model.providerId === parsed.providerId && item.model.modelId === parsed.modelId)
-    : undefined
-  if (!parsed || !chosen)
+  const chosen = availableClassifiers.value.find(model => model.providerId === value.providerId && model.modelId === value.modelId)
+  if (!chosen)
     return
   const current = configuredClassifier.value
-  if (current?.providerId === parsed.providerId && current.modelId === parsed.modelId)
+  if (current?.providerId === value.providerId && current.modelId === value.modelId)
     return
   void save('codemodeClassifierModel', {
-    runtime: { codemodeClassifierModel: { providerId: parsed.providerId, modelId: parsed.modelId } },
+    runtime: { codemodeClassifierModel: { providerId: value.providerId, modelId: value.modelId } },
   })
 }
 
 const configuredTextModel = computed(() => props.config?.runtime.codemodeTextModel ?? null)
-const textModelValue = computed(() => {
-  const configured = configuredTextModel.value
-  return configured ? modelOptionKey(configured.providerId, configured.modelId) : null
-})
 const textModelDisabled = computed(() => !props.providerSettings || catalogLoading.value || catalogError.value || pending.value.has('codemodeTextModel'))
 const availableTextModels = computed(() => {
   const settings = props.providerSettings
   if (!settings || catalogError.value)
     return []
   const providers = new Map(settings.providers.value.map(provider => [provider.id, provider]))
-  return settings.registeredModels.value.flatMap((model) => {
+  return settings.registeredModels.value.filter((model) => {
     const provider = providers.get(model.providerId)
-    if (!provider?.enabled || provider.status !== 'available' || model.type !== 'chat' || !model.enabled || !model.available)
-      return []
-    return [{ provider, model, key: modelOptionKey(model.providerId, model.modelId) }]
+    return Boolean(provider?.enabled && provider.status === 'available' && model.type === 'chat' && model.enabled && model.available)
   })
 })
 const textModelUnavailable = computed(() => {
-  const key = textModelValue.value
-  if (!configuredTextModel.value || !key || !catalogReady.value)
+  const configured = configuredTextModel.value
+  if (!configured || !catalogReady.value)
     return false
-  return !availableTextModels.value.some(item => item.key === key)
+  return !availableTextModels.value.some(model => model.providerId === configured.providerId && model.modelId === configured.modelId)
 })
 const textModelEmpty = computed(() => catalogReady.value && availableTextModels.value.length === 0)
-const textModelSelectOptions = computed(() => {
-  const options: { label: string, value: string, disabled?: boolean }[] = availableTextModels.value.map(item => ({
-    label: `${item.provider.displayName} · ${item.model.displayName}`,
-    value: item.key,
-  }))
-  const configured = configuredTextModel.value
-  const key = textModelValue.value
-  if (configured && key && !availableTextModels.value.some(item => item.key === key)) {
-    options.unshift({
-      label: `${configured.providerId} / ${configured.modelId}`,
-      value: key,
-      disabled: true,
-    })
-  }
-  return options
-})
 
-function updateTextModel(value: string | null) {
+function updateTextModel(value: ModelReference | null) {
   if (pending.value.has('codemodeTextModel'))
     return
   if (!value) {
@@ -233,17 +175,14 @@ function updateTextModel(value: string | null) {
     void save('codemodeTextModel', { runtime: { codemodeTextModel: null } })
     return
   }
-  const parsed = parseModelOptionKey(value)
-  const chosen = parsed
-    ? availableTextModels.value.find(item => item.model.providerId === parsed.providerId && item.model.modelId === parsed.modelId)
-    : undefined
-  if (!parsed || !chosen)
+  const chosen = availableTextModels.value.find(model => model.providerId === value.providerId && model.modelId === value.modelId)
+  if (!chosen)
     return
   const current = configuredTextModel.value
-  if (current?.providerId === parsed.providerId && current.modelId === parsed.modelId)
+  if (current?.providerId === value.providerId && current.modelId === value.modelId)
     return
   void save('codemodeTextModel', {
-    runtime: { codemodeTextModel: { providerId: parsed.providerId, modelId: parsed.modelId } },
+    runtime: { codemodeTextModel: { providerId: value.providerId, modelId: value.modelId } },
   })
 }
 </script>
@@ -264,16 +203,20 @@ function updateTextModel(value: string | null) {
         <DesktopSegmentedControl v-bind="controlAttrs" :model-value="config.runtime.codemodeOverflow" :options="overflowModes" :disabled="pending.has('codemodeOverflow')" @update:model-value="updateOverflow" />
       </DesktopSettingRow>
       <DesktopSettingRow data-testid="codemode-classifier-model-setting" :label="t('desktop.settings.runtime.codemodeClassifierModel')" :description="t('desktop.settings.runtime.codemodeClassifierModelDescription')">
-        <template #default="{ controlAttrs }">
-          <NSelect
-            v-bind="controlAttrs"
-            :value="classifierValue"
-            :options="classifierSelectOptions"
-            :placeholder="t('desktop.settings.runtime.codemodeClassifierModelPlaceholder')"
+        <template #default="{ labelId, controlAttrs }">
+          <DesktopPluginModelSetting
+            :value="configuredClassifier"
+            :models="classifierPickerModels"
+            :providers="catalogProviders"
+            :language="language"
             :disabled="classifierDisabled"
             :loading="catalogLoading"
-            clearable
-            @update:value="updateClassifierModel"
+            :unavailable="classifierUnavailable"
+            :label-id="labelId"
+            :aria-describedby="controlAttrs['aria-describedby']"
+            :placeholder="t('desktop.settings.runtime.codemodeClassifierModelPlaceholder')"
+            :empty-text="t('desktop.settings.runtime.codemodeClassifierModelEmpty')"
+            @change="updateClassifierModel"
           />
         </template>
         <template #hint>
@@ -286,16 +229,20 @@ function updateTextModel(value: string | null) {
         </template>
       </DesktopSettingRow>
       <DesktopSettingRow data-testid="codemode-text-model-setting" :label="t('desktop.settings.runtime.codemodeTextModel')" :description="t('desktop.settings.runtime.codemodeTextModelDescription')">
-        <template #default="{ controlAttrs }">
-          <NSelect
-            v-bind="controlAttrs"
-            :value="textModelValue"
-            :options="textModelSelectOptions"
-            :placeholder="t('desktop.settings.runtime.codemodeTextModelPlaceholder')"
+        <template #default="{ labelId, controlAttrs }">
+          <DesktopPluginModelSetting
+            :value="configuredTextModel"
+            :models="availableTextModels"
+            :providers="catalogProviders"
+            :language="language"
             :disabled="textModelDisabled"
             :loading="catalogLoading"
-            clearable
-            @update:value="updateTextModel"
+            :unavailable="textModelUnavailable"
+            :label-id="labelId"
+            :aria-describedby="controlAttrs['aria-describedby']"
+            :placeholder="t('desktop.settings.runtime.codemodeTextModelPlaceholder')"
+            :empty-text="t('desktop.settings.runtime.codemodeTextModelEmpty')"
+            @change="updateTextModel"
           />
         </template>
         <template #hint>

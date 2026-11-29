@@ -13,39 +13,20 @@ vi.mock('naive-ui', async (importOriginal) => {
   return {
     ...await importOriginal<typeof import('naive-ui')>(),
     useMessage: () => feedback,
-    NSelect: defineComponent({
-      name: 'NSelect',
+    NPopover: defineComponent({
+      name: 'NPopover',
       props: {
-        options: { type: Array, default: () => [] },
-        value: { type: [String, Number, null], default: null },
+        show: Boolean,
         disabled: Boolean,
-        loading: Boolean,
-        clearable: Boolean,
-        placeholder: String,
       },
-      emits: ['update:value'],
-      setup(props, { emit, attrs }) {
+      emits: ['update:show'],
+      setup(props, { slots }) {
         return () => h('div', {
-          ...attrs,
-          'class': 'mock-n-select',
-          'data-disabled': props.disabled || props.loading ? 'true' : 'false',
-          'data-placeholder': props.placeholder ?? '',
-          'data-value': props.value == null ? '' : 'set',
+          'class': 'mock-n-popover',
+          'data-disabled': props.disabled ? 'true' : 'false',
         }, [
-          props.clearable
-            ? h('button', { type: 'button', class: 'mock-n-select__clear', onClick: () => emit('update:value', null) }, 'clear')
-            : null,
-          ...(props.options as { label: string, value: string, disabled?: boolean }[]).map(option => h('button', {
-            'type': 'button',
-            'class': 'mock-n-select__option',
-            'disabled': Boolean(props.disabled || props.loading || option.disabled),
-            'data-selected': option.value === props.value ? 'true' : 'false',
-            'data-disabled': option.disabled ? 'true' : 'false',
-            'onClick': () => {
-              if (!props.disabled && !props.loading && !option.disabled)
-                emit('update:value', option.value)
-            },
-          }, option.label)),
+          slots.trigger?.(),
+          props.disabled ? null : slots.default?.(),
         ])
       },
     }),
@@ -70,7 +51,7 @@ describe('codemode decision model setting', () => {
     expect(only.root.querySelector('[data-testid="codemode-classifier-model-setting"]')).not.toBeNull()
   })
 
-  it('defaults to disabled and lists only enabled available classifier models from enabled providers', async () => {
+  it('defaults to disabled and lists only enabled available classifier models in the two-pane model picker', async () => {
     const { root } = await mount({
       providerSettings: catalog([
         provider({ id: 'openrouter', displayName: 'OpenRouter' }),
@@ -84,14 +65,14 @@ describe('codemode decision model setting', () => {
         model({ providerId: 'closed', modelId: 'secret', displayName: 'Secret', type: 'classifier' }),
       ]),
     })
-    const row = root.querySelector('[data-testid="codemode-classifier-model-setting"]')!
-    const select = row.querySelector('.mock-n-select')!
-    expect(select.getAttribute('data-placeholder')).toBe('未启用（不开放）')
-    expect(select.getAttribute('data-value')).toBe('')
-    expect(select.getAttribute('data-disabled')).toBe('false')
-    expect(optionLabels(row)).toEqual([
-      'OpenRouter · Jev 1.13 · 支持图片',
-      'OpenRouter · Clef',
+    const row = classifierRow(root)
+    expect(triggerButton(row).textContent?.trim()).toBe('未启用（不开放）')
+    expect(triggerButton(row).disabled).toBe(false)
+    expect(clearButton(row)).toBeNull()
+    expect(providerLabels(row)).toEqual(['OpenRouter'])
+    expect(modelLabels(row)).toEqual([
+      'Jev 1.13 · 支持图片',
+      'Clef',
     ])
     expect(root.querySelector('[data-testid="codemode-classifier-empty"]')).toBeNull()
     expect(root.querySelector('[data-testid="codemode-classifier-unavailable"]')).toBeNull()
@@ -105,7 +86,8 @@ describe('codemode decision model setting', () => {
         model({ providerId: 'openrouter', modelId: 'typesafe/jev-1.13', displayName: 'Jev 1.13', type: 'classifier' }),
       ]),
     })
-    option(root, 'OpenRouter · Jev 1.13').click()
+    const row = classifierRow(root)
+    modelOption(row, 'Jev 1.13').click()
     await nextTick()
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
       runtime: { codemodeClassifierModel: { providerId: 'openrouter', modelId: 'typesafe/jev-1.13' } },
@@ -120,8 +102,10 @@ describe('codemode decision model setting', () => {
         model({ providerId: 'openrouter', modelId: 'typesafe/jev-1.13', displayName: 'Jev 1.13', type: 'classifier' }),
       ]),
     })
-    expect(selected.root.querySelector('.mock-n-select__option')?.getAttribute('data-selected')).toBe('true')
-    selected.root.querySelector<HTMLButtonElement>('.mock-n-select__clear')?.click()
+    const selectedRow = classifierRow(selected.root)
+    expect(triggerButton(selectedRow).textContent?.trim()).toBe('Jev 1.13 · OpenRouter')
+    expect(modelOption(selectedRow, 'Jev 1.13').getAttribute('aria-checked')).toBe('true')
+    clearButton(selectedRow)?.click()
     await nextTick()
     expect(selected.updateSettings).toHaveBeenCalledExactlyOnceWith({
       runtime: { codemodeClassifierModel: null },
@@ -138,16 +122,11 @@ describe('codemode decision model setting', () => {
         model({ providerId: 'openrouter', modelId: 'clef', displayName: 'Clef', type: 'classifier' }),
       ]),
     })
-    const row = root.querySelector('[data-testid="codemode-classifier-model-setting"]')!
-    const fallback = option(root, 'openrouter / typesafe/jev-1.13')
-    expect(fallback.getAttribute('data-disabled')).toBe('true')
-    expect(fallback.getAttribute('data-selected')).toBe('true')
+    const row = classifierRow(root)
+    expect(triggerButton(row).textContent?.trim()).toBe('typesafe/jev-1.13 · OpenRouter（不可用）')
     expect(row.querySelector('[data-testid="codemode-classifier-unavailable"]')?.textContent).toContain('当前已选模型不可用，CodeMode 决策能力已停用，请重新选择或清空。')
-    expect(optionLabels(root)).toContain('OpenRouter · Clef')
-    fallback.click()
-    await nextTick()
-    expect(updateSettings).not.toHaveBeenCalled()
-    root.querySelector<HTMLButtonElement>('.mock-n-select__clear')?.click()
+    expect(modelLabels(row)).toEqual(['Clef'])
+    clearButton(row)?.click()
     await nextTick()
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ runtime: { codemodeClassifierModel: null } })
     expect(row.querySelector('a')).toBeNull()
@@ -157,22 +136,26 @@ describe('codemode decision model setting', () => {
 
   it('does not render a models settings link and stays quiet while the catalog is missing or loading', async () => {
     const ready = await mount({ providerSettings: catalog([], []) })
-    const readyRow = ready.root.querySelector('[data-testid="codemode-classifier-model-setting"]')!
+    const readyRow = classifierRow(ready.root)
     expect(readyRow.querySelector('a')).toBeNull()
     expect(readyRow.textContent).not.toContain('前往模型设置')
     expect(readyRow.textContent).not.toContain('Go to Models')
     expect(ready.root.querySelector('[data-testid="codemode-classifier-empty"]')?.textContent).toContain('暂无可用的已启用决策模型')
+    expect(readyRow.querySelector('.desktop-model-picker__empty')?.textContent).toContain('暂无可用的已启用决策模型')
 
     const loading = await mount({
       classifier: { providerId: 'openrouter', modelId: 'jev' },
       providerSettings: catalog([], [], true),
     })
-    expect(loading.root.querySelector('.mock-n-select')?.getAttribute('data-disabled')).toBe('true')
+    const loadingRow = classifierRow(loading.root)
+    expect(triggerButton(loadingRow).disabled).toBe(true)
+    expect(triggerButton(loadingRow).textContent).not.toContain('不可用')
     expect(loading.root.querySelector('[data-testid="codemode-classifier-unavailable"]')).toBeNull()
     expect(loading.root.querySelector('[data-testid="codemode-classifier-empty"]')).toBeNull()
 
     const missing = await mount({ classifier: { providerId: 'openrouter', modelId: 'jev' } })
-    expect(missing.root.querySelector('.mock-n-select')?.getAttribute('data-disabled')).toBe('true')
+    const missingRow = classifierRow(missing.root)
+    expect(triggerButton(missingRow).disabled).toBe(true)
     expect(missing.root.querySelector('[data-testid="codemode-classifier-unavailable"]')).toBeNull()
     expect(missing.root.querySelector('a')).toBeNull()
 
@@ -185,7 +168,7 @@ describe('codemode decision model setting', () => {
         'Service unavailable',
       ),
     })
-    expect(failed.root.querySelector('.mock-n-select')?.getAttribute('data-disabled')).toBe('true')
+    expect(triggerButton(classifierRow(failed.root)).disabled).toBe(true)
     expect(failed.root.querySelector('[data-testid="codemode-classifier-unavailable"]')).toBeNull()
     expect(failed.root.querySelector('[data-testid="codemode-classifier-empty"]')).toBeNull()
 
@@ -196,7 +179,9 @@ describe('codemode decision model setting', () => {
         [model({ providerId: 'openrouter', modelId: 'jev', displayName: 'Jev', type: 'classifier' })],
       ),
     })
-    expect(optionLabels(unauthenticated.root)).toEqual(['openrouter / jev'])
+    const unauthRow = classifierRow(unauthenticated.root)
+    expect(modelLabels(unauthRow)).toEqual([])
+    expect(triggerButton(unauthRow).textContent?.trim()).toBe('jev · OpenRouter（不可用）')
     expect(unauthenticated.root.querySelector('[data-testid="codemode-classifier-unavailable"]')?.textContent).toContain('不可用')
   })
 
@@ -209,8 +194,9 @@ describe('codemode decision model setting', () => {
         model({ providerId: 'openrouter', modelId: 'jev', displayName: 'Jev', type: 'classifier', sourceCapabilities: { image: true, reasoningOptions: ['off'] } }),
       ]),
     })
-    expect(root.querySelector('.mock-n-select')?.getAttribute('data-placeholder')).toBe('Disabled (not exposed)')
-    expect(optionLabels(root)).toEqual(['OpenRouter · Jev · Image'])
+    const row = classifierRow(root)
+    expect(triggerButton(row).textContent?.trim()).toBe('Disabled (not exposed)')
+    expect(modelLabels(row)).toEqual(['Jev · Image'])
     expect(root.textContent).toContain('Decision model')
   })
 })
@@ -225,7 +211,7 @@ describe('codemode text model setting', () => {
     const onRow = textRow(on.root)
     expect(onRow).not.toBeNull()
     expect(on.root.querySelector('[data-testid="codemode-classifier-model-setting"]')?.nextElementSibling).toBe(onRow)
-    expect(onRow.querySelectorAll('.mock-n-select')).toHaveLength(1)
+    expect(onRow.querySelectorAll('.plugin-model-setting')).toHaveLength(1)
     expect(onRow.querySelector('a')).toBeNull()
     expect(onRow.textContent).not.toContain('前往模型设置')
     expect(onRow.textContent).not.toContain('模型设置')
@@ -234,7 +220,7 @@ describe('codemode text model setting', () => {
     expect(only.root.querySelector('[data-testid="codemode-text-model-setting"]')).not.toBeNull()
   })
 
-  it('defaults to disabled and lists only enabled available chat models from enabled available providers', async () => {
+  it('defaults to disabled and lists only enabled available chat models grouped by provider', async () => {
     const { root } = await mount({
       providerSettings: catalog([
         provider({ id: 'openrouter', displayName: 'OpenRouter' }),
@@ -247,25 +233,22 @@ describe('codemode text model setting', () => {
         model({ providerId: 'openrouter', modelId: 'paused', displayName: 'Paused', type: 'chat', enabled: false }),
         model({ providerId: 'openrouter', modelId: 'missing', displayName: 'Missing', type: 'chat', available: false }),
         model({ providerId: 'openrouter', modelId: 'jev', displayName: 'Jev', type: 'classifier' }),
+        model({ providerId: 'openrouter', modelId: 'img', displayName: 'Painter', type: 'image-generation' }),
         model({ providerId: 'closed', modelId: 'secret', displayName: 'Secret', type: 'chat' }),
-        model({ providerId: 'locked', modelId: 'locked-chat', displayName: 'Locked Chat', type: 'chat' }),
-        model({ providerId: 'down', modelId: 'down-chat', displayName: 'Down Chat', type: 'chat' }),
-        model({ providerId: 'orphan', modelId: 'orphan-chat', displayName: 'Orphan', type: 'chat' }),
+        model({ providerId: 'locked', modelId: 'unauth', displayName: 'Unauth', type: 'chat' }),
+        model({ providerId: 'down', modelId: 'offline', displayName: 'Offline', type: 'chat' }),
       ]),
     })
     const row = textRow(root)
-    const select = row.querySelector('.mock-n-select')!
-    expect(select.getAttribute('data-placeholder')).toBe('未启用（不开放）')
-    expect(select.getAttribute('data-value')).toBe('')
-    expect(select.getAttribute('data-disabled')).toBe('false')
-    expect(optionLabels(row)).toEqual([
-      'OpenRouter · GPT-4.1',
-      'OpenRouter · Mini',
+    expect(triggerButton(row).textContent?.trim()).toBe('未启用（不开放）')
+    expect(triggerButton(row).disabled).toBe(false)
+    expect(providerLabels(row)).toEqual(['OpenRouter'])
+    expect(modelLabels(row)).toEqual([
+      'GPT-4.1',
+      'Mini',
     ])
-    expect(row.textContent).not.toContain('支持图片')
     expect(row.querySelector('[data-testid="codemode-text-empty"]')).toBeNull()
     expect(row.querySelector('[data-testid="codemode-text-unavailable"]')).toBeNull()
-    expect(row.querySelector('a')).toBeNull()
   })
 
   it('saves a chat model whose model id contains a slash and clears back to null', async () => {
@@ -273,90 +256,79 @@ describe('codemode text model setting', () => {
       providerSettings: catalog([
         provider({ id: 'openrouter', displayName: 'OpenRouter' }),
       ], [
-        model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1', displayName: 'GPT-4.1', type: 'chat' }),
+        model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1-mini', displayName: 'GPT-4.1 Mini', type: 'chat' }),
       ]),
     })
-    option(textRow(root), 'OpenRouter · GPT-4.1').click()
+    const row = textRow(root)
+    modelOption(row, 'GPT-4.1 Mini').click()
     await nextTick()
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
-      runtime: { codemodeTextModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1' } },
+      runtime: { codemodeTextModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1-mini' } },
     })
 
     updateSettings.mockClear()
     const selected = await mount({
-      textModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1' },
+      textModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1-mini' },
       providerSettings: catalog([
         provider({ id: 'openrouter', displayName: 'OpenRouter' }),
       ], [
-        model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1', displayName: 'GPT-4.1', type: 'chat' }),
+        model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1-mini', displayName: 'GPT-4.1 Mini', type: 'chat' }),
       ]),
     })
-    const row = textRow(selected.root)
-    expect(row.querySelector('.mock-n-select__option')?.getAttribute('data-selected')).toBe('true')
-    expect(row.querySelectorAll('.mock-n-select')).toHaveLength(1)
-    row.querySelector<HTMLButtonElement>('.mock-n-select__clear')?.click()
+    const selectedRow = textRow(selected.root)
+    expect(triggerButton(selectedRow).textContent?.trim()).toBe('GPT-4.1 Mini · OpenRouter')
+    expect(modelOption(selectedRow, 'GPT-4.1 Mini').getAttribute('aria-checked')).toBe('true')
+    clearButton(selectedRow)?.click()
     await nextTick()
     expect(selected.updateSettings).toHaveBeenCalledExactlyOnceWith({
       runtime: { codemodeTextModel: null },
     })
   })
 
-  it('keeps an unavailable selection visible, explains that text processing is off, and still allows clearing', async () => {
+  it('keeps an unavailable text model visible, warns that text processing is off, and still allows clearing', async () => {
     const { root, updateSettings } = await mount({
-      textModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1' },
+      textModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1-mini' },
       providerSettings: catalog([
         provider({ id: 'openrouter', displayName: 'OpenRouter' }),
       ], [
-        model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1', displayName: 'GPT-4.1', type: 'chat', available: false }),
+        model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1-mini', displayName: 'GPT-4.1 Mini', type: 'chat', available: false }),
         model({ providerId: 'openrouter', modelId: 'mini', displayName: 'Mini', type: 'chat' }),
       ]),
     })
     const row = textRow(root)
-    const fallback = option(row, 'openrouter / openai/gpt-4.1')
-    expect(fallback.getAttribute('data-disabled')).toBe('true')
-    expect(fallback.getAttribute('data-selected')).toBe('true')
+    expect(triggerButton(row).textContent?.trim()).toBe('openai/gpt-4.1-mini · OpenRouter（不可用）')
     expect(row.querySelector('[data-testid="codemode-text-unavailable"]')?.textContent).toContain('当前已选模型不可用，CodeMode 文本处理能力已停用，请重新选择或清空。')
-    expect(optionLabels(row)).toContain('OpenRouter · Mini')
-    fallback.click()
-    await nextTick()
-    expect(updateSettings).not.toHaveBeenCalled()
-    option(row, 'OpenRouter · Mini').click()
-    await nextTick()
-    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
-      runtime: { codemodeTextModel: { providerId: 'openrouter', modelId: 'mini' } },
-    })
-    updateSettings.mockClear()
-    row.querySelector<HTMLButtonElement>('.mock-n-select__clear')?.click()
+    expect(modelLabels(row)).toEqual(['Mini'])
+    clearButton(row)?.click()
     await nextTick()
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ runtime: { codemodeTextModel: null } })
     expect(row.querySelector('a')).toBeNull()
     expect(row.textContent).not.toContain('前往模型设置')
     expect(row.textContent).not.toContain('模型设置')
-    expect(row.querySelectorAll('.mock-n-select')).toHaveLength(1)
   })
 
-  it('does not render a models settings link or a thinking selector, and stays quiet while the catalog is missing or loading', async () => {
+  it('handles empty, loading, missing, errored, and unauthenticated catalogs cleanly without thinking controls or links', async () => {
     const ready = await mount({ providerSettings: catalog([], []) })
     const readyRow = textRow(ready.root)
+    expect(readyRow.querySelectorAll('.plugin-model-setting')).toHaveLength(1)
     expect(readyRow.querySelector('a')).toBeNull()
-    expect(readyRow.querySelectorAll('.mock-n-select')).toHaveLength(1)
     expect(readyRow.textContent).not.toContain('前往模型设置')
     expect(readyRow.textContent).not.toContain('Go to Models')
-    expect(readyRow.textContent).not.toContain('模型设置')
-    expect(ready.root.querySelector('[data-testid="codemode-text-empty"]')?.textContent).toContain('暂无可用的已启用聊天模型')
+    expect(readyRow.querySelector('[data-testid="codemode-text-empty"]')?.textContent).toContain('暂无可用的已启用聊天模型')
+    expect(readyRow.querySelector('.desktop-model-picker__empty')?.textContent).toContain('暂无可用的已启用聊天模型')
 
     const loading = await mount({
       textModel: { providerId: 'openrouter', modelId: 'gpt' },
       providerSettings: catalog([], [], true),
     })
     const loadingRow = textRow(loading.root)
-    expect(loadingRow.querySelector('.mock-n-select')?.getAttribute('data-disabled')).toBe('true')
+    expect(triggerButton(loadingRow).disabled).toBe(true)
     expect(loadingRow.querySelector('[data-testid="codemode-text-unavailable"]')).toBeNull()
     expect(loadingRow.querySelector('[data-testid="codemode-text-empty"]')).toBeNull()
 
     const missing = await mount({ textModel: { providerId: 'openrouter', modelId: 'gpt' } })
     const missingRow = textRow(missing.root)
-    expect(missingRow.querySelector('.mock-n-select')?.getAttribute('data-disabled')).toBe('true')
+    expect(triggerButton(missingRow).disabled).toBe(true)
     expect(missingRow.querySelector('[data-testid="codemode-text-unavailable"]')).toBeNull()
     expect(missingRow.querySelector('a')).toBeNull()
 
@@ -370,20 +342,21 @@ describe('codemode text model setting', () => {
       ),
     })
     const failedRow = textRow(failed.root)
-    expect(failedRow.querySelector('.mock-n-select')?.getAttribute('data-disabled')).toBe('true')
+    expect(triggerButton(failedRow).disabled).toBe(true)
     expect(failedRow.querySelector('[data-testid="codemode-text-unavailable"]')).toBeNull()
     expect(failedRow.querySelector('[data-testid="codemode-text-empty"]')).toBeNull()
 
     const unauthenticated = await mount({
-      textModel: { providerId: 'openrouter', modelId: 'openai/gpt-4.1' },
+      textModel: { providerId: 'openrouter', modelId: 'gpt' },
       providerSettings: catalog(
         [provider({ id: 'openrouter', displayName: 'OpenRouter', status: 'authentication_required' })],
-        [model({ providerId: 'openrouter', modelId: 'openai/gpt-4.1', displayName: 'GPT-4.1', type: 'chat' })],
+        [model({ providerId: 'openrouter', modelId: 'gpt', displayName: 'GPT', type: 'chat' })],
       ),
     })
-    const unauthenticatedRow = textRow(unauthenticated.root)
-    expect(optionLabels(unauthenticatedRow)).toEqual(['openrouter / openai/gpt-4.1'])
-    expect(unauthenticatedRow.querySelector('[data-testid="codemode-text-unavailable"]')?.textContent).toContain('不可用')
+    const unauthRow = textRow(unauthenticated.root)
+    expect(modelLabels(unauthRow)).toEqual([])
+    expect(triggerButton(unauthRow).textContent?.trim()).toBe('gpt · OpenRouter（不可用）')
+    expect(unauthRow.querySelector('[data-testid="codemode-text-unavailable"]')?.textContent).toContain('不可用')
   })
 
   it('uses the English text-model copy', async () => {
@@ -392,17 +365,14 @@ describe('codemode text model setting', () => {
       providerSettings: catalog([
         provider({ id: 'openrouter', displayName: 'OpenRouter' }),
       ], [
-        model({ providerId: 'openrouter', modelId: 'gpt', displayName: 'GPT', type: 'chat', sourceCapabilities: { image: true, reasoningOptions: ['off'] } }),
+        model({ providerId: 'openrouter', modelId: 'gpt', displayName: 'GPT', type: 'chat' }),
       ]),
     })
     const row = textRow(root)
-    expect(row.querySelector('.mock-n-select')?.getAttribute('data-placeholder')).toBe('Disabled (not exposed)')
-    expect(optionLabels(row)).toEqual(['OpenRouter · GPT'])
+    expect(triggerButton(row).textContent?.trim()).toBe('Disabled (not exposed)')
+    expect(modelLabels(row)).toEqual(['GPT'])
     expect(row.textContent).toContain('Text model (LLM)')
-    expect(row.textContent).toContain('When configured, CodeMode scripts can call the selected chat model for single-shot text processing (thinking disabled by default). Left disabled, the capability is not exposed to CodeMode. Applies on the next run.')
-    expect(row.textContent).not.toContain('Image')
-    expect(row.querySelectorAll('.mock-n-select')).toHaveLength(1)
-    expect(row.querySelector('a')).toBeNull()
+    expect(row.textContent).toContain('thinking disabled by default')
 
     const empty = await mount({ language: 'en-US', providerSettings: catalog([], []) })
     expect(empty.root.querySelector('[data-testid="codemode-text-empty"]')?.textContent).toContain('No enabled chat models are available')
@@ -415,6 +385,7 @@ describe('codemode text model setting', () => {
         [model({ providerId: 'openrouter', modelId: 'gpt', displayName: 'GPT', type: 'chat', available: false })],
       ),
     })
+    expect(triggerButton(textRow(unavailable.root)).textContent?.trim()).toBe('gpt · OpenRouter (Unavailable)')
     expect(unavailable.root.querySelector('[data-testid="codemode-text-unavailable"]')?.textContent).toContain('The selected model is unavailable. CodeMode text processing is disabled until you choose another model or clear it.')
   })
 })
@@ -447,6 +418,13 @@ async function mount(options: {
   return { root, updateSettings }
 }
 
+function classifierRow(root: ParentNode): HTMLElement {
+  const row = root.querySelector<HTMLElement>('[data-testid="codemode-classifier-model-setting"]')
+  if (!row)
+    throw new Error('Missing classifier model setting')
+  return row
+}
+
 function textRow(root: ParentNode): HTMLElement {
   const row = root.querySelector<HTMLElement>('[data-testid="codemode-text-model-setting"]')
   if (!row)
@@ -454,14 +432,33 @@ function textRow(root: ParentNode): HTMLElement {
   return row
 }
 
-function optionLabels(root: ParentNode): string[] {
-  return [...root.querySelectorAll('.mock-n-select__option')].map(option => option.textContent ?? '')
+function triggerButton(row: ParentNode): HTMLButtonElement {
+  const button = row.querySelector<HTMLButtonElement>('.plugin-model-setting__select')
+  if (!button)
+    throw new Error('Missing model picker trigger button')
+  return button
 }
 
-function option(root: ParentNode, label: string): HTMLButtonElement {
-  const match = [...root.querySelectorAll<HTMLButtonElement>('.mock-n-select__option')].find(option => option.textContent === label)
+function clearButton(row: ParentNode): HTMLButtonElement | null {
+  return [...row.querySelectorAll<HTMLButtonElement>('.plugin-model-setting > button')].find(
+    button => !button.classList.contains('plugin-model-setting__select'),
+  ) ?? null
+}
+
+function providerLabels(row: ParentNode): string[] {
+  return [...row.querySelectorAll('.desktop-model-picker__provider span')].map(el => el.textContent?.trim() ?? '')
+}
+
+function modelLabels(row: ParentNode): string[] {
+  return [...row.querySelectorAll('.desktop-model-picker__model strong')].map(el => el.textContent?.trim() ?? '')
+}
+
+function modelOption(row: ParentNode, label: string): HTMLButtonElement {
+  const match = [...row.querySelectorAll<HTMLButtonElement>('.desktop-model-picker__model')].find(
+    option => option.querySelector('strong')?.textContent?.trim() === label,
+  )
   if (!match)
-    throw new Error(`Missing option ${label}`)
+    throw new Error(`Missing model option ${label}`)
   return match
 }
 

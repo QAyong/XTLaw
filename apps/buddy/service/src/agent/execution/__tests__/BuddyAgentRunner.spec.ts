@@ -42,6 +42,62 @@ afterEach(async () => {
 })
 
 describe('buddyAgentRunner', () => {
+  it('runs a followup and its source branch in parallel and cancels only the selected run', async () => {
+    const f = await createFixture()
+    f.prepareCompletedTurn()
+    f.conversations.createMessage({
+      id: 'source-answer',
+      conversationId: 'conversation-1',
+      branchId: 'branch-1',
+      role: 'assistant',
+      runId: 'run-source',
+      content: { text: 'Completed answer' },
+      createdAt: new Date().toISOString(),
+    })
+    const source = new WaitingSession()
+    const fork = new WaitingSession()
+    const runner = f.createRunnerFromFactory(async ({ blueprint }) => ({
+      piSessionFile: join(f.root, `${blueprint.branchId}.jsonl`),
+      session: blueprint.branchId === 'branch-1' ? source : fork,
+    }))
+    const originalInput = {
+      branchId: 'branch-1',
+      canonicalRoot: f.root,
+      cwd: f.root,
+      conversationId: 'conversation-1',
+      model: 'claude-sonnet-4-5',
+      provider: 'anthropic',
+      spaceId: null,
+      resources: emptyResources(),
+      prompt: 'Continue source branch',
+      runId: 'source-running',
+    }
+    const forkInput = { ...originalInput, branchId: 'branch-fork', prompt: 'Follow up on completed answer', runId: 'fork-running' }
+    const start = (input: typeof originalInput) => {
+      const turn = withSession(input)
+      return runner.startTurn({ ...turn, session: { ...turn.session, threadId: f.runs.findById(input.runId)!.threadId } })
+    }
+    f.prepareTurn(originalInput, `message-${originalInput.runId}`)
+    const originalRun = start(originalInput)
+    try {
+      await source.started
+      f.prepareTurn(forkInput, `message-${forkInput.runId}`, { parentBranchId: 'branch-1', sourceRunId: 'run-source', sourceMessageId: 'source-answer' })
+      const forkRun = start(forkInput)
+      await vi.waitFor(() => expect(f.runs.findById(forkRun.runId)?.status).toBe('running'))
+      await fork.started
+      expect(f.runs.findById(originalRun.runId)?.status).toBe('running')
+      expect(f.conversations.activateBranch({ conversationId: 'conversation-1', branchId: 'branch-1', updatedAt: new Date().toISOString() }).activeBranchId).toBe('branch-1')
+      await expect(runner.cancel(originalRun.runId)).resolves.toBe(true)
+      await expect(originalRun.completion).resolves.toMatchObject({ status: 'cancelled' })
+      expect(f.runs.findById(forkRun.runId)?.status).toBe('running')
+      await expect(runner.cancel(forkRun.runId)).resolves.toBe(true)
+      await expect(forkRun.completion).resolves.toMatchObject({ status: 'cancelled' })
+    }
+    finally {
+      await runner.dispose()
+    }
+  })
+
   it('bounds automation background session startup and records a stable timeout', async () => {
     const fixture = await createFixture()
     const startupSignal: { current: AbortSignal | null } = { current: null }
@@ -1453,8 +1509,9 @@ async function createFixture(options: { onCommit?: () => void } = {}) {
       spaceId: string | null
       provider: string
       runId: string
-    }, userMessageId: string) {
+    }, userMessageId: string, followup?: Parameters<typeof prepareTestTurnRequest>[1]['followup']) {
       prepareTestTurnRequest(database, {
+        followup,
         attachmentBindings: [],
         branchId: input.branchId,
         conversationId: input.conversationId,

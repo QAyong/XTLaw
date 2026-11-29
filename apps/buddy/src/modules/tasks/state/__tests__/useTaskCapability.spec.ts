@@ -272,6 +272,8 @@ describe('useTaskCapability', () => {
     const chat = scope.run(() => createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', spaceId: null }))!
     await chat.initialize()
     expect(chat.workspace.execution.activeRun.value?.id).toBe(main.id)
+    expect(chat.workspace.execution.canActivateBranch.value).toBe(true)
+    expect(chat.workspace.execution.canMutateBranch.value).toBe(false)
     const current = chat.session.activeTask.value!
     const listeners = vi.mocked(api.localChat.conversations.onChanged).mock.calls.map(call => call[0])
     for (const listener of listeners) listener({ ...current, buddyId: 'peer' })

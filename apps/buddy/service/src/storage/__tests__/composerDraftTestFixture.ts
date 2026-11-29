@@ -15,15 +15,22 @@ export function prepareTestTurnRequest(
   const existingConversation = database.prepare(
     'SELECT active_branch_id FROM conversations WHERE id = ?',
   ).get(input.conversationId) as { active_branch_id: string | null } | undefined
-  const scope: BuddyComposerDraftScope = existingConversation
+  const scope: BuddyComposerDraftScope = input.followup
     ? {
-        branchId: input.branchId,
+        branchId: input.followup.parentBranchId,
         conversationId: input.conversationId,
-        kind: 'conversation_branch',
+        kind: 'message_followup',
+        assistantMessageId: input.followup.sourceMessageId,
       }
-    : input.spaceId
-      ? { kind: 'space', spaceId: input.spaceId }
-      : { kind: 'global' }
+    : existingConversation
+      ? {
+          branchId: input.branchId,
+          conversationId: input.conversationId,
+          kind: 'conversation_branch',
+        }
+      : input.spaceId
+        ? { kind: 'space', spaceId: input.spaceId }
+        : { kind: 'global' }
   const opened = drafts.open({
     draftId: `draft-${input.requestId}`,
     initialContent: createBuddyUserContent(input.runInput.prompt),

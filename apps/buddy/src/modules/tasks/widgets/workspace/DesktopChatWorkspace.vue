@@ -165,6 +165,8 @@ async function focusComposer() {
 }
 
 async function beginFollowup(assistantMessageId: string, branchId: string) {
+  if (canvasBranchNavigation.isSwitching.value)
+    return
   const conversationId = props.workspace.session.activeConversationId.value
   if (conversationId && await props.workspace.execution.beginFollowup({ kind: 'message_followup', conversationId, branchId, assistantMessageId })) {
     canvasBranchNavigation.clear()
@@ -311,6 +313,7 @@ function openDetailChanges(id: string) {
           v-show="viewMode === 'canvas'"
           ref="canvasRef"
           :active="viewMode === 'canvas'"
+          :branch-actions-allowed="workspace.execution.canActivateBranch.value && !canvasBranchNavigation.isSwitching.value"
           :workspace="workspace"
           :selected-node-id="selectedNodeId"
           @focus-composer="focusComposer"
@@ -331,6 +334,7 @@ function openDetailChanges(id: string) {
           v-else-if="viewMode !== 'canvas' && transcriptBindings"
           ref="messageList"
           v-bind="transcriptBindings"
+          :branch-actions-disabled="!workspace.execution.canActivateBranch.value || canvasBranchNavigation.isSwitching.value"
           :stopping-run-id="workspace.execution.stoppingRunId.value"
           :followup-message-id="followup?.assistantMessageId"
           class="desktop-chat-page__messages"

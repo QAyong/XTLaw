@@ -235,10 +235,13 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     tree: executionTree,
   })
   // 任务被移入空间后，当前会话的空间随之更新。
-  // The addressed actor's active run; internal logic reads the raw runs, the exposed one follows what the transcript presents.
+  // The addressed actor's run on the active branch. Timeline rows from an ancestor or another branch stay visible, but Stop and queue must not target them.
   function addressedActiveRun(source: readonly LocalRun[]) {
+    const branchId = activeBranchId.value
+    if (!branchId)
+      return null
     const actorId = addressedActorId.value ?? activeConversation.value?.buddyId ?? draftBuddyId.value
-    const active = source.filter(run => run.status === 'queued' || run.status === 'running')
+    const active = source.filter(run => (run.status === 'queued' || run.status === 'running') && run.branchId === branchId)
     return actorId ? active.find(run => run.buddyId === actorId) ?? null : active.length === 1 ? active[0]! : null
   }
   const activeRun = computed(() => addressedActiveRun(runSync.executionRuns.value))
@@ -495,6 +498,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   })
   const {
     activateBranch,
+    canActivateBranch,
     canMutateBranch,
     canSend,
     pendingQueueActions,
@@ -742,6 +746,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       inputDelivery: actorInput.delivery,
       activeRun: readonly(presentedActiveRun),
       approvalViews: readonly(approvalViews),
+      canActivateBranch: readonly(canActivateBranch),
       canMutateBranch: readonly(canMutateBranch),
       canSend: readonly(canSend),
       queuedMessages,

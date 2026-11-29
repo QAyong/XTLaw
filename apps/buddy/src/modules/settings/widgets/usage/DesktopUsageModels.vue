@@ -5,7 +5,7 @@ import type { UsageChartOption } from '../../model/usageCharts'
 import type { UsageChartPointer, UsageChartSelection } from './useUsageChart'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { useEventListener } from '@vueuse/core'
-import { useThemeVars } from 'naive-ui'
+import { NModal, useThemeVars } from 'naive-ui'
 import { computed, nextTick, onScopeDispose, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { notionPalette } from '@/theme/notionPalette'
@@ -230,33 +230,23 @@ function handleSelect(selection: UsageChartSelection) {
   openDetails(chart.value)
 }
 function openDetails(target?: EventTarget | null) {
-  if (!otherRow.value)
+  if (detailsOpen.value || !otherRow.value)
     return
   returnFocus = target instanceof HTMLElement ? target : chart.value
   detailsOpen.value = true
   tooltipPoint.value = null
   tooltipReady.value = false
   hideTip()
-  void nextTick(() => membersEl.value?.focus())
 }
 function closeDetails() {
-  if (!detailsOpen.value)
-    return
   detailsOpen.value = false
-  const target = returnFocus ?? chart.value
-  returnFocus = null
-  restoringFocus = true
-  void nextTick(() => {
-    target?.focus()
-    restoringFocus = false
-  })
 }
-function onViewOther(target: EventTarget | null) {
-  if (detailsOpen.value) {
-    void nextTick(() => membersEl.value?.focus())
-    return
-  }
-  openDetails(target)
+function restoreDetailsFocus() {
+  restoringFocus = true
+  const target = returnFocus?.isConnected ? returnFocus : chart.value
+  returnFocus = null
+  target?.focus({ preventScroll: true })
+  restoringFocus = false
 }
 function onChartFocus() {
   if (pointerDown.value)
@@ -280,19 +270,13 @@ function onChartPointerLeave() {
 }
 function navigate(event: KeyboardEvent) {
   if (event.key === 'Escape') {
-    if (detailsOpen.value)
-      closeDetails()
-    else
-      dismiss()
+    dismiss()
     return
   }
   if (event.key === 'Enter') {
     if (activeRow.value?.aggregate) {
       event.preventDefault()
-      if (detailsOpen.value)
-        void nextTick(() => membersEl.value?.focus())
-      else
-        openDetails(chart.value)
+      openDetails(chart.value)
     }
     return
   }
@@ -335,8 +319,8 @@ function placeUsageTooltip(
       </h3>
       <div class="usage-models__actions">
         <button
-          v-if="otherRow" type="button" class="usage-models__text-button" :aria-expanded="detailsOpen"
-          :aria-controls="detailsOpen ? detailsId : undefined" @click="onViewOther($event.currentTarget)"
+          v-if="otherRow" type="button" class="usage-models__text-button" aria-haspopup="dialog"
+          :aria-controls="detailsOpen ? detailsId : undefined" @click="openDetails($event.currentTarget)"
         >
           {{ t('usageAnalytics.viewOtherModels') }}
         </button>
@@ -350,34 +334,40 @@ function placeUsageTooltip(
     <span :id="helpId" class="usage-models__accessible">{{ t('usageAnalytics.modelsKeyboard') }}</span>
     <span class="usage-models__accessible" aria-live="polite">{{ detailsOpen ? '' : activeRow?.summary ?? '' }}</span>
     <span v-if="!rows.length" class="usage-models__zero">0 tokens</span>
-    <div
-      v-if="detailsOpen && otherRow" :id="detailsId" class="usage-models__details" role="dialog" aria-modal="false"
-      tabindex="-1" :aria-labelledby="detailsTitleId" @keydown.esc.prevent.stop="closeDetails"
+    <NModal
+      :id="detailsId" :show="detailsOpen" preset="card" transform-origin="center"
+      :aria-labelledby="detailsTitleId" :closable="false"
+      :style="{ width: 'min(520px, calc(100% - 32px))', maxHeight: 'min(500px, calc(100dvh - 32px))' }"
+      :content-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, gap: '8px' }"
+      @update:show="value => !value && closeDetails()"
+      @after-enter="membersEl?.focus({ preventScroll: true })" @after-leave="restoreDetailsFocus"
     >
-      <div class="usage-models__details-heading">
-        <h4 :id="detailsTitleId">
-          {{ otherRow.name }}
-        </h4>
+      <template #header>
+        <span :id="detailsTitleId">{{ otherRow?.name }}</span>
+      </template>
+      <template #header-extra>
         <button type="button" class="usage-models__text-button" @click="closeDetails">
           {{ t('usageAnalytics.closeModelDetails') }}
         </button>
-      </div>
-      <p class="usage-models__details-summary">
-        {{ t('usageAnalytics.modelShare', { share: otherRow.share }) }} · {{ t('usageAnalytics.modelTokens', { count: otherRow.tokens }) }} · {{ otherRow.calls }}
-      </p>
-      <ul ref="members" class="usage-models__members" tabindex="0" :aria-label="otherRow.name">
-        <li v-for="member in otherRow.members" :key="usageModelKey(member)" class="usage-models__member">
-          <span>
-            <span class="usage-models__member-name">{{ member.name }}</span>
-            <span class="usage-models__member-provider">{{ member.provider }}</span>
-          </span>
-          <span class="usage-models__member-stats">
-            <span>{{ t('usageAnalytics.modelTokens', { count: member.tokens }) }}</span>
-            <span>{{ member.calls }}</span>
-          </span>
-        </li>
-      </ul>
-    </div>
+      </template>
+      <template v-if="otherRow">
+        <p class="usage-models__details-summary">
+          {{ t('usageAnalytics.modelShare', { share: otherRow.share }) }} · {{ t('usageAnalytics.modelTokens', { count: otherRow.tokens }) }} · {{ otherRow.calls }}
+        </p>
+        <ul ref="members" class="usage-models__members" tabindex="0" :aria-labelledby="detailsTitleId">
+          <li v-for="member in otherRow.members" :key="usageModelKey(member)" class="usage-models__member">
+            <span>
+              <span class="usage-models__member-name">{{ member.name }}</span>
+              <span class="usage-models__member-provider">{{ member.provider }}</span>
+            </span>
+            <span class="usage-models__member-stats">
+              <span>{{ t('usageAnalytics.modelTokens', { count: member.tokens }) }}</span>
+              <span>{{ member.calls }}</span>
+            </span>
+          </li>
+        </ul>
+      </template>
+    </NModal>
     <Teleport to=".buddy-app">
       <div v-if="tooltipRow && tooltipPoint" ref="tooltip" class="usage-models__tooltip" aria-hidden="true" :style="tooltipStyle">
         <strong>{{ tooltipRow.name }}</strong>
@@ -402,12 +392,8 @@ function placeUsageTooltip(
 .usage-models__chart:focus-visible { outline: 2px solid var(--buddy-focus-ring); outline-offset: 2px; }
 .usage-models__zero { position: absolute; inset: calc(50% + 16px) 0 auto; color: var(--buddy-text-secondary); font-size: 13px; text-align: center; pointer-events: none; }
 .usage-models__accessible { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.usage-models__details { display: grid; min-width: 0; gap: 8px; border-top: 1px solid var(--buddy-border-subtle); padding-top: 12px; }
-.usage-models__details:focus { outline: none; }
-.usage-models__details-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.usage-models__details-heading h4 { margin: 0; overflow-wrap: anywhere; color: var(--buddy-text-strong); font-size: 13px; font-weight: 600; }
 .usage-models__details-summary { margin: 0; color: var(--buddy-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.usage-models__members { max-height: min(320px, calc(100dvh - 168px)); margin: 0; padding: 0; overflow: auto; list-style: none; overscroll-behavior: contain; }
+.usage-models__members { min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; overscroll-behavior: contain; }
 .usage-models__members:focus-visible { outline: 2px solid var(--buddy-focus-ring); outline-offset: 2px; }
 .usage-models__member { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; border-bottom: 1px solid var(--buddy-border-subtle); padding: 7px 0; }
 .usage-models__member-name { display: block; overflow-wrap: anywhere; color: var(--buddy-text-primary); font-size: 12px; font-weight: 550; }

@@ -658,7 +658,7 @@ describe('conversation history repositories', () => {
     })).toThrow(/branch is not activatable/i)
   })
 
-  it('does not switch branches while a conversation run is incomplete', () => {
+  it.each(['chat', 'conversation.compaction'] as const)('applies the branch switch rule while %s is running', (purpose) => {
     const database = openBuddyDatabase({ databasePath: ':memory:' })
     databases.push(database)
     const conversations = createConversationRepository(database)
@@ -698,17 +698,24 @@ describe('conversation history repositories', () => {
       model: 'model-1',
       piSessionFile: null,
       provider: 'provider-1',
-      purpose: 'chat',
+      purpose,
       startedAt: '2026-08-14T00:00:03.000Z',
       status: 'running',
       triggeringMessageId: 'message-1',
     })
 
-    expect(() => conversations.activateBranch({
+    const activate = () => conversations.activateBranch({
       branchId: 'branch-second',
       conversationId: 'conversation-1',
       updatedAt: '2026-08-15T00:00:00.000Z',
-    })).toThrow(/branch is not activatable/i)
-    expect(conversations.findById('conversation-1')?.activeBranchId).toBe('branch-root')
+    })
+    if (purpose === 'conversation.compaction') {
+      expect(activate).toThrow(/branch is not activatable/i)
+      expect(conversations.findById('conversation-1')?.activeBranchId).toBe('branch-root')
+    }
+    else {
+      expect(activate().activeBranchId).toBe('branch-second')
+      expect(runs.findById('run-1')).toMatchObject({ branchId: 'branch-root', status: 'running' })
+    }
   })
 })

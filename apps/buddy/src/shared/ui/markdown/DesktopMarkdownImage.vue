@@ -27,7 +27,7 @@ function normalizeResolution(result: MarkdownImageResolverResult): MarkdownImage
   return result ?? { kind: 'default' }
 }
 
-watch([() => props.node.src, () => props.node.loading, () => context?.resolve.value, attempt], async ([src, loading, resolve], _, onCleanup) => {
+watch([() => props.node.src, () => props.node.loading, () => context?.resolve.value, () => attempt.value], async ([src, loading, resolve], _, onCleanup) => {
   let active = true
   onCleanup(() => active = false)
   if (!resolve || loading) {

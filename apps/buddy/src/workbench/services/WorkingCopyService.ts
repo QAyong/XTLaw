@@ -172,7 +172,10 @@ export class WorkingCopyService {
     const copy = this.get(resource)
     if (this.#stopped || !copy || copy.blocked || copy.text === text)
       return
-    this.#commit('edited', { ...copy, text, contentVersion: copy.contentVersion + 1 })
+    // The new text supersedes a stale save failure. Clearing it in this same
+    // commit avoids a second synthetic edit, and does not touch any other error.
+    const error = copy.error === 'FILE_SAVE_FAILED' ? null : copy.error
+    this.#commit('edited', { ...copy, text, contentVersion: copy.contentVersion + 1, error })
   }
 
   save(resource: ResourceRef, allowBlocked = false): Promise<WorkingCopySaveResult> {
@@ -373,7 +376,10 @@ export class WorkingCopyService {
     catch {
       const current = this.#copies.get(started.key)!
       this.#saving.delete(started.key)
-      const copy = this.#commit('save-failed', { ...current, saving: false, error: 'FILE_SAVE_FAILED' }, { operationId })
+      // Reverting before the write returns leaves nothing to retry. Do not store
+      // FILE_SAVE_FAILED on a clean copy, and do not replace any other file error.
+      const error = current.dirty ? 'FILE_SAVE_FAILED' : current.error
+      const copy = this.#commit('save-failed', { ...current, saving: false, error }, { operationId })
       return copyEventSnapshot({ status: 'failed', operationId, error: 'FILE_SAVE_FAILED', ...this.#saveState(copy) })
     }
     finally {

@@ -226,4 +226,73 @@ describe('working copy ownership and save facts', () => {
       await copies.dispose()
     }
   })
+
+  it('drops a stale save failure when the edit was reverted, without a second edit or clearing other errors', async () => {
+    const gate = deferred<void>()
+    let fail = false
+    let readError = false
+    const copies = new WorkingCopyService({
+      read: async () => {
+        if (readError)
+          throw new Error('DISK_UNAVAILABLE')
+        return { text: 'disk', etag: 'a' }
+      },
+      save: async () => {
+        await gate.promise
+        if (fail)
+          throw new Error('DISK_UNAVAILABLE')
+        return { status: 'saved', document: { text: 'disk', etag: 'b' } }
+      },
+    })
+    const kinds: string[] = []
+    copies.onDidChange(event => kinds.push(event.kind))
+    try {
+      await copies.open(resource)
+      copies.edit(resource, 'v2')
+      const saving = copies.save(resource)
+      const reverted = copies.get(resource)!.contentVersion
+      copies.edit(resource, 'disk')
+      fail = true
+      gate.resolve()
+      await expect(saving).resolves.toMatchObject({ status: 'failed', error: 'FILE_SAVE_FAILED', dirtyAfter: false })
+      expect(copies.get(resource)).toMatchObject({ dirty: false, error: null, text: 'disk', contentVersion: reverted + 1 })
+      kinds.length = 0
+      copies.edit(resource, 'fresh')
+      expect(kinds).toEqual(['edited'])
+      expect(copies.get(resource)).toMatchObject({ error: null, text: 'fresh', contentVersion: reverted + 2 })
+
+      const blocked = { scheme: 'file', id: 'other', data: { path: 'other.md' } }
+      readError = false
+      await copies.open(blocked)
+      readError = true
+      await copies.refresh(blocked)
+      const version = copies.get(blocked)!.contentVersion
+      copies.edit(blocked, 'kept error')
+      expect(copies.get(blocked)).toMatchObject({ error: 'FILE_READ_FAILED', text: 'kept error', contentVersion: version + 1 })
+    }
+    finally {
+      await copies.dispose()
+    }
+  })
+
+  it('clears only FILE_SAVE_FAILED when a newer edit supersedes a failed dirty save', async () => {
+    const copies = new WorkingCopyService({ ...provider(), save: async () => {
+      throw new Error('DISK_UNAVAILABLE')
+    } })
+    try {
+      await copies.open(resource)
+      copies.edit(resource, 'local')
+      await expect(copies.save(resource)).resolves.toMatchObject({ status: 'failed', dirtyAfter: true })
+      expect(copies.get(resource)?.error).toBe('FILE_SAVE_FAILED')
+      const version = copies.get(resource)!.contentVersion
+      const kinds: string[] = []
+      copies.onDidChange(event => kinds.push(event.kind))
+      copies.edit(resource, 'newer')
+      expect(kinds).toEqual(['edited'])
+      expect(copies.get(resource)).toMatchObject({ error: null, text: 'newer', dirty: true, contentVersion: version + 1 })
+    }
+    finally {
+      await copies.dispose()
+    }
+  })
 })

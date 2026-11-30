@@ -641,7 +641,25 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     }
   }
 
-  async function beforeClose(view: WorkbenchView, closing?: ReadonlySet<string>, signal?: AbortSignal): Promise<ViewCloseDecision> {
+  function closingFileResources(closing?: ReadonlySet<string>): ResourceRef[] {
+    if (!closing?.size)
+      return []
+    const resources: ResourceRef[] = []
+    for (const id of closing) {
+      const candidate = controller.layout.views[id]?.resource
+      if (candidate?.scheme === 'file')
+        resources.push(candidate)
+    }
+    return resources
+  }
+
+  function beforeClose(view: WorkbenchView, closing?: ReadonlySet<string>, signal?: AbortSignal): Promise<ViewCloseDecision> {
+    // Context tabs can close files alongside other views. Hold the same pause
+    // through their confirmations, validation, and cleanup.
+    return autoSave.prepareClose(view.resource, () => prepareViewClose(view, closing, signal), closingFileResources(closing))
+  }
+
+  async function prepareViewClose(view: WorkbenchView, closing?: ReadonlySet<string>, signal?: AbortSignal): Promise<ViewCloseDecision> {
     if (view.resource.scheme === 'task' && deletedTasks.has(view.resource.id))
       return true
     if (view.resource.scheme === 'draft' && !confirmedDraftCloses.has(view.id)) {
@@ -657,8 +675,10 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       if (extension === false || signal?.aborted)
         return false
       const preparedView = extension ? controller.layout.views[view.id] : undefined
-      const decision = ['task', 'draft'].includes(view.resource.scheme) ? await inputs.prepareClose(view) : await autoSave.prepareClose(view.resource, () => beforeFileClose(view, closing))
-      if (!decision || (extension && !preparedView))
+      if (extension && !preparedView)
+        return false
+      const decision = ['task', 'draft'].includes(view.resource.scheme) ? await inputs.prepareClose(view) : await beforeFileClose(view, closing)
+      if (!decision)
         return false
       const children = Object.values(controller.layout.views).filter(child => child.state.inlineOwner === view.id).map(child => child.id)
       if (!children.length && !extension)

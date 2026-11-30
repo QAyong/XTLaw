@@ -17,6 +17,7 @@ import {
 
 export interface ProviderModelDefinition {
   readonly id: string
+  readonly catalogAlias?: string
   readonly name?: string
   readonly metadata?: DiscoveredModelMetadata
 }
@@ -164,8 +165,10 @@ function parseModelDefinitions(value: unknown): readonly ProviderModelDefinition
     const type = providerModelTypeSchema.safeParse(item.type)
     const name = typeof item.name === 'string' ? item.name.trim() : ''
     const metadata = parseServiceMetadata(item)
+    const id = item.id.trim()
     return {
-      id: item.id.trim(),
+      id,
+      ...(item.owned_by === 'antigravity' && id === 'gemini-3.8-flash-tiered' ? { catalogAlias: 'gemini-3.8-flash' } : {}),
       ...(type.success || Object.keys(metadata).length ? { metadata: { ...metadata, ...(type.success ? { type: type.data } : {}) } } : {}),
       ...(name ? { name } : {}),
     }

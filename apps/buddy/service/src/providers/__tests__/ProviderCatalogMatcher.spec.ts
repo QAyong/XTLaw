@@ -108,8 +108,36 @@ describe('providerCatalogMatcher', () => {
       const exact = model('reseller', input.modelId, input.baseUrl)
       expect(new ProviderCatalogMatcher(catalogRuntime([official, exact])).match(input), effort).toMatchObject({ status: 'matched', model: exact })
     }
-    for (const modelId of ['gemini-3.8-flash-lite-high', 'gemini-3.8-flash-0901-high', 'gemini-3.8-flash-preview', 'gemini-3.8-flash-ultra', 'gemini-3.8-flash-high-high'])
+    for (const modelId of ['gemini-3.8-flash-lite-high', 'gemini-3.8-flash-0901-high', 'gemini-3.8-flash-preview', 'gemini-3.8-flash-ultra', 'gemini-3.8-flash-high-high', 'gemini-3.8-flash-xhigh'])
       expect(matcher.match({ ...connection, modelId }), modelId).toEqual({ candidates: [], status: 'unmatched' })
+  })
+
+  it('matches xhigh only from the Google base capability and keeps exact ids and selections ahead of aliases', () => {
+    const official = {
+      ...model('google', 'gemini-3.8-flash', 'https://google.test'),
+      input: ['text', 'image'] as Array<'text' | 'image'>,
+      reasoning: true,
+      thinkingLevelMap: { xhigh: 'xhigh' },
+    }
+    const connection = { api: 'openai-completions', baseUrl: 'https://relay.test' }
+    const supported = new ProviderCatalogMatcher(catalogRuntime([official]))
+    expect(supported.match({ ...connection, modelId: 'cpa/gemini-3.8-flash-xhigh' })).toMatchObject({ status: 'matched', model: official })
+    const exact = model('reseller', 'gemini-3.8-flash-xhigh', connection.baseUrl)
+    expect(new ProviderCatalogMatcher(catalogRuntime([official, exact])).match({ ...connection, modelId: exact.id })).toMatchObject({ status: 'matched', model: exact })
+    const tiered = { ...connection, modelId: 'gemini-3.8-flash-tiered', catalogAlias: 'gemini-3.8-flash' }
+    expect(supported.match(tiered)).toMatchObject({ status: 'matched', model: official })
+    expect(supported.match({ ...tiered, selection: { providerId: 'google', modelId: 'gemini-3.8-flash' } })).toMatchObject({ status: 'matched', model: official })
+    expect(supported.match({ ...tiered, selection: { providerId: 'missing', modelId: 'gemini-3.8-flash' } })).toMatchObject({ status: 'unmatched' })
+    const exactTier = model('reseller', tiered.modelId, connection.baseUrl)
+    expect(new ProviderCatalogMatcher(catalogRuntime([official, exactTier])).match(tiered)).toMatchObject({ status: 'matched', model: exactTier })
+
+    const unsupported = { ...official, thinkingLevelMap: { xhigh: null } }
+    const gated = new ProviderCatalogMatcher(catalogRuntime([unsupported]))
+    expect(gated.match({ ...connection, modelId: 'gemini-3.8-flash-xhigh' })).toEqual({ candidates: [], status: 'unmatched' })
+    expect(gated.match({ ...connection, modelId: 'gemini-3.8-flash-high' })).toMatchObject({ status: 'matched', model: { id: official.id } })
+    expect(gated.match({ ...connection, modelId: 'gemini-3.8-flash-tiered', catalogAlias: official.id })).toMatchObject({ status: 'matched', model: { id: official.id } })
+    const resellerOnly = { ...official, provider: 'reseller' }
+    expect(new ProviderCatalogMatcher(catalogRuntime([resellerOnly])).match({ ...connection, modelId: 'gemini-3.8-flash-xhigh' })).toEqual({ candidates: [], status: 'unmatched' })
   })
 
   it('retains unanimous fields without choosing a provider or voting away conflicts', () => {

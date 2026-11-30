@@ -95,6 +95,27 @@ describe('providerModelDiscovery', () => {
     })
   })
 
+  it('aliases only the Antigravity Gemini 3.8 Flash tiered id', async () => {
+    const discovery = new OpenAiCompatibleModelDiscovery({
+      credentials: { read: async () => ({ key: 'fixture-key', type: 'api_key' as const }) },
+      request: async () => Response.json({ data: [
+        { id: 'gemini-3.8-flash-tiered', owned_by: 'antigravity', base_instructions: 'untrusted' },
+        { id: 'Gemini-3.8-flash-tiered', owned_by: 'antigravity' },
+        { id: 'gemini-3.8-flash-high', owned_by: 'antigravity' },
+        { id: 'gemini-3.8-flash-tiered-preview', owned_by: 'unrelated' },
+      ] }),
+    })
+    await expect(discovery.discover({ api: 'openai-completions', baseUrl: 'https://models.example.test/v1', providerId: 'custom' })).resolves.toEqual({
+      complete: true,
+      models: [
+        { id: 'gemini-3.8-flash-tiered', catalogAlias: 'gemini-3.8-flash' },
+        { id: 'Gemini-3.8-flash-tiered' },
+        { id: 'gemini-3.8-flash-high' },
+        { id: 'gemini-3.8-flash-tiered-preview' },
+      ],
+    })
+  })
+
   it.each([
     { label: 'has_more', body: { data: [{ id: 'observed' }], has_more: true } },
     { label: 'hasMore', body: { data: [{ id: 'observed' }], hasMore: true } },

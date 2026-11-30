@@ -1,7 +1,7 @@
 import type { ModelCatalogReference } from '../../../shared/providers/providerCatalog'
 import type { CatalogModel, ModelMetadataCatalog } from './ModelsDevCatalog'
 import { serializeModelMetadata } from './modelMetadata'
-import { modelCatalogFingerprint } from './modelResolution'
+import { modelCatalogFingerprint, modelResolutionFingerprint } from './modelResolution'
 
 export type CatalogModelDefaults = Partial<Pick<CatalogModel, 'input' | 'reasoning' | 'thinkingLevelMap' | 'contextWindow' | 'maxTokens' | 'pdfInput' | 'audioInput' | 'videoInput' | 'toolCall' | 'baseUrl'>>
 
@@ -22,6 +22,7 @@ interface CatalogMatchInput {
   api: string
   baseUrl: string
   modelId: string
+  catalogAlias?: string
   providerId?: string
   selection?: ModelCatalogReference | null
 }
@@ -57,7 +58,7 @@ export class ProviderCatalogMatcher {
   }
 
   getFingerprint(): string {
-    return this.#runtime.getFingerprint?.() ?? modelCatalogFingerprint(this.#runtime)
+    return modelResolutionFingerprint({ version: 3, catalog: this.#runtime.getFingerprint?.() ?? modelCatalogFingerprint(this.#runtime) })
   }
 
   #index(): void {
@@ -105,9 +106,9 @@ export class ProviderCatalogMatcher {
     let identity = requested
     let matches = matchIdentity([...(this.#identities.get(catalogModelKey(identity)) ?? [])], identity)
     if (!matches.length) {
-      const thinkingAlias = catalogModelKey(requested).match(/^(gemini-\d[\w.-]*)-(?:minimal|low|medium|high)$/u)?.[1]
-      if (thinkingAlias) {
-        identity = thinkingAlias
+      const alias = input.catalogAlias ?? this.#geminiEffortAlias(requested)
+      if (alias) {
+        identity = alias
         matches = matchIdentity([...(this.#identities.get(catalogModelKey(identity)) ?? [])], identity)
       }
     }
@@ -154,6 +155,14 @@ export class ProviderCatalogMatcher {
   find(reference: ModelCatalogReference): CatalogModel | undefined {
     this.#index()
     return this.#models.get(JSON.stringify([reference.providerId, reference.modelId]))
+  }
+
+  #geminiEffortAlias(requested: string): string | undefined {
+    const match = catalogModelKey(requested).match(/^(gemini-\d[\w.-]*)-(minimal|low|medium|high|xhigh)$/u)
+    const base = match?.[1]
+    if (base && match?.[2] === 'xhigh' && this.#models.get(JSON.stringify(['google', base]))?.thinkingLevelMap?.xhigh !== 'xhigh')
+      return undefined
+    return base
   }
 }
 

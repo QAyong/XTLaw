@@ -112,9 +112,10 @@ describe('service model metadata', () => {
   it.each([
     ['workbuddy/deepseek-v4.1-flash', 'deepseek', 'deepseek-flash'],
     ['gemini-3.8-flash-high', 'google', 'gemini-3.8-flash'],
-  ])('recovers %s from standard IDs and preserves its image payload and wire ID after restart', async (id, catalogProviderId, catalogModelId) => {
+    ['gemini-3.8-flash-tiered', 'google', 'gemini-3.8-flash', 'antigravity'],
+  ])('recovers %s from standard IDs and preserves its image payload and wire ID after restart', async (id, catalogProviderId, catalogModelId, owner?: string) => {
     const f = await fixture()
-    f.setBody({ data: [{ id }] })
+    f.setBody({ data: [{ id, owned_by: owner }] })
     expect((await f.service.syncModels(connection.id))[0]).toMatchObject({ id, sourceCapabilities: { image: true }, catalogMatch: 'matched', catalog: { source: { providerId: catalogProviderId, modelId: catalogModelId } } })
     await f.service.setModelEnabled(connection.id, id, true)
     await f.service.setProviderEnabled(connection.id, true)
@@ -137,6 +138,37 @@ describe('service model metadata', () => {
     })
     expect(result.stopReason, result.errorMessage).toBe('stop')
     expect(payload).toMatchObject({ model: id, messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe this image.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,fixture-image' } }] }] })
+  })
+
+  it('drops the Antigravity alias when discovery no longer identifies that channel', async () => {
+    const f = await fixture()
+    const id = 'gemini-3.8-flash-tiered'
+    f.setBody({ data: [{ id, owned_by: 'antigravity', input_modalities: ['text'], tool_call: false }] })
+    expect((await f.service.syncModels(connection.id))[0]).toMatchObject({ catalogMatch: 'matched', sourceCapabilities: { image: false }, catalog: { source: { providerId: 'google', modelId: 'gemini-3.8-flash' } } })
+    expect(f.repository.models.find(connection.id, id)?.serviceMetadata).toMatchObject({ catalogAlias: 'gemini-3.8-flash', metadata: { input: ['text'] } })
+    f.setBody({ data: [{ id, owned_by: 'unrelated' }] })
+    expect((await f.service.syncModels(connection.id))[0]).toMatchObject({ catalogMatch: 'unmatched', catalog: { source: null }, metadataKnown: false, sourceCapabilities: { image: false } })
+    expect(f.repository.models.find(connection.id, id)?.serviceMetadata).toBeNull()
+  })
+
+  it('keeps saved catalog selections for effort suffixes and the Antigravity alias', async () => {
+    const f = await fixture()
+    const selection = { providerId: 'google', modelId: 'gemini-3.8-flash' }
+    const ids = ['gemini-3.8-flash-high', 'gemini-3.8-flash-tiered']
+    f.setBody({ data: [{ id: ids[0] }, { id: ids[1], owned_by: 'antigravity' }] })
+    await f.service.syncModels(connection.id)
+    for (const id of ids) {
+      expect(await f.service.setModelCatalogSource(connection.id, id, selection)).toMatchObject({ id, catalogMatch: 'matched', catalog: { selection, source: selection } })
+      await f.service.setModelEnabled(connection.id, id, true)
+    }
+    await f.service.setProviderEnabled(connection.id, true)
+    await expect(f.service.setModelCatalogSource(connection.id, ids[1]!, { providerId: 'missing', modelId: selection.modelId })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+    await f.service.dispose()
+    const { service } = await f.setup()
+    for (const id of ids) {
+      expect((await service.listModels(connection.id)).find(model => model.id === id)).toMatchObject({ catalogMatch: 'matched', catalog: { selection, source: selection } })
+      expect(service.executionModels.resolve({ providerId: connection.id, modelId: id, contextWindow: null, maxTokens: null }).id).toBe(id)
+    }
   })
 
   it('preserves the inferred catalog match while service declarations and user overrides take precedence across restart', async () => {

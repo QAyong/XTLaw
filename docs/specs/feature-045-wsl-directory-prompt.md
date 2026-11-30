@@ -4,7 +4,7 @@
 
 **状态：** 已实现并提交（36d3ce4c8）：提示词、两处文字、测试；WSL 里跑过相关 spec、eslint 和类型检查。Windows 开发预览复测显示智能体已改用 `wsl.exe` 且 Linux 命令全部跑通，`/tmp` 脚本这条路和审批次数还没测，见第 5、6 节。
 
-**相关：** [Spec-019：文件管理器基础](feature-019-file-manager-basics.md)（第 16 节：WSL 与网络目录）、[Spec-044：产出卡片在文件管理器中打开](feature-044-artifact-open-by-real-path.md)、`D:\code\Lexora\MOVED.md`（WSL 里的 AI 操作约定）
+**相关：** [Spec-019：文件管理器基础](feature-019-file-manager-basics.md)（第 16 节：WSL 与网络目录）、[Spec-044：产出卡片在文件管理器中打开](../archive/specs/feature-044-artifact-open-by-real-path.md)、`D:\code\Lexora\MOVED.md`（WSL 里的 AI 操作约定）
 
 ## 1. 要解决的问题
 

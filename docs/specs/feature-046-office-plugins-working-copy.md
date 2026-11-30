@@ -4,7 +4,7 @@
 
 **状态：** 已实现，未提交。WSL 里跑过相关 spec、eslint 和类型检查；插件在真实应用里的行为（重新加载、冲突对话框、引用选区）**未跑**，需要回 Windows 开发预览验证。
 
-**相关：** [Spec-033：文档插件契约](feature-033-document-plugin-contract.md)、[Spec-038：文件编辑器自动保存](feature-038-file-editor-auto-save.md)、上游 `b9c51fd51`（`fileEditing` 与 `context.documents`，已移植为 `cb87103d4`）
+**相关：** [Spec-033：文档插件契约](feature-033-document-plugin-contract.md)、[Spec-038：文件编辑器自动保存](../archive/specs/feature-038-file-editor-auto-save.md)、上游 `b9c51fd51`（`fileEditing` 与 `context.documents`，已移植为 `cb87103d4`）
 
 ## 1. 要解决的问题
 

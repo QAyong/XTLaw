@@ -2,7 +2,7 @@
 
 **日期：** 2026-11-09
 **状态：** 草案，待确认（2026-11-09 起草；未实现、未运行）
-**范围：** 只改 `plugins/transcript-player/`。宿主提交能力见 [Feature-049](feature-049-plugin-composer-submit.md)。播放、文字记录、搜索和引用定位仍以 [Feature-048](feature-048-transcript-player-plugin.md) 已完成的 `0.2.6` 为准，不重做。
+**范围：** 只改 `plugins/transcript-player/`。宿主提交能力见 [Feature-049](feature-049-plugin-composer-submit.md)。播放、文字记录、搜索和引用定位仍以 [Feature-048](../archive/specs/feature-048-transcript-player-plugin.md) 已完成的 `0.2.6` 为准，不重做。
 **承接：** Feature-048、Feature-049。没有 Feature-049 时，本规格不能上线，只能提示升级宿主。
 
 ## 文件与术语说明

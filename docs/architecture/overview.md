@@ -53,7 +53,7 @@ graph TD
 | `~/.xtlaw/buddy/buddy.sqlite3` | 对话、草稿、任务、运行记录、用量 | 本地服务 | `service/src/storage/database.ts` |
 | `~/.xtlaw/buddy/conversations/`、`spaces/`、`drafts/` | 会话文件、附件、事件日志（`.jsonl`） | 本地服务 | `service/src/storage/BuddyDataPaths.ts` |
 
-数据根目录由 `electron/main/paths.ts` 决定：正式版是 `~/.xtlaw`，开发版是 `~/.xtlaw-dev`。通过 `XTLAW_HOME` 指定自定义目录，通过 `XTLAW_BUDDY_PROFILE` 指定档位；不自动导入 Lexora 数据。独立应用隔离详见 [Spec-024](../specs/feature-024-xtlaw-independent-application.md)。
+数据根目录由 `electron/main/paths.ts` 决定：正式版是 `~/.xtlaw`，开发版是 `~/.xtlaw-dev`。通过 `XTLAW_HOME` 指定自定义目录，通过 `XTLAW_BUDDY_PROFILE` 指定档位；不自动导入 Lexora 数据。独立应用隔离详见 [Spec-024](../archive/specs/feature-024-xtlaw-independent-application.md)。
 
 ### 3.1 数据库迁移与回滚
 
@@ -149,7 +149,7 @@ flowchart LR
 
 目标身份包含草稿、编辑器、对话目标和导航世代；切走后返回同一草稿也不能接受旧操作。模型接收的是标为不可信上下文的冻结片段，不重新读取原文件，也不增加文件访问授权。
 
-当前只完成文件/Markdown 第一批接入。浏览器按钮式元素拾取、网页桥接和隔离插件接口仍待实现；完整设计及验证边界见 [Spec-013：工作台选区引用与多分屏目标](../specs/feature-013-workbench-selection-reference.md)。
+当前只完成文件/Markdown 第一批接入。浏览器按钮式元素拾取、网页桥接和隔离插件接口仍待实现；完整设计及验证边界见 [Spec-013：工作台选区引用与多分屏目标](../archive/specs/feature-013-workbench-selection-reference.md)。
 
 ### 4.4 即时切换与停止队列
 
@@ -192,11 +192,11 @@ MCP 连接器维护连接、凭据、工具目录与命名空间，支持 deferr
 
 插件可以提供插件视图、命令、AI 工具和任务动作等。资源面板只是插件视图的一种展示容器，插件本身不属于资源面板；关闭标签页不等于禁用整个插件。
 
-XTLaw 当前市场使用随应用提供的本地目录，不连接上游市场。`packaging/buddy/release/prepare-bundled-extensions.mjs`（预装资源生成脚本）将 `plugins/office/`（Office 插件源码目录）打包，发行资源包含目录文件与插件包；`BundledExtensionCatalog`（本地目录与包校验服务）负责读取、校验和首次预装。Office 是真实的已安装插件，保留正常隔离与文件授权。`preinstalled.json`（已处理的预装插件登记）使禁用、卸载、既有版本及配置跨启动保持原样；卸载后可从市场正常确认并离线重装。2026-10-07，用户确认本轮预装展示及官方署名需求验收通过；发行级验证边界见 [Spec-024 第 14–15 节](../specs/feature-024-xtlaw-independent-application.md)。
+XTLaw 当前市场使用随应用提供的本地目录，不连接上游市场。`packaging/buddy/release/prepare-bundled-extensions.mjs`（预装资源生成脚本）将 `plugins/office/`（Office 插件源码目录）打包，发行资源包含目录文件与插件包；`BundledExtensionCatalog`（本地目录与包校验服务）负责读取、校验和首次预装。Office 是真实的已安装插件，保留正常隔离与文件授权。`preinstalled.json`（已处理的预装插件登记）使禁用、卸载、既有版本及配置跨启动保持原样；卸载后可从市场正常确认并离线重装。2026-10-07，用户确认本轮预装展示及官方署名需求验收通过；发行级验证边界见 [Spec-024 第 14–15 节](../archive/specs/feature-024-xtlaw-independent-application.md)。
 
 `apps/buddy/service/src/agent/extensions/BuddyInProcessExtension.ts`（Agent 进程内扩展类型）则用于应用向底层 AI 运行时注入工具、策略和事件处理逻辑。`apps/buddy/service/src/agent/resources/createBuddyResourceLoader.ts`（Agent 资源加载器）关闭自动发现外部扩展，使用应用注入的内部扩展。用户安装的插件通过宿主受限接口贡献 AI 能力，不直接成为进程内扩展。
 
-术语规则与验收范围见 [Spec-012：插件术语统一](../specs/feature-012-plugin-terminology.md)。现有协议、清单文件名和安装包后缀保持不变。
+术语规则与验收范围见 [Spec-012：插件术语统一](../archive/specs/feature-012-plugin-terminology.md)。现有协议、清单文件名和安装包后缀保持不变。
 
 ## 6. 外部依赖
 

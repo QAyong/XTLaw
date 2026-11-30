@@ -3,7 +3,7 @@
 **日期：** 2026-11-02
 **状态：** 草案，待确认（2026-11-02 起草；只读代码得出，未实现、未运行）
 **范围：** 宿主 `apps/buddy/src/modules/tasks/widgets/transcript`（消息链接分发）、`apps/buddy/shared/extensions`（清单与能力目录）、`apps/buddy/src/app/workbench`（动作分发与视图就绪等待）、插件 SDK 类型与创作文档；首批接入 `plugins/office`（DOCX），其余 Office 插件随后
-**承接：** [Feature-033 文档插件契约](feature-033-document-plugin-contract.md)、[Feature-043 Office 文档引用的“定位来源”](feature-043-office-quote-locate.md)、[Spec-013 工作台选区引用](feature-013-workbench-selection-reference.md)
+**承接：** [Feature-033 文档插件契约](feature-033-document-plugin-contract.md)、[Feature-043 Office 文档引用的“定位来源”](../archive/specs/feature-043-office-quote-locate.md)、[Spec-013 工作台选区引用](../archive/specs/feature-013-workbench-selection-reference.md)
 **上游：** [Issue #542](https://github.com/useLexora/Lexora/issues/542)（2026-11-02 发布；正文见 `docs/drafts/upstream-issue-plugin-chat-actions.md`）
 
 ## 1. 背景与问题

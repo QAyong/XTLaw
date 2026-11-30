@@ -3,7 +3,7 @@
 **日期：** 2026-10-20  
 **状态：** 已实现，用户已在开发预览中验收（2026-10-20）；2026-10-24 补回卡片菜单与“定位”，见第 8 节
 
-**相关：** [Spec-016：资源插件接入与 Office DOCX 预览编辑](../../specs/feature-016-plugin-artifact-preview.md)、[Spec-019：文件管理器基础](../../specs/feature-019-file-manager-basics.md)、[Spec-013：工作台选区引用与多分屏目标](../../specs/feature-013-workbench-selection-reference.md)
+**相关：** [Spec-016：资源插件接入与 Office DOCX 预览编辑](feature-016-plugin-artifact-preview.md)、[Spec-019：文件管理器基础](../../specs/feature-019-file-manager-basics.md)、[Spec-013：工作台选区引用与多分屏目标](feature-013-workbench-selection-reference.md)
 
 ## 1. 背景
 

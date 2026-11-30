@@ -3,7 +3,7 @@
 **日期：** 2026-10-22  
 **状态：** 已实现（方案 A），用户已在开发预览中验收（2026-10-22）。未打包。
 
-**相关：** [Spec-035：任务产出在文件管理器中打开](feature-035-artifact-open-in-file-manager.md)、[Spec-034：把未归属空间的任务移动到空间](../../specs/feature-034-move-task-to-space.md)、[Spec-033：文档插件契约](../../specs/feature-033-document-plugin-contract.md)
+**相关：** [Spec-035：任务产出在文件管理器中打开](feature-035-artifact-open-in-file-manager.md)、[Spec-034：把未归属空间的任务移动到空间](feature-034-move-task-to-space.md)、[Spec-033：文档插件契约](../../specs/feature-033-document-plugin-contract.md)
 
 ## 1. 背景
 

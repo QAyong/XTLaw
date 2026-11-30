@@ -3,7 +3,7 @@
 **日期：** 2026-11-09
 **状态：** 草案，待确认（2026-11-09 起草；同日按评审意见简化：去掉点击凭证、合并状态码、取消独立冷却、并入引用授权。只读代码与播放器讨论得出，未实现、未运行）
 **范围：** 宿主清单与安装确认、插件视图到聊天的提交入口、输入框发送路径。首个预计调用方是 `plugins/transcript-player/`（XTLaw 播放器），但其智能纪要的保存和写回不在本规格内。
-**承接：** [Feature-013 工作台选区引用](feature-013-workbench-selection-reference.md)、[Feature-033 文档插件契约](feature-033-document-plugin-contract.md)、[Feature-048 文字稿播放插件](feature-048-transcript-player-plugin.md)
+**承接：** [Feature-013 工作台选区引用](../archive/specs/feature-013-workbench-selection-reference.md)、[Feature-033 文档插件契约](feature-033-document-plugin-contract.md)、[Feature-048 文字稿播放插件](../archive/specs/feature-048-transcript-player-plugin.md)
 **不要和这些混用：** [Feature-047 聊天内容触发插件动作](feature-047-plugin-chat-actions.md) 是聊天里的链接去调用插件。本规格方向相反：插件视图里的一次点击，向聊天提交一条用户看得见的消息。
 
 ## 文件与术语说明

@@ -79,7 +79,7 @@
 - `apps/buddy/service/resources/skills/plugin-creator/references/api.d.ts`：随项目分发的插件公开类型。
 - `apps/buddy/electron/main/extensions/SandboxedExtensionHost.ts`：隔离运行宿主，配置了 `sandbox: true`、`nodeIntegration: false`、`contextIsolation: true`。
 - `apps/buddy/electron/main/extensions/registerExtensionIpc.ts`：插件服务与受控能力的 Electron 桥接入口。
-- [Spec-013：工作台选区引用与多分屏目标](feature-013-workbench-selection-reference.md)：公共引用规则及分批实现边界，插件接入仍待后续。
+- [Spec-013：工作台选区引用与多分屏目标](../archive/specs/feature-013-workbench-selection-reference.md)：公共引用规则及分批实现边界，插件接入仍待后续。
 - `apps/buddy/src/shared/ui/selection/workbenchSelectionReferences.ts`：已实现的内容捕获、来源/目标重验及最新草稿追加。
 - `apps/buddy/shared/conversation/buddyUserContent.ts`：资源引用数据协议；本次核对支持文件、产出及浏览器来源，尚无插件来源。
 

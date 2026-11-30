@@ -4,7 +4,7 @@
 
 **状态：** 第一版范围已确认，开发中
 
-**相关规格** [Spec-013 工作台选区引用与多分屏目标](feature-013-workbench-selection-reference.md)
+**相关规格** [Spec-013 工作台选区引用与多分屏目标](../archive/specs/feature-013-workbench-selection-reference.md)
 
 ## 1. 背景与目标
 

@@ -3,11 +3,11 @@ import type { LocalCustomProviderModel } from '@buddy-shared/providers/providerA
 import type { ProviderModelType } from '@buddy-shared/providers/providerModelType'
 
 import type { BuddyLocale } from '@/i18n/buddyI18n'
-import { NButton, NCheckbox, NInput, NSelect } from 'naive-ui'
+import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW } from '@buddy-shared/providers/providerInput'
+import { NButton, NCheckbox, NCollapse, NCollapseItem, NInput, NSelect } from 'naive-ui'
 import { computed, reactive } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
-import { DEFAULT_CONTEXT_WINDOW, outputTokensForContext } from './contextWindowPreset'
-import DesktopContextWindowPresetField from './DesktopContextWindowPresetField.vue'
+import DesktopModelTokenFields from './DesktopModelTokenFields.vue'
 
 const props = defineProps<{
   allowChat?: boolean
@@ -32,16 +32,20 @@ const typeOptions = computed(() => {
 })
 const form = reactive({
   type: (props.onlyClassifier ? 'classifier' : props.allowChat === false ? 'transcription' : 'chat') as ProviderModelType,
-  contextWindow: DEFAULT_CONTEXT_WINDOW,
+  contextWindow: null as number | null,
   id: '',
   image: false,
+  maxTokens: null as number | null,
   name: '',
   reasoning: false,
 })
-const maxTokens = computed(() => outputTokensForContext(form.contextWindow))
 const valid = computed(() => Boolean(
   form.id.trim()
-  && (form.type !== 'chat' || (form.contextWindow > 0 && maxTokens.value <= form.contextWindow)),
+  && (form.type !== 'chat' || (
+    (form.contextWindow === null || form.contextWindow > 0)
+    && (form.maxTokens === null || form.maxTokens > 0)
+    && (form.maxTokens === null || form.maxTokens <= (form.contextWindow ?? DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW))
+  )),
 ))
 
 function save() {
@@ -55,12 +59,9 @@ function save() {
     input: acceptsImage && form.image ? ['text', 'image'] : ['text'],
     reasoning: chat && form.reasoning,
     ...(form.name.trim() ? { name: form.name.trim() } : {}),
-    ...(chat ? { contextWindow: form.contextWindow, maxTokens: maxTokens.value } : {}),
+    ...(chat && form.contextWindow !== null ? { contextWindow: form.contextWindow } : {}),
+    ...(chat && form.maxTokens !== null ? { maxTokens: form.maxTokens } : {}),
   })
-}
-
-function formatTokens(value: number): string {
-  return new Intl.NumberFormat(props.language).format(value)
 }
 </script>
 
@@ -77,7 +78,7 @@ function formatTokens(value: number): string {
       </label>
     </div>
 
-    <label class="desktop-manual-model-form__field grid gap-[0.35rem]">
+    <label class="desktop-manual-model-form__field">
       <span>{{ t('desktop.providers.modelType') }}</span>
       <NSelect v-model:value="form.type" :options="typeOptions" />
     </label>
@@ -93,16 +94,18 @@ function formatTokens(value: number): string {
       </NCheckbox>
     </div>
 
-    <div v-if="form.type === 'chat'" class="desktop-manual-model-form__parameters">
-      <label class="desktop-manual-model-form__field">
-        <span>{{ t('desktop.providers.contextWindow') }}</span>
-        <DesktopContextWindowPresetField v-model="form.contextWindow" :language="language" :disabled="saving" />
-      </label>
-      <div class="desktop-manual-model-form__field">
-        <span>{{ t('desktop.providers.maxTokens') }}</span>
-        <strong>{{ formatTokens(maxTokens) }}</strong>
-      </div>
-    </div>
+    <NCollapse v-if="form.type === 'chat'" arrow-placement="right">
+      <NCollapseItem :title="t('desktop.providers.advancedModelSettings')" name="advanced">
+        <DesktopModelTokenFields
+          v-model:context-window="form.contextWindow"
+          v-model:max-tokens="form.maxTokens"
+          :language="language"
+          :disabled="saving"
+          allow-defaults
+          class="gap-[0.8rem]"
+        />
+      </NCollapseItem>
+    </NCollapse>
 
     <div class="desktop-manual-model-form__actions">
       <NButton type="primary" :disabled="!valid" :loading="saving" @click="save">
@@ -134,20 +137,12 @@ function formatTokens(value: number): string {
   font-size: 0.7rem;
 }
 
-.desktop-manual-model-form__parameters {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.desktop-manual-model-form__field > strong {
-  color: var(--buddy-text-strong);
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 620;
-}
-
 .desktop-manual-model-form__field :deep(.n-input) {
   width: 100%;
+}
+
+.desktop-manual-model-form :deep(.n-collapse-item) {
+  margin-left: 0;
 }
 
 .desktop-manual-model-form__capabilities :deep(.n-checkbox-box) {

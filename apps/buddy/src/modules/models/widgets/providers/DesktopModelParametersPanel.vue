@@ -6,9 +6,8 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { NAlert, NButton } from 'naive-ui'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
-import { outputTokensForContext } from './contextWindowPreset'
-import DesktopContextWindowPresetField from './DesktopContextWindowPresetField.vue'
 import DesktopModelSectionHeader from './DesktopModelSectionHeader.vue'
+import DesktopModelTokenFields from './DesktopModelTokenFields.vue'
 
 const props = defineProps<{
   actions: ModelParameterActions
@@ -19,9 +18,12 @@ const props = defineProps<{
 }>()
 const { t } = useBuddyI18n(() => props.language)
 const editing = shallowRef(false)
-const form = reactive({ contextWindow: 128_000 })
-const draftMaxTokens = computed(() => outputTokensForContext(form.contextWindow))
-const valid = computed(() => form.contextWindow > 0 && draftMaxTokens.value <= form.contextWindow)
+const form = reactive<{ contextWindow: number | null, maxTokens: number | null }>({ contextWindow: null, maxTokens: null })
+const valid = computed(() => (
+  form.contextWindow !== null && form.contextWindow > 0
+  && form.maxTokens !== null && form.maxTokens > 0
+  && form.maxTokens <= form.contextWindow
+))
 const defaultParametersLabel = computed(() => t(
   !props.model.metadataKnown
     ? 'desktop.providers.unconfirmedParameters'
@@ -42,7 +44,10 @@ watch([
 }, { immediate: true })
 
 function resetForm() {
-  form.contextWindow = props.model.contextWindow ?? 128_000
+  if (props.model.contextWindow === null || props.model.maxTokens === null)
+    return
+  form.contextWindow = props.model.contextWindow
+  form.maxTokens = props.model.maxTokens
 }
 
 function startEditing() {
@@ -55,26 +60,25 @@ function formatTokens(value: number | null): string {
 }
 
 async function save() {
-  if (!valid.value)
+  if (!valid.value || form.contextWindow === null || form.maxTokens === null)
     return
-  const parameters = {
-    contextWindow: form.contextWindow,
-    maxTokens: draftMaxTokens.value,
-  }
   let succeeded: boolean
   if (props.model.source === 'manual' && !props.model.hasParameterOverride) {
     const input: LocalCustomProviderModel = {
-      contextWindow: parameters.contextWindow,
+      contextWindow: form.contextWindow,
       id: props.model.modelId,
       input: props.model.sourceCapabilities.image ? ['text', 'image'] : ['text'],
-      maxTokens: parameters.maxTokens,
+      maxTokens: form.maxTokens,
       name: props.model.displayName,
       reasoning: props.model.sourceCapabilities.reasoningOptions.some(level => level !== 'off'),
     }
     succeeded = await props.actions.saveManualModel(input)
   }
   else {
-    succeeded = await props.actions.saveParameters(parameters)
+    succeeded = await props.actions.saveParameters({
+      contextWindow: form.contextWindow,
+      maxTokens: form.maxTokens,
+    })
   }
   if (succeeded)
     editing.value = false
@@ -125,16 +129,14 @@ async function keepCustomParameters() {
       </div>
     </NAlert>
 
-    <div v-if="editing" class="desktop-model-parameters-panel__editor">
-      <div>
-        <span>{{ t('desktop.providers.contextWindow') }}</span>
-        <DesktopContextWindowPresetField v-model="form.contextWindow" :language="language" :disabled="saving" />
-      </div>
-      <div>
-        <span>{{ t('desktop.providers.maxTokens') }}</span>
-        <strong>{{ formatTokens(draftMaxTokens) }}</strong>
-      </div>
-    </div>
+    <DesktopModelTokenFields
+      v-if="editing"
+      v-model:context-window="form.contextWindow"
+      v-model:max-tokens="form.maxTokens"
+      :language="language"
+      :disabled="saving"
+      class="border-t border-t-solid border-t-border gap-4 py-[0.85rem] px-4"
+    />
 
     <dl v-else class="desktop-model-parameters-panel__metrics">
       <div>
@@ -235,32 +237,17 @@ async function keepCustomParameters() {
   border-left: 1px solid var(--buddy-border-subtle);
 }
 
-.desktop-model-parameters-panel__metrics dt,
-.desktop-model-parameters-panel__editor span {
+.desktop-model-parameters-panel__metrics dt {
   color: var(--buddy-text-secondary);
   font-size: 0.65rem;
 }
 
-.desktop-model-parameters-panel__metrics dd,
-.desktop-model-parameters-panel__editor strong {
+.desktop-model-parameters-panel__metrics dd {
   margin: 0;
   color: var(--buddy-text-strong);
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
   font-weight: 620;
-}
-
-.desktop-model-parameters-panel__editor {
-  display: grid;
-  gap: 0.85rem;
-  border-top: 1px solid var(--buddy-border-subtle);
-  padding: 0.85rem 1rem 1rem;
-}
-
-.desktop-model-parameters-panel__editor > div {
-  display: grid;
-  min-width: 0;
-  gap: 0.45rem;
 }
 
 .desktop-model-parameters-panel__defaults {

@@ -1107,7 +1107,7 @@ function classifierCapabilityList(input: readonly ('text' | 'image')[]): Array<'
 }
 
 function effectiveClassifierInput(model: ProviderModelStateRecord): Array<'text' | 'image'> {
-  const modalities = classifierModalities(model.input).filter(value => value !== 'image')
+  const modalities: Array<'text' | 'image'> = classifierModalities(model.input).filter(value => value !== 'image')
   if (model.capabilityOverrides?.image ?? model.input.includes('image'))
     modalities.push('image')
   return modalities.includes('text') ? modalities : ['text', ...modalities]

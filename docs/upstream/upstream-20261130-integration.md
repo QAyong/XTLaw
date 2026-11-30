@@ -1,6 +1,7 @@
 # 2026-11-30 上游 MCP、图片滚动、自动保存和 Gemini 修复
 
 - 集成分支 `codex/upstream-20261130`，本地起点 `9bb70fdda8c2830835adbf71b9c14c65c5344235`。
+- 本地 `master` 已通过快进合入 CI 验证的提交 `4e9a92bfe1e649b21aab09e75c6c92f2434d4a75`。集成本地分支和 worktree 已清理。远端 `master` 未推送，远端集成分支及草稿 PR 保留。 [PR #93](https://github.com/QAyong/XTLaw/pull/93)
 - 上游范围 `383808ed07d417544e3377ca6fc87faf299b0e8f..565a2b6ade0cea8914ccf49fa6b8d33523bc1981`。评估 21 项，首轮按确认范围移植四项，随后补入插件模型接口修复和 Markdown 安全 HTML 渲染。
 - 连续基线 `lastChecked` 保留为 `ea0435c3fba15180be6fa3802eaaebe858657867`。基线之后的旧区间仍有待单独定案的提交。
 
@@ -22,6 +23,8 @@
 
 本地 `569e0a1010c322f6bf3aea7fc1823b233779239c` 单独修正原有决策模型图片输入的类型收窄，保持运行时逻辑，解除 Buddy 类型检查阻塞。
 
+标题自动生成插件 `1.4.1` 已独立发布到插件市场，市场提交为 `0884ebfc390c39459d862b3856c9de274ea54945`。插件会传入关闭思考的偏好，XTLaw 0.6.1 沿用旧行为，包含本轮宿主改动的构建会应用该偏好。 [插件发布](https://github.com/QAyong/xtlaw-market/releases/tag/auto-title-v1.4.1)
+
 ## 验证
 
 - WSL 下冻结锁文件安装成功。Buddy 类型检查、改动文件 ESLint 和 `git diff --check` 通过。
@@ -29,4 +32,5 @@
 - MCP 独立审查确认重试前重新校验工具指纹和注解。只读属性由远端服务声明。
 - 插件模型接口、请求上下文及宿主沙盒共 4 个文件、38 项通过，包括实际组装 OpenAI 和 Anthropic 请求的回归。
 - 安全 HTML、聊天图片、流式消息、文件与技能预览共 10 个文件、103 项通过。覆盖 HTTPS 图、HTML 白名单、已有本地图片解析和流式节点稳定性。
-- 未运行全量测试、Windows 桌面预览、Playwright E2E、打包及安装包验证。
+- GitHub Actions 的 `CI Gate` 通过。云端通过工作区 ESLint、类型检查及全量测试，以及 Windows x64、ARM64 平台检查和各平台原生检查。 [CI 运行](https://github.com/QAyong/XTLaw/actions/runs/46357171916)
+- WSL 本地只跑定向测试。本轮未运行 Windows 桌面预览、Playwright E2E、打包及安装包验证。

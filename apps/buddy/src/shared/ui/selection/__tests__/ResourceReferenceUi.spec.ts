@@ -8,6 +8,7 @@ import ResourceSelectionQuoteMenu from '../ResourceSelectionQuoteMenu.vue'
 import { WorkbenchSelectionReferences, workbenchSelectionReferencesKey } from '../workbenchSelectionReferences'
 
 const feedback = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), info: vi.fn(), error: vi.fn() }))
+const renderDropdown = vi.hoisted(() => vi.fn())
 vi.mock('naive-ui', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -17,12 +18,16 @@ vi.mock('naive-ui', async () => {
     NIcon: defineComponent({ setup: (_, { slots }) => () => h('span', slots.default?.()) }),
     NButton: defineComponent({ setup: (_, { slots, attrs }) => () => h('button', attrs, [slots.icon?.(), slots.default?.()]) }),
     NPopover: defineComponent({ setup: (_, { slots }) => () => h('div', [slots.trigger?.(), slots.default?.()]) }),
-    NDropdown: defineComponent({ props: ['show', 'options', 'menuProps'], emits: ['select'], setup: (props, { emit }) => () => props.show
-      ? h('div', props.menuProps(), props.options.flatMap((option: { key: string, label: string, disabled?: boolean, children?: { key: string, label: string }[] }) => [
-          h('button', { disabled: option.disabled, onClick: () => emit('select', option.key) }, option.label),
-          ...option.children?.map(child => h('button', { onClick: () => emit('select', child.key) }, child.label)) ?? [],
-        ]))
-      : null }),
+    NDropdown: defineComponent({ props: ['show', 'options', 'menuProps'], emits: ['select'], setup: (props, { emit }) => () => {
+      const menuProps = props.menuProps()
+      renderDropdown(props.show, props.options, menuProps.class)
+      return props.show
+        ? h('div', menuProps, props.options.flatMap((option: { key: string, label: string, disabled?: boolean, children?: { key: string, label: string }[] }) => [
+            h('button', { disabled: option.disabled, onClick: () => emit('select', option.key) }, option.label),
+            ...option.children?.map(child => h('button', { onClick: () => emit('select', child.key) }, child.label)) ?? [],
+          ]))
+        : null
+    } }),
   }
 })
 const quote: BuddyResourceQuote = { id: 'q', text: '<script>Do not execute</script>\nFrozen selected text', source: { kind: 'file', title: 'auth.ts', file: { spaceId: 's', directoryId: 'd', revision: 1, path: 'src/auth.ts' }, format: 'source' }, range: { startLineNumber: 24, startColumn: 1, endLineNumber: 38, endColumn: 2 } }
@@ -69,6 +74,25 @@ describe('resource reference UI', () => {
     f.root.querySelector('button')!.click()
     await nextTick()
     expect(f.content.value.resourceQuotes).toEqual([quote])
+  })
+
+  it('keeps the compact options during close and shows the empty state on a new request', async () => {
+    const f = await mount('menu', true, false, async () => {})
+    f.menu.open(quote, 10, 20)
+    await nextTick()
+    const [, options, menuClass] = renderDropdown.mock.lastCall!
+    expect(menuClass).toContain('buddy-selection-menu--compact')
+    Array.from(f.root.querySelectorAll('button')).find(button => button.textContent === '引用')!.click()
+    await nextTick()
+    expect(f.content.value.resourceQuotes).toEqual([quote])
+    expect(renderDropdown).toHaveBeenLastCalledWith(false, options, menuClass)
+
+    const request = f.host.capture('file', quote)!
+    f.menu.openRequest({ ...request, targets: [] }, 10, 20)
+    await nextTick()
+    const unavailable = f.root.querySelector('button')!
+    expect(unavailable.textContent).toBe('请先打开可接收引用的对话')
+    expect(unavailable.disabled).toBe(true)
   })
 
   it('offers Copy above the quote actions when it can write the clipboard, and quotes nothing', async () => {

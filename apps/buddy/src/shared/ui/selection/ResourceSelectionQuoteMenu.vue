@@ -24,26 +24,30 @@ let mounted = true
 const pending = shallowRef<SelectionReferenceRequest | null>(null)
 const copyText = shallowRef<string | null>(null)
 const position = shallowRef({ x: 0, y: 0 })
-const preferred = computed(() => pending.value?.targets.find(target => target.id === pending.value?.defaultId))
-const singleTarget = computed(() => pending.value?.targets.length === 1 && !pending.value.isSplit)
-const compact = computed(() => copyText.value !== null && singleTarget.value && !!preferred.value)
 const quoteIcon = () => h(DesktopIcon, { component: TextQuote20Regular })
-const options = computed<DropdownOption[]>(() => {
+const menu = computed<{ options: DropdownOption[], compact: boolean }>((previous) => {
   const request = pending.value
-  const target = preferred.value
+  // The dropdown still renders its options and width during the leave transition.
+  if (!request)
+    return previous ?? { options: [], compact: false }
+
+  const target = request.targets.find(target => target.id === request.defaultId)
+  const singleTarget = request.targets.length === 1 && !request.isSplit
+  const canCopy = copyText.value !== null
+  const compact = canCopy && singleTarget && !!target
   const options: DropdownOption[] = []
-  if (copyText.value !== null)
+  if (canCopy)
     options.push({ key: copyKey, label: t('desktop.chat.copySelection'), icon: () => h(DesktopIcon, { component: Copy20Regular }) })
-  if (!request?.targets.length)
-    return [...options, { key: 'unavailable', label: t('desktop.chat.quoteNoTarget'), icon: quoteIcon, disabled: true }]
+  if (!request.targets.length)
+    options.push({ key: 'unavailable', label: t('desktop.chat.quoteNoTarget'), icon: quoteIcon, disabled: true })
   if (target) {
-    const label = singleTarget.value ? t(compact.value ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteToCurrent') : t('desktop.chat.quoteToTarget', { title: target.label })
+    const label = singleTarget ? t(compact ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteToCurrent') : t('desktop.chat.quoteToTarget', { title: target.label })
     options.push({ key: target.id, label, icon: quoteIcon })
   }
   const children = request.targets.filter(item => item.id !== target?.id).map(item => ({ key: item.id, label: item.label }))
   if (children.length)
     options.push({ key: 'targets', label: t(target ? 'desktop.chat.quoteOtherTarget' : 'desktop.chat.quoteChooseTarget'), icon: quoteIcon, children })
-  return options
+  return { options, compact }
 })
 function close() {
   pending.value = null
@@ -145,8 +149,8 @@ defineExpose({ open, prepare, close, openRequest, captureMonaco })
 
 <template>
   <SelectionQuoteDropdown
-    :show="pending !== null" :position="position" :options="options" :compact="compact"
-    :label="t(compact ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteChooseTarget')"
+    :show="pending !== null" :position="position" :options="menu.options" :compact="menu.compact"
+    :label="t(menu.compact ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteChooseTarget')"
     @select="select" @clickoutside="event => event.button !== 2 && close()"
   />
 </template>

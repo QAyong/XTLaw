@@ -43,6 +43,31 @@ test('skill image resources decode through their scoped URL and deny reads after
   expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
 })
 
+test('shows a registered image in the assistant message through the Electron protocol', async ({ buddy }) => {
+  await withArtifactPreview(buddy, {
+    label: 'inline-artifact-image',
+    async prepare(directory) {
+      await fs.writeFile(path.join(directory, 'sample.png'), original)
+      return ['sample.png']
+    },
+    markdown(request) {
+      const message = request.messages.find(message => message.role === 'tool' && message.tool_call_id === 'present-fixtures')
+      const [artifactId] = JSON.parse(message.content).artifactIds
+      return `![Inline screenshot](artifact-image:${artifactId})`
+    },
+  }, async ({ app, page }) => {
+    const image = page.getByRole('img', { name: 'Inline screenshot', exact: true })
+    await expect(image).toBeVisible()
+    await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBe(80)
+    const url = await image.getAttribute('src')
+    expect(url).toMatch(/^lexora-artifact:\/\/inline-image\//)
+    expect(await inspect(app, url)).toMatchObject({ status: 200, type: 'image/png', bytes: [...original] })
+    const otherConversation = new URL(url)
+    otherConversation.searchParams.set('conversationId', 'another-conversation')
+    expect(await inspect(app, otherConversation.href)).toMatchObject({ status: 404, bytes: [] })
+  })
+})
+
 test('images use scoped streams in both views and recover from decode failure without Base64 IPC', async ({ buddy }) => {
   await withArtifactPreview(buddy, {
     label: 'image-streams',

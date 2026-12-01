@@ -34,7 +34,7 @@ export function installAttachmentProtocol(runtime: BuddyServiceSupervisor): () =
     method: 'artifacts.resolvePreview' | 'attachments.resolvePreview',
     schema: typeof artifactsRequestSchemas.artifactPreview | typeof attachmentsRequestSchemas.attachmentPreview,
   ) => protocol.handle(scheme, allowRendererRead(async (request) => {
-    if (scheme === ARTIFACT_PROTOCOL && ['media', 'preview'].includes(new URL(request.url).hostname))
+    if (scheme === ARTIFACT_PROTOCOL && ['media', 'preview', 'inline-image'].includes(new URL(request.url).hostname))
       return handleMediaRequest(request, runtime, fileReader)
     if (request.method !== 'GET')
       return new Response(null, { status: 405 })

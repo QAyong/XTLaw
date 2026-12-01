@@ -223,6 +223,17 @@ export class BrowserHost {
     return state
   }
 
+  findAgentSession(conversationId: string, owner: BrowserPageOwner): DesktopBrowserState | null {
+    this.#assertActive()
+    const session = this.#sessions.getByTab(conversationId, browserAgentTabId(owner.runId))
+    if (!session || this.#cancelledSessions.has(session))
+      return null
+    const expected = session.state.owner
+    if (expected?.runId !== owner.runId || expected?.buddyId !== owner.buddyId)
+      return null
+    return { ...snapshot(session.state), documentVersion: session.documentVersion }
+  }
+
   assertOwner(sessionId: string, owner?: BrowserPageOwner): void {
     const session = this.#requireSession(sessionId)
     if (this.#cancelledSessions.has(session))
@@ -601,6 +612,8 @@ export class BrowserHost {
           break
         default:
           mayStartNavigation = input.action.kind === 'click'
+            || input.action.kind === 'clickAt'
+            || input.action.kind === 'dblclick'
             || input.action.kind === 'press'
             || input.action.kind === 'select'
           session.agentActionDepth += 1
@@ -1118,6 +1131,7 @@ export class BrowserHost {
       throw new BrowserHostError(
         'BROWSER_PAGE_FAILED',
         'Browser wait condition timed out',
+        'WAIT_TIMEOUT',
       )
     }
   }

@@ -24,7 +24,7 @@ import { BrowserContentReader } from './BrowserContentReader'
 import { BrowserDebugger } from './BrowserDebugger'
 import { collectBrowserRegionNodes, resolveBrowserRegion } from './browserDomRegion'
 import { BrowserHostError } from './BrowserHostError'
-import { collectDomFieldMetadata, collectFrameIds, collectViewportNodeIds, containsSensitiveFieldMetadata, createScreenshotRef, createTruncation, deduplicateAccessibilityNodes, hasPngSignature, MAX_OBSERVED_FRAMES, normalizeElementLimit, projectElements, scopeAccessibilityNodes } from './browserObservationProjection'
+import { collectDomFieldEntries, collectFrameIds, collectViewportNodeIds, containsVisibleSensitiveFieldMetadata, createScreenshotRef, createTruncation, deduplicateAccessibilityNodes, hasPngSignature, MAX_OBSERVED_FRAMES, normalizeElementLimit, projectElements, scopeAccessibilityNodes } from './browserObservationProjection'
 import {
   projectBrowserObservedValue,
   redactBrowserRuntimeUrl,
@@ -33,7 +33,7 @@ import {
 interface SemanticBrowserPage {
   insertText: (text: string) => Promise<void>
   sendInputEvent: (event: KeyboardInputEvent) => void
-  capturePage: () => Promise<{
+  capturePage: (rect?: { height: number, width: number, x: number, y: number }) => Promise<{
     getSize: () => { height: number, width: number }
     toPNG: () => Uint8Array
   }>
@@ -99,6 +99,7 @@ export type { SemanticBrowserTarget } from './browserObservationProjection'
 interface StoredObservation {
   documentRevision: number
   expiresAt: number
+  mainFrameId?: string
   requiresHumanInput: boolean
   screenshot?: {
     bytes: Uint8Array
@@ -115,7 +116,7 @@ type SemanticBrowserDriverErrorCode = Extract<
 >
 
 const DEFAULT_MAX_OBSERVATIONS = 8
-const DEFAULT_OBSERVATION_TTL_MS = 30_000
+const DEFAULT_OBSERVATION_TTL_MS = 120_000
 const MAX_SCREENSHOT_CACHE_BYTES = 32 * 1_024 * 1_024
 const BROWSER_ACTION_OBJECT_GROUP = 'lexora-browser-action'
 const BROWSER_TARGET_ACTIONABILITY_FUNCTION = `async function (checkClickability) {
@@ -242,6 +243,34 @@ const BROWSER_SCROLL_TARGET_FUNCTION = `function (direction, amount) {
   return true
 }`
 
+function BROWSER_POINT_PRIVACY_EXPRESSION(x: number, y: number) {
+  return `(() => {
+  const hit = document.elementFromPoint(${x}, ${y})
+  const element = hit instanceof Element ? (hit.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]') || hit) : null
+  if (!(element instanceof Element))
+    return null
+  const tag = element.tagName.toUpperCase()
+  const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || element.isContentEditable
+  const roleAttr = (element.getAttribute('role') || '').toLowerCase()
+  const isValueRole = ['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton'].includes(roleAttr)
+  if (!isEditable && !isValueRole)
+    return null
+  const read = v => typeof v === 'string' ? v.slice(0, 1024) : ''
+  const nativeLabels = 'labels' in element && element.labels
+    ? Array.from(element.labels).slice(0, 16).map(label => label.textContent || '').join(' ')
+    : ''
+  return {
+    ariaLabel: read(element.getAttribute('aria-label')),
+    autocomplete: read(element.getAttribute('autocomplete')),
+    id: read(element.id),
+    label: read(nativeLabels),
+    name: read(element.getAttribute('name')),
+    placeholder: read(element.getAttribute('placeholder')),
+    type: read(element instanceof HTMLInputElement ? element.type : element.getAttribute('type')),
+  }
+})()`
+}
+
 export class SemanticBrowserDriverError extends Error {
   readonly code: SemanticBrowserDriverErrorCode
   readonly reason: BrowserFailureReason | null
@@ -249,12 +278,13 @@ export class SemanticBrowserDriverError extends Error {
   constructor(
     code: SemanticBrowserDriverErrorCode = 'BROWSER_PAGE_FAILED',
     reason: BrowserFailureReason | null = null,
+    message?: string,
   ) {
-    super(code === 'BROWSER_TARGET_STALE'
+    super(message ?? (code === 'BROWSER_TARGET_STALE'
       ? 'Browser target reference is stale'
       : code === 'BROWSER_HUMAN_INPUT_REQUIRED'
         ? 'Browser input requires human control'
-        : 'Browser semantic observation failed')
+        : 'Browser semantic observation failed'))
     this.code = code
     this.reason = reason
     this.name = 'SemanticBrowserDriverError'
@@ -311,7 +341,7 @@ export class SemanticBrowserDriver {
     }))
     this.#assertActive()
     if (revision !== this.#documentRevision)
-      throw new SemanticBrowserDriverError('BROWSER_TARGET_STALE')
+      throw new SemanticBrowserDriverError('BROWSER_TARGET_STALE', 'DOCUMENT_CHANGED')
     if (result.exceptionDetails || result.result.value !== true)
       throw new SemanticBrowserDriverError()
   }
@@ -382,7 +412,8 @@ export class SemanticBrowserDriver {
       const viewportNodeIds = domSnapshot && viewport && mainFrameId
         ? collectViewportNodeIds(domSnapshot, mainFrameId, viewport)
         : new Set<number>()
-      const fieldMetadata = domSnapshot ? collectDomFieldMetadata(domSnapshot) : new Map()
+      const fieldEntries = domSnapshot ? collectDomFieldEntries(domSnapshot) : new Map()
+      const fieldMetadata = new Map([...fieldEntries.entries()].map(([id, entry]) => [id, entry.attributes]))
 
       const observationHeader: BrowserObservationHeader = {
         documentRevision: revision,
@@ -394,10 +425,13 @@ export class SemanticBrowserDriver {
         url: redactBrowserRuntimeUrl(input.url),
       }
       const maxElements = normalizeElementLimit(input.maxElements)
-      if (input.mode !== 'screenshot' && input.selector && (!domSnapshot || !mainFrameId || !document?.success))
+      if (input.selector && (!domSnapshot || !mainFrameId || !document?.success))
         throw new SemanticBrowserDriverError()
-      const region = input.mode !== 'screenshot' && input.selector && domSnapshot && mainFrameId && document?.success
-        ? collectBrowserRegionNodes(domSnapshot, mainFrameId, await resolveBrowserRegion(this.#connection, document.data.root.nodeId, input.selector))
+      const regionBackendNodeId = input.selector && domSnapshot && mainFrameId && document?.success
+        ? await resolveBrowserRegion(this.#connection, document.data.root.nodeId, input.selector)
+        : undefined
+      const region = regionBackendNodeId !== undefined && domSnapshot && mainFrameId
+        ? collectBrowserRegionNodes(domSnapshot, mainFrameId, regionBackendNodeId)
         : undefined
       const projected = projectElements(
         accessibilityNodes,
@@ -424,24 +458,27 @@ export class SemanticBrowserDriver {
 
       const screenshotReasons: BrowserScreenshotRef['reasons'] = input.mode === 'screenshot' ? ['explicit-request'] : []
       let screenshotIssue: BrowserObservation['screenshotIssue']
-      let screenshot: { bytes: Uint8Array, height: number, screenshotId: string, width: number } | undefined
+      let screenshot: { bytes: Uint8Array, clipped?: boolean, height: number, screenshotId: string, width: number } | undefined
       if (screenshotReasons.length > 0) {
         if (!domSnapshot || !domSnapshot.documents.some(document => domSnapshot.strings[document.frameId] === mainFrameId)) {
           screenshotIssue = 'privacy-unavailable'
         }
-        else if (projected.containsSensitiveInputs || containsSensitiveFieldMetadata(fieldMetadata)) {
+        else if (projected.containsVisibleSensitiveValues || containsVisibleSensitiveFieldMetadata(fieldEntries, viewportNodeIds, region)) {
           screenshotIssue = 'sensitive-input'
         }
         else {
           try {
-            screenshot = await this.#captureScreenshot()
+            const clip = regionBackendNodeId !== undefined
+              ? await this.#resolveClipRect(regionBackendNodeId, viewport)
+              : undefined
+            screenshot = await this.#captureScreenshot(clip)
           }
           catch { screenshotIssue = 'capture-failed' }
         }
       }
       this.#assertActive()
       if (revision !== this.#documentRevision)
-        throw new SemanticBrowserDriverError('BROWSER_TARGET_STALE')
+        throw new SemanticBrowserDriverError('BROWSER_TARGET_STALE', 'DOCUMENT_CHANGED')
       let observation: BrowserObservation
 
       while (true) {
@@ -486,6 +523,7 @@ export class SemanticBrowserDriver {
               ref: observation.screenshot,
             }
           : undefined,
+        mainFrameId,
       )
       return observation
     }
@@ -518,6 +556,10 @@ export class SemanticBrowserDriver {
       const target = this.validateAction(input)
       this.#ensureDebugger()
       if (!target) {
+        if (input.action.kind === 'clickAt') {
+          await this.#clickAt(input.action.x, input.action.y, assertControl)
+          return
+        }
         if (input.action.kind === 'press') {
           await this.#press(input.action.key)
           return
@@ -533,7 +575,13 @@ export class SemanticBrowserDriver {
         assertControl()
         switch (input.action.kind) {
           case 'click':
-            await this.#click(target, assertControl)
+            await this.#click(target, assertControl, 1)
+            return
+          case 'dblclick':
+            await this.#click(target, assertControl, 2)
+            return
+          case 'hover':
+            await this.#hover(target, assertControl)
             return
           case 'fill':
             await this.#focus(target, objectId)
@@ -665,6 +713,30 @@ export class SemanticBrowserDriver {
     this.#clearObservations()
   }
 
+  invalidateChildFrames(): void {
+    this.#assertActive()
+    this.#pruneObservations(this.#now())
+    for (const [id, entry] of this.#observations) {
+      if (!entry.mainFrameId)
+        continue
+      const retained = new Map<string, SemanticBrowserTarget>()
+      let removed = false
+      for (const [ref, target] of entry.targets) {
+        if (target.frameId === entry.mainFrameId)
+          retained.set(ref, target)
+        else
+          removed = true
+      }
+      if (removed) {
+        this.#observations.set(id, {
+          ...entry,
+          requiresHumanInput: [...retained.values()].some(target => target.inputMode === 'human'),
+          targets: retained,
+        })
+      }
+    }
+  }
+
   async isTextVisible(text: string): Promise<boolean> {
     const snapshot = await this.#captureDomSnapshot()
     const needle = normalizeWaitText(text)
@@ -785,14 +857,17 @@ export class SemanticBrowserDriver {
     }
 
     try {
-      if (action.kind === 'click') {
+      if (action.kind === 'click' || action.kind === 'dblclick' || action.kind === 'hover') {
         await this.#connection.sendCommand('DOM.scrollIntoViewIfNeeded', {
           backendNodeId: target.backendDOMNodeId,
         })
       }
       let actionability: z.infer<typeof browserTargetActionabilitySchema>
       try {
-        actionability = await this.#readActionability(objectId, action.kind === 'click')
+        actionability = await this.#readActionability(
+          objectId,
+          action.kind === 'click' || action.kind === 'dblclick',
+        )
       }
       catch {
         throw new SemanticBrowserDriverError('BROWSER_TARGET_STALE')
@@ -832,13 +907,99 @@ export class SemanticBrowserDriver {
     return browserTargetActionabilitySchema.parse(response.result.value)
   }
 
-  async #click(target: SemanticBrowserTarget, assertControl: () => void): Promise<void> {
+  async #click(target: SemanticBrowserTarget, assertControl: () => void, clickCount = 1): Promise<void> {
     const { model } = cdpBoxModelSchema.parse(
       await this.#connection.sendCommand('DOM.getBoxModel', {
         backendNodeId: target.backendDOMNodeId,
       }),
     )
     const { x, y } = quadCenter(model.content)
+    assertControl()
+    await this.#connection.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y,
+    })
+    for (let count = 1; count <= clickCount; count += 1) {
+      for (const type of ['mousePressed', 'mouseReleased'] as const) {
+        if (type === 'mousePressed')
+          assertControl()
+        await this.#connection.sendCommand('Input.dispatchMouseEvent', {
+          button: 'left',
+          clickCount: count,
+          type,
+          x,
+          y,
+        })
+      }
+    }
+  }
+
+  async #hover(target: SemanticBrowserTarget, assertControl: () => void): Promise<void> {
+    const { model } = cdpBoxModelSchema.parse(
+      await this.#connection.sendCommand('DOM.getBoxModel', {
+        backendNodeId: target.backendDOMNodeId,
+      }),
+    )
+    const { x, y } = quadCenter(model.content)
+    assertControl()
+    await this.#connection.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y,
+    })
+  }
+
+  async #clickAt(x: number, y: number, assertControl: () => void): Promise<void> {
+    const { cssVisualViewport } = cdpLayoutMetricsSchema.parse(
+      await this.#connection.sendCommand('Page.getLayoutMetrics'),
+    )
+    if (x < 0 || y < 0 || x > cssVisualViewport.clientWidth || y > cssVisualViewport.clientHeight)
+      throw new SemanticBrowserDriverError('BROWSER_TARGET_STALE', 'INVALID_TARGET', 'Click coordinates fall outside the current viewport')
+    const tree = await this.#connection.sendCommand('Page.getFrameTree')
+    const frameId = collectFrameIds(tree).frameIds[0]
+    if (frameId) {
+      const { executionContextId } = cdpIsolatedWorldSchema.parse(
+        await this.#connection.sendCommand('Page.createIsolatedWorld', {
+          frameId,
+          worldName: 'lexora-browser-point-check',
+        }),
+      )
+      const hitResult = cdpRuntimeResultSchema.parse(await this.#connection.sendCommand('Runtime.evaluate', {
+        contextId: executionContextId,
+        expression: BROWSER_POINT_PRIVACY_EXPRESSION(x, y),
+        returnByValue: true,
+        silent: true,
+      }))
+      const metadata = hitResult.result.value
+      if (metadata && typeof metadata === 'object') {
+        const record = metadata as Record<string, unknown>
+        const attributes = new Map(
+          Object.entries({
+            'aria-label': record.ariaLabel,
+            'autocomplete': record.autocomplete,
+            'id': record.id,
+            'label': record.label,
+            'name': record.name,
+            'placeholder': record.placeholder,
+            'type': record.type,
+          }).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0),
+        )
+        if (
+          projectBrowserObservedValue({
+            attributes,
+            description: '',
+            hasValue: false,
+            name: '',
+            protectedField: false,
+            role: 'textbox',
+            value: undefined,
+          }).inputMode === 'human'
+        ) {
+          throw new SemanticBrowserDriverError('BROWSER_HUMAN_INPUT_REQUIRED')
+        }
+      }
+    }
     assertControl()
     await this.#connection.sendCommand('Input.dispatchMouseEvent', {
       type: 'mouseMoved',
@@ -956,13 +1117,39 @@ export class SemanticBrowserDriver {
     this.#connection.ensureAttached()
   }
 
-  async #captureScreenshot(): Promise<{
+  async #resolveClipRect(
+    backendNodeId: number,
+    viewport: { height: number, width: number, x: number, y: number } | undefined,
+  ): Promise<{ height: number, width: number, x: number, y: number }> {
+    await this.#connection.sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {})
+    const { model } = cdpBoxModelSchema.parse(
+      await this.#connection.sendCommand('DOM.getBoxModel', { backendNodeId }),
+    )
+    const xs = [model.border[0], model.border[2], model.border[4], model.border[6]]
+    const ys = [model.border[1], model.border[3], model.border[5], model.border[7]]
+    const rawX = Math.max(0, Math.floor(Math.min(...xs)))
+    const rawY = Math.max(0, Math.floor(Math.min(...ys)))
+    const rawRight = Math.ceil(Math.max(...xs))
+    const rawBottom = Math.ceil(Math.max(...ys))
+    const maxWidth = viewport ? Math.ceil(viewport.width) : rawRight
+    const maxHeight = viewport ? Math.ceil(viewport.height) : rawBottom
+    const width = Math.min(rawRight, maxWidth) - rawX
+    const height = Math.min(rawBottom, maxHeight) - rawY
+    if (width < 1 || height < 1)
+      throw new SemanticBrowserDriverError('BROWSER_PAGE_FAILED', null, 'Screenshot target region is outside the viewport')
+    return { height, width, x: rawX, y: rawY }
+  }
+
+  async #captureScreenshot(
+    clip?: { height: number, width: number, x: number, y: number },
+  ): Promise<{
     bytes: Uint8Array
+    clipped?: boolean
     height: number
     screenshotId: string
     width: number
   }> {
-    const image = await this.#page.capturePage()
+    const image = clip ? await this.#page.capturePage(clip) : await this.#page.capturePage()
     const { height, width } = image.getSize()
     const bytes = Uint8Array.from(image.toPNG())
     if (
@@ -980,6 +1167,7 @@ export class SemanticBrowserDriver {
     }
     return {
       bytes,
+      ...(clip ? { clipped: true } : {}),
       height,
       screenshotId: this.#createScreenshotId(),
       width,
@@ -1022,7 +1210,8 @@ export class SemanticBrowserDriver {
   #storeObservation(
     observationId: string,
     targets: Map<string, SemanticBrowserTarget>,
-    screenshot?: StoredObservation['screenshot'],
+    screenshot: StoredObservation['screenshot'] | undefined,
+    mainFrameId?: string,
   ): void {
     this.#assertActive()
     const now = this.#now()
@@ -1031,6 +1220,7 @@ export class SemanticBrowserDriver {
     this.#observations.set(observationId, {
       documentRevision: this.#documentRevision,
       expiresAt: now + this.#observationTtlMs,
+      ...(mainFrameId ? { mainFrameId } : {}),
       requiresHumanInput: [...targets.values()].some(
         target => target.inputMode === 'human',
       ),
@@ -1059,6 +1249,10 @@ function supportsTargetAction(
     case 'type':
     case 'select':
       return target.actions.includes(action.kind)
+    case 'dblclick':
+      return target.actions.includes('click')
+    case 'hover':
+      return target.inputMode !== 'human'
     case 'press':
       return target.actions.length > 0
     case 'scroll':
@@ -1109,9 +1303,12 @@ function getLiveTargetFailureReason(
     return 'TARGET_DISABLED'
   switch (action.kind) {
     case 'click':
+    case 'dblclick':
       if (!target.stable)
         return 'TARGET_UNSTABLE'
       return target.covered ? 'TARGET_COVERED' : null
+    case 'hover':
+      return null
     case 'fill':
     case 'type':
       if (target.readOnly)

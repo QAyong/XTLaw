@@ -1,4 +1,4 @@
-<script setup lang="ts" generic="Tab extends { id: string, title: string, dirty?: boolean, pinned?: boolean }">
+<script setup lang="ts" generic="Tab extends { id: string, title: string, tooltip?: string, dirty?: boolean, pinned?: boolean }">
 import type { WorkbenchLauncherAction } from './useWorkbenchLaunchers'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { Add20Regular, ArrowMaximize20Regular, ArrowMinimize20Regular, Dismiss16Regular, Pin16Regular } from '@vicons/fluent'
@@ -81,11 +81,16 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
       <div v-if="tabs.length" ref="tabsScrollRoot" class="desktop-task-context-panel__tabs-scroll" @wheel="scrollWheelHorizontally">
         <div class="desktop-task-context-panel__tabs" role="tablist" :aria-label="t('desktop.context.tabCount', { count: tabs.length })">
           <div v-for="(tab, index) in tabs" :key="tab.id" :data-pinned="!!tab.pinned" class="desktop-task-context-panel__tab" :class="{ 'is-active': tab.id === activeTabId }" @contextmenu.prevent="tabMenu.open(tab.id, $event)">
-            <button :id="`${panelId}-${tab.id}`" class="desktop-task-context-panel__tab-select" role="tab" type="button" :tabindex="tab.id === activeTabId ? 0 : -1" :aria-controls="panelId" :aria-selected="tab.id === activeTabId" @keydown="navigateTab($event, index)" @auxclick.middle.prevent="emit('closeTab', tab.id)" @click="emit('selectTab', tab.id)">
-              <slot name="icon" :tab="tab" />
-              <span>{{ tab.title }}</span>
-              <span v-if="tab.dirty" class="flex-none" data-document-dirty :aria-label="language === 'en-US' ? 'Unsaved' : '未保存'">●</span>
-            </button>
+            <NTooltip :disabled="!tab.tooltip" :delay="350" placement="bottom-start">
+              <template #trigger>
+                <button :id="`${panelId}-${tab.id}`" class="desktop-task-context-panel__tab-select" role="tab" :aria-description="tab.tooltip" type="button" :tabindex="tab.id === activeTabId ? 0 : -1" :aria-controls="panelId" :aria-selected="tab.id === activeTabId" @keydown="navigateTab($event, index)" @auxclick.middle.prevent="emit('closeTab', tab.id)" @click="emit('selectTab', tab.id)">
+                  <slot name="icon" :tab="tab" />
+                  <span>{{ tab.title }}</span>
+                  <span v-if="tab.dirty" class="flex-none" data-document-dirty :aria-label="language === 'en-US' ? 'Unsaved' : '未保存'">●</span>
+                </button>
+              </template>
+              <span class="desktop-task-context-panel__tooltip">{{ tab.tooltip }}</span>
+            </NTooltip>
             <button class="desktop-task-context-panel__tab-close" type="button" :aria-label="tab.pinned ? t('desktop.context.unpin') : t('desktop.context.closeTab', { name: tab.title })" @click="tab.pinned ? emit('pinTab', tab.id, false) : emit('closeTab', tab.id)">
               <DesktopIcon :component="tab.pinned ? Pin16Regular : Dismiss16Regular" />
             </button>
@@ -100,7 +105,8 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
         </template>
         <div class="desktop-task-context-panel__menu" role="menu">
           <button v-for="entry in actions" :key="entry.id" type="button" role="menuitem" :disabled="entry.disabled" @click="open(entry.id)">
-            <WorkbenchLauncherIcon :icon="entry.icon" /><span>{{ entry.label }}</span>
+            <WorkbenchLauncherIcon :icon="entry.icon" />
+            <span>{{ entry.label }}</span>
           </button>
         </div>
       </NPopover>
@@ -125,7 +131,8 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
     <div v-if="!activeTabId" class="desktop-task-context-panel__empty">
       <div class="desktop-task-context-panel__launchers">
         <button v-for="entry in actions" :key="entry.id" type="button" :disabled="entry.disabled" :data-testid="`task-context-open-${entry.id}`" @click="open(entry.id)">
-          <WorkbenchLauncherIcon :icon="entry.icon" /><span>{{ entry.label }}</span>
+          <WorkbenchLauncherIcon :icon="entry.icon" />
+          <span>{{ entry.label }}</span>
         </button>
       </div>
     </div>
@@ -303,4 +310,9 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
 .desktop-task-context-panel__menu button { min-height: 1.875rem; gap: 0.5rem; padding: 0.25rem 0.5rem; font-size: 0.75rem; line-height: 1.125rem; }
 .desktop-task-context-panel__add:focus-visible, .desktop-task-context-panel__launchers button:focus-visible, .desktop-task-context-panel__menu button:focus-visible { outline: 2px solid var(--buddy-focus-ring); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .desktop-task-context-panel__add :deep(.n-icon) { transition: none; } }
+.desktop-task-context-panel__tooltip {
+  display: block;
+  max-width: min(26rem, 80vw);
+  overflow-wrap: anywhere;
+}
 </style>

@@ -46,6 +46,10 @@ export function resolveBuddyShellSandbox(options: NativeHostPaths): string | und
   return resolveNativeComponent('shellSandbox', options)
 }
 
+export function resolveBuddyTerminal(options: NativeHostPaths): string {
+  return requireNativeComponent('terminal', options)
+}
+
 export function resolveBuddyImageTransformer(options: NativeHostPaths): string {
   return requireNativeComponent('imageTransform', options)
 }

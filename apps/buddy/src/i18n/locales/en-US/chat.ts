@@ -1,6 +1,7 @@
 import type zhCN from '../zh-CN/chat'
 
 export default {
+  'desktop.recovery.unsavedInput': 'Draft not saved',
   'desktop.chat.processToolQueued': 'Waiting for capacity',
   'desktop.chat.processToolResourceWaiting': 'Waiting for resources',
   'desktop.chat.processToolResourceTimeout': 'Resource wait timed out; command did not start',

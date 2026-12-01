@@ -8,6 +8,7 @@ import type { TaskFile, TaskFileLink } from '@buddy-shared/files/taskFileApi'
 import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { Ref } from 'vue'
 import type { UseTaskContextPanelOptions } from './typing'
+import type { TerminalPanelPort } from './useTaskTerminalSessions'
 import { browserAgentTabId } from '@buddy-shared/browser/session'
 import { localFileLinkPath } from '@buddy-shared/files/fileLink'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
@@ -19,6 +20,7 @@ import { artifactFileTarget } from '../../model/artifacts/artifactFileTarget'
 import { browserTabId, contextTabSource, isAgentBrowserTab } from '../../model/context-panel/taskContextPanel'
 import { resolveChatArtifactTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
 import { useTaskContextPanel } from './useTaskContextPanel'
+import { useTaskTerminalSessions } from './useTaskTerminalSessions'
 
 export interface FileOpeningResource {
   name: string
@@ -28,6 +30,7 @@ export interface FileOpeningResource {
 }
 
 interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
+  terminal: TerminalPanelPort
   fileOpening?: {
     ensureReady: () => Promise<void>
     resolve: (name: string, location: 'standalone') => { provider: FileOpeningProvider | null, candidates?: FileOpeningProvider[] }
@@ -50,6 +53,7 @@ const isOfficePath = (path: string) => /\.(?:docx|xlsx|pptx)$/i.test(path)
 
 export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   const taskContext = useTaskContextPanel(options)
+  const terminals = useTaskTerminalSessions(options.terminal, taskContext)
   const fileSpacePickerOpen = shallowRef(false)
   const filePickerSpaces = computed(() => {
     const entry = taskContext.fileEntry.value
@@ -348,8 +352,10 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
         browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([id]) => id !== tab.id))
       }
     }
+    if (tab.kind === 'terminal' && !await terminals.close(tab))
+      return false
     const current = taskContext.allTabs.value.find(item => item.id === tabId)
-    if (current && current !== tab)
+    if (current && current !== tab && tab.kind !== 'terminal')
       return true
     operation.value += 1
     taskContext.closeTab(tabId)
@@ -656,6 +662,13 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     retainBrowserSession,
     ensureBrowserSession,
     addBrowser: () => act(taskContext.addBrowser),
+    terminalApi: options.terminal.api,
+    addTerminal: () => act(() => terminals.create(options.scopeSpaceIds.value.get(taskContext.scope.value) ?? null, currentOperation())),
+    confirmTerminalDiscard: terminals.confirmDiscard,
+    adoptDraft(id: string, conversationId: string) {
+      terminals.adoptDraft(id, conversationId)
+      taskContext.adoptDraft(id, conversationId)
+    },
     openFiles: (spaceId: string, directoryId?: string) => act(() => taskContext.openFiles(spaceId, directoryId)),
     locateFile: (...args: Parameters<typeof taskContext.locateFile>) => act(() => taskContext.locateFile(...args)),
     openWebLink,
@@ -667,15 +680,19 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     discardDraft: (id: string) => {
       operation.value += 1
       interaction += 1
-      const removedIds = new Set(taskContext.discardDraft(id).map(tab => tab.id))
+      const removed = taskContext.discardDraft(id)
+      const removedIds = new Set(removed.map(tab => tab.id))
+      const releaseTerminals = terminals.discard(`draft:${id}`, removed)
       const sessions = Object.entries(browserStates.value).filter(([tabId]) => removedIds.has(tabId))
       browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([tabId]) => !removedIds.has(tabId)))
       return async () => {
-        await Promise.all(sessions.map(([, state]) => options.browser.close(state.sessionId)))
+        await Promise.all([releaseTerminals(), ...sessions.map(([, state]) => options.browser.close(state.sessionId))])
       }
     },
     discardConversation: (id: string) => act(() => {
-      const removedIds = new Set(taskContext.discardConversation(id).map(tab => tab.id))
+      const removed = taskContext.discardConversation(id)
+      const removedIds = new Set(removed.map(tab => tab.id))
+      void terminals.discard(`task:${id}`, removed)().catch(options.terminal.onError)
       browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([tabId, state]) => {
         if (!removedIds.has(tabId) && state.conversationId !== id)
           return true

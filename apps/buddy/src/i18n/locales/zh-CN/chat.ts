@@ -1,4 +1,5 @@
 export default {
+  'desktop.recovery.unsavedInput': '草稿未保存',
   'desktop.chat.processToolQueued': '排队等待',
   'desktop.chat.processToolResourceWaiting': '等待资源',
   'desktop.chat.processToolResourceTimeout': '等待资源超时，命令未执行',

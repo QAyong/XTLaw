@@ -10,6 +10,7 @@ const selectionSchema = z.tuple([z.union([scopeSchema, z.templateLiteral(['space
 const base = z.object({ id: identity, scope: scopeSchema, source: contextPanelSourceSchema.optional(), pinned: z.boolean().optional() })
 // A tab that showed an output in the old output preview is not restored: that preview is gone, and opening the card again lands in the file manager.
 const tabSchema = z.discriminatedUnion('kind', [
+  z.object({ id: identity, scope: scopeSchema, pinned: z.boolean().optional(), kind: z.literal('terminal'), sessionId: z.uuid() }),
   base.extend({ kind: z.literal('browser'), conversationId: identity.nullable(), browserKey: identity.optional() }),
   base.extend({ kind: z.literal('files'), target: fileTargetSchema, treeTarget: z.object({ path: z.string().max(4096), kind: z.enum(['file', 'directory']) }).optional(), rootName: z.string(), expand: z.object({ path: z.string().min(1).max(4096), token: identity }).optional(), tree: z.object({ visible: z.boolean(), token: identity }).optional() }),
   base.extend({ kind: z.literal('changes'), branchId: identity.nullable(), revision: z.string(), changeSet: changeSetSummarySchema.nullable(), conversationId: identity }),
@@ -19,6 +20,8 @@ const tabSchema = z.discriminatedUnion('kind', [
 export function readContextTab(value: unknown): TaskContextTab | null {
   const parsed = tabSchema.safeParse(value)
   if (!parsed.success || (parsed.data.kind === 'view' && parsed.data.viewId !== parsed.data.id))
+    return null
+  if (parsed.data.kind === 'terminal' && parsed.data.id !== `terminal:${parsed.data.sessionId}`)
     return null
   return parsed.data
 }

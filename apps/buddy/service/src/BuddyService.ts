@@ -50,6 +50,7 @@ import { runtimePreferencesRpc, runtimePreferencesSchema } from '../../shared/ru
 import { skillReviewRequested } from '../../shared/skills/skillApi'
 import { spaceChanged } from '../../shared/spaces/spaceApi'
 import { spaceFilesChanged } from '../../shared/spaces/spaceFileApi'
+import { terminalDirectoryRpc } from '../../shared/terminal/terminalDirectory'
 import { PiEventBridge } from './agent/events/PiEventBridge'
 import { BuddyAgentRunner } from './agent/execution/BuddyAgentRunner'
 import { BuddyRunExecutionPlanner } from './agent/execution/BuddyRunExecutionPlanner'
@@ -240,6 +241,7 @@ import { createTurnRequestRepository } from './storage/turnRequestRepository'
 import { createUsageAnalyticsRepository } from './storage/usageAnalyticsRepository'
 import { createUsageRepository } from './storage/usageRepository'
 import { createWorkspaceRepository } from './storage/workspaceRepository'
+import { resolveTaskTerminalDirectory } from './terminal/resolveTaskTerminalDirectory'
 import { registerUsageRpc } from './usage/registerUsageRpc'
 import { UsageService } from './usage/UsageService'
 import { observeWebDiagnostics, observeWebHostDiagnostics } from './web/observeWebDiagnostics'
@@ -1682,6 +1684,7 @@ export async function startBuddyService(
 
     await host.start('runtime.rpc', ({ defer }) => {
       const register = (dispose: () => void) => defer(dispose)
+      register(registerRuntimeRequest(options.rpc, terminalDirectoryRpc, target => resolveTaskTerminalDirectory({ conversations, drafts: composerDrafts, spaces: spacesRepository, paths }, target)))
       register(registerExtensionConditionRpc({ rpc: options.rpc, tasks: conversations, history: extensionHistory, runs, inputs: runInputs, providers: providerService }))
       register(registerConversationCleanupRpc({ rpc: options.rpc, cleanup: conversationCleanup }))
       register(registerConversationArchiveRpc({ rpc: options.rpc, archive: conversationArchive }))

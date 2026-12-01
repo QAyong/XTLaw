@@ -2,7 +2,7 @@ import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
 import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
 import type { LocalSpaceAdditionalDirectory } from '@buddy-shared/spaces/spaceApi'
 import type { FileTarget, GrantFileTarget, SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
-import type { ContextPanelScope, TaskContextTab, TaskFilesContextTab } from '../../model/context-panel/taskContextPanel'
+import type { ContextPanelScope, TaskContextTab, TaskFilesContextTab, TaskTerminalContextTab } from '../../model/context-panel/taskContextPanel'
 import type { UseTaskContextPanelOptions } from './typing'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
 import { isGrantFileTarget, sameFileDirectory, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
@@ -429,6 +429,15 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     fileEntry: readonly(fileEntry),
     fileSpaces: readonly(fileSpaces),
     canAddChanges: readonly(canAddChanges),
+    scope: store.scope,
+    registerTerminal(tab: TaskTerminalContextTab, activate: boolean) {
+      store.put(tab, activate)
+      if (!hasTab(tab.id))
+        return false
+      if (activate)
+        void control.open()
+      return true
+    },
     adoptDraft: store.adoptDraft,
     discardDraft: store.discardDraft,
     addBrowser,

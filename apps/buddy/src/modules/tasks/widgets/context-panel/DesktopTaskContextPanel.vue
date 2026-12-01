@@ -2,7 +2,7 @@
 import type { ContextPanelTab } from '../../model/context-panel/taskContextPanel'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { WorkbenchLauncherAction } from '@/workbench/browser/useWorkbenchLaunchers'
-import { Code16Regular, Globe16Regular } from '@vicons/fluent'
+import { Code16Regular, Globe16Regular, WindowConsole20Regular } from '@vicons/fluent'
 import { shallowRef } from 'vue'
 import { FileIcon, FolderIcon } from '@/shared/ui/file-icon'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
@@ -36,7 +36,7 @@ function faviconFailed(url: string): void {
       <FileIcon v-if="tab.icon === 'file'" :name="tab.fileName ?? tab.title" />
       <FolderIcon v-else-if="tab.icon === 'folder'" class="desktop-task-context-panel__folder-icon" />
       <img v-else-if="tab.icon === 'browser' && tab.favicon && !failedFavicons.has(tab.favicon)" :key="tab.favicon" :src="tab.favicon" class="desktop-task-context-panel__favicon" alt="" referrerpolicy="no-referrer" @error="faviconFailed(tab.favicon)">
-      <DesktopIcon v-else :component="tab.icon === 'browser' ? Globe16Regular : Code16Regular" />
+      <DesktopIcon v-else :component="tab.icon === 'terminal' ? WindowConsole20Regular : tab.icon === 'browser' ? Globe16Regular : Code16Regular" />
     </template>
     <template v-if="$slots.headerActions" #headerActions>
       <slot name="headerActions" />

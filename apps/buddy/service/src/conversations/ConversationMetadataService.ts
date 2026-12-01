@@ -1,7 +1,7 @@
 import type { EventSnapshot } from '../../../shared/events/eventTypes'
 import type { BuddiesService } from '../buddies/BuddiesService'
 import type { ConversationModelSelection, ConversationRecord } from '../storage/conversationRecord'
-import type { ConversationRepository, RenameConversationInput, SetConversationPermissionSettingsInput } from '../storage/conversationRepository'
+import type { ConversationRepository, RenameConversationInput, RenameGeneratedConversationInput, SetConversationPermissionSettingsInput } from '../storage/conversationRepository'
 import type { RunInputRepository } from '../storage/runInputRepository'
 import type { RunRecord } from '../storage/runRecord'
 import type { RunRepository } from '../storage/runRepository'
@@ -16,7 +16,7 @@ import { createSpaceExecutionContext, matchesSpaceExecutionContext } from '../sp
 
 export type ConversationMetadataCommit = EventSnapshot<{
   commitId: string
-  kind: 'title' | 'permissions' | 'model' | 'branch' | 'buddy' | 'space'
+  kind: 'title' | 'permissions' | 'model' | 'branch' | 'branch_created' | 'buddy' | 'space'
   conversation: ConversationRecord
   actorId?: string
   titleRevision?: number
@@ -27,7 +27,7 @@ export interface ConversationMetadataServiceOptions {
   buddies?: Pick<BuddiesService, 'get'>
   runInputs?: Pick<RunInputRepository, 'findByRunId'>
   runs?: Pick<RunRepository, 'findById' | 'setModelSelection' | 'findActiveForConversation'>
-  repository: Pick<ConversationRepository, 'findById' | 'rename' | 'renameGenerated' | 'getTitleState' | 'setPermissionSettings' | 'setModelSelection' | 'findMember' | 'listMembers' | 'addMember' | 'removeMember' | 'setBuddy' | 'setSpace' | 'activateBranch'>
+  repository: Pick<ConversationRepository, 'findById' | 'rename' | 'renameGenerated' | 'getTitleState' | 'setPermissionSettings' | 'setModelSelection' | 'findMember' | 'listMembers' | 'addMember' | 'removeMember' | 'setBuddy' | 'setSpace' | 'activateBranch' | 'forkBranch'>
   spaces?: Pick<SpaceRepository, 'findById'>
   spaceMoves?: {
     mutations: ConversationMutationGuard
@@ -70,7 +70,7 @@ export class ConversationMetadataService {
     return conversation
   }
 
-  renameGenerated(input: RenameConversationInput & { expectedRevision: number, userInitiated?: boolean }): ConversationRecord | null {
+  renameGenerated(input: RenameGeneratedConversationInput): ConversationRecord | null {
     if (this.#disposed)
       throw new BuddyServiceError('VALIDATION_FAILED')
     const current = this.#options.repository.findById(input.id)
@@ -263,6 +263,13 @@ export class ConversationMetadataService {
     if (!run || run.conversationId !== conversationId || !['queued', 'running'].includes(run.status) || (actorId && actorId !== run.buddyId))
       throw new BuddyServiceError('VALIDATION_FAILED')
     return run.buddyId
+  }
+
+  forkBranch(input: { conversationId: string, sourceBranchId: string }) {
+    const conversation = this.#requireActive(input.conversationId)
+    const branch = this.#options.repository.forkBranch({ ...input, id: randomUUID(), createdAt: new Date().toISOString() })
+    this.#publish('branch_created', conversation)
+    return branch
   }
 
   activateBranch(input: { conversationId: string, branchId: string }): ConversationRecord {

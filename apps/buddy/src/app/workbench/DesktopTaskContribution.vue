@@ -25,6 +25,10 @@ const runtime = inject(runtimeAvailabilityKey, null)
 // Keep the panel's maintenance and recovery UI reachable during the initial load.
 const editorTask = computed(() => editorReady.value || runtime?.loading.value || runtime?.failed.value ? task.value : null)
 const notificationTargetMessageId = computed(() => environment.notificationTarget.value?.conversationId === task.value?.session.activeTaskId.value ? environment.notificationTarget.value?.messageId ?? null : null)
+const viewMode = computed<'chat' | 'canvas'>({
+  get: () => props.view.state.viewMode === 'canvas' ? 'canvas' : 'chat',
+  set: viewMode => workbench.controller.updateView(props.view.id, { state: { ...props.view.state, viewMode } }),
+})
 const context = computed(() => ({ ...environment, notificationTargetMessageId, tasks: task.value!, startTask: (spaceId: string | null = null) => task.value!.session.startTask(spaceId) }))
 const message = useMessage()
 const newTaskActions = computed<DropdownOption[]>(() => {
@@ -75,9 +79,11 @@ async function load() {
     return
   const version = ++loadVersion
   failed.value = false
+  const pinnedBranchId = typeof resource.data.branchId === 'string' ? resource.data.branchId : null
   const adoptedTask = !!task.value
     && resource.scheme === 'task'
     && task.value.session.activeTaskId.value === resource.id
+    && (pinnedBranchId === null || task.value.workspace.session.activeBranchId.value === pinnedBranchId)
   if (!adoptedTask) {
     task.value = null
     editorReady.value = false
@@ -95,7 +101,7 @@ async function load() {
     }
   }
 }
-watch([() => props.view.resource.scheme, () => props.view.resource.id], load, { immediate: true })
+watch([() => props.view.resource.scheme, () => props.view.resource.id, () => props.view.resource.data.branchId], load, { immediate: true })
 watch(() => task.value?.session.currentTitle.value, (title) => {
   if (title)
     workbench.controller.updateView(props.view.id, { title })
@@ -104,7 +110,7 @@ watch(() => task.value?.session.currentTitle.value, (title) => {
 
 <template>
   <DesktopTaskViewProvider v-if="editorTask" :context="context">
-    <DesktopTaskEditor :active="visible" :reading-positions="workbench.readingPositions" @ready="workbench.controller.navigation.ready(view.id)">
+    <DesktopTaskEditor v-model:view-mode="viewMode" :active="visible" :reading-positions="workbench.readingPositions" @ready="workbench.controller.navigation.ready(view.id)">
       <template #title>
         <WorkbenchPaneTitle :view="view" />
       </template>

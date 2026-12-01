@@ -5,6 +5,7 @@ import type { LocalTurnStart } from '@buddy-shared/conversation/chatApi'
 import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
 import type { LocalConversationBranch } from '@buddy-shared/conversation/conversationApi'
 import type { LocalRun } from '@buddy-shared/runs/runApi'
+import type { OpenTaskBranch } from '../../contracts'
 import type { ComposerTarget } from '../composer/useComposerTarget'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { ChatComposerSubmitPayload } from '@/modules/prompt-input'
@@ -30,6 +31,7 @@ interface ValueRef<T> {
 
 export interface UseChatBranchMutationsOptions {
   flushModelSelection?: () => Promise<boolean>
+  openBranch?: OpenTaskBranch
   activeRun: ValueRef<LocalRun | null>
   archived?: ValueRef<boolean>
   api: {
@@ -91,6 +93,29 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
       return false
 
     options.composerTarget.cancelFollowup()
+    if (options.openBranch) {
+      const sourceBranchId = options.session.activeBranchId.value
+      if (!sourceBranchId)
+        return false
+      const generation = options.session.generation()
+      isMutatingBranch.value = true
+      options.setErrorMessage(null)
+      try {
+        if (!await options.persistWorkspaceState() || !options.session.isCurrent(generation, conversationId, sourceBranchId))
+          return false
+        // Closing the source pane waits for committed mutations, not for navigation itself.
+        isMutatingBranch.value = false
+        return await options.openBranch(conversationId, branchId, { sourceBranchId, beside: false })
+      }
+      catch (error) {
+        if (options.session.isCurrent(generation, conversationId, sourceBranchId))
+          setNormalizedError(error)
+        return false
+      }
+      finally {
+        isMutatingBranch.value = false
+      }
+    }
     const navigationVersion = options.session.generation()
     const isSourceViewCurrent = () => options.session.isCurrent(
       navigationVersion,
@@ -130,6 +155,16 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
     if (!conversationId || !canMutateBranch.value)
       return false
     if (sourceBranchId && sourceBranchId !== options.session.activeBranchId.value) {
+      if (options.openBranch) {
+        const generation = options.session.generation()
+        const previousBranchId = options.session.activeBranchId.value
+        if (!previousBranchId || !options.session.branches.value.some(branch => branch.id === sourceBranchId)
+          || !await options.persistWorkspaceState()
+          || !options.session.isCurrent(generation, conversationId, previousBranchId)) {
+          return false
+        }
+        return options.openBranch(conversationId, sourceBranchId, { sourceBranchId: previousBranchId, editMessageId: userMessageId })
+      }
       const generation = options.session.generation()
       if (!await options.persistWorkspaceState() || !options.session.isCurrent(generation, conversationId)
         || !await activateBranch(sourceBranchId, () => canMutateBranch.value) || options.session.activeConversationId.value !== conversationId

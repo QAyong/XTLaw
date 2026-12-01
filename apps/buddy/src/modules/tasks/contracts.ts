@@ -134,6 +134,8 @@ export interface TaskWorkspaceSession {
   openConversation: (conversationId: string) => Promise<void>
 }
 
+export type OpenTaskBranch = (conversationId: string, branchId: string, options: { sourceBranchId: string, editMessageId?: string, beside?: boolean }) => Promise<boolean>
+
 export interface TaskComposer {
   restoreHistoryInput: RestoreHistoryInput
   target: State<BuddyComposerDraftScope>

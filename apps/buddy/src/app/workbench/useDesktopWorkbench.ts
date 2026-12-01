@@ -83,6 +83,26 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     modelProviders: stores.modelProviders,
     runtimeSupervisor: stores.runtimeSupervisor,
     onDraftCommitted: (draftId, id) => options.resources().adoptDraft(draftId, id),
+    openBranch: async (id, branchId, target) => {
+      const views = Object.values(controller.layout.views).filter(view => view.location === 'main' && view.resource.scheme === 'task' && view.resource.id === id)
+      const source = views.find(view => view.resource.data.branchId === target.sourceBranchId)
+        ?? views.find(view => pool.peek(view.resource)?.workspace.session.activeBranchId.value === target.sourceBranchId)
+        ?? (views.length === 1 ? views[0] : undefined)
+      const pane = source && controller.owner(source.id)
+      if (!source || !pane || router.currentRoute.value.path !== '/tasks' || controller.navigation.entries.has(pane.id))
+        return false
+      const canvas = source.state.viewMode === 'canvas'
+      await openTask(id, { branchId, paneId: pane.id, ...(canvas ? { state: { viewMode: 'canvas' } } : {}), ...(target.beside ? { direction: 'right' as const } : {}) })
+      const resource = { scheme: 'task' as const, id, data: { branchId } }
+      const task = pool.peek(resource)
+      const viewId = controller.pane(controller.layout.activePane)?.view
+      const selected = viewId ? controller.layout.views[viewId] : undefined
+      if (!task || !selected || resourceKey(selected.resource) !== resourceKey(resource))
+        return false
+      if (canvas && selected.state.viewMode !== 'canvas')
+        controller.updateView(selected.id, { state: { ...selected.state, viewMode: 'canvas' } })
+      return target.editMessageId ? task.workspace.execution.editUserMessage(target.editMessageId) : true
+    },
   }, (previous, task, id) => {
     for (const view of Object.values(controller.layout.views)) {
       if (resourceKey(view.resource) === resourceKey(previous))
@@ -175,8 +195,9 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
   function center(): string {
     return controller.pane(controller.layout.activePane)?.id ?? panes(controller.layout.root)[0]!.id
   }
-  function openTask(id: string, destination: { signal?: AbortSignal, direction?: SplitDirection } = {}): Promise<void> {
-    return activateTask({ scheme: 'task', id, data: {} }, options.taskIndex.index.tasks.value.find(task => task.id === id)?.title ?? labels().tasks, destination)
+  function openTask(id: string, destination: { signal?: AbortSignal, paneId?: string, direction?: SplitDirection, branchId?: string, state?: WorkbenchView['state'] } = {}): Promise<void> {
+    const { branchId, ...placement } = destination
+    return activateTask({ scheme: 'task', id, data: typeof branchId === 'string' ? { branchId } : {} }, options.taskIndex.index.tasks.value.find(task => task.id === id)?.title ?? labels().tasks, placement)
   }
   function newTask(destination: { spaceId?: string | null, paneId?: string, direction?: SplitDirection } = {}): Promise<void> {
     const { spaceId = null, paneId = center(), direction } = destination
@@ -342,7 +363,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     })
   }
 
-  async function activateTask(resource: ResourceRef, title: string, destination: { paneId?: string, direction?: SplitDirection, move?: boolean, signal?: AbortSignal, initialContent?: BuddyUserContentV1, prepareInput?: (viewId: string) => Promise<boolean> } = {}) {
+  async function activateTask(resource: ResourceRef, title: string, destination: { paneId?: string, direction?: SplitDirection, state?: WorkbenchView['state'], move?: boolean, signal?: AbortSignal, initialContent?: BuddyUserContentV1, prepareInput?: (viewId: string) => Promise<boolean> } = {}) {
     if (destination.signal?.aborted)
       return
     const targetPaneId = destination.paneId ?? center()

@@ -61,6 +61,12 @@ export class TaskWorkspacePool {
     const conversation = resource.scheme === 'task' ? await this.#options.api.localChat.conversations.get(resource.id) : null
     if (!current() || (resource.scheme === 'task' && !conversation) || this.#disposed || conversation?.deletedAt || (this.#retained && !this.#retained.has(resourceKey(resource))))
       throw new Error('TASK_UNAVAILABLE')
+    const requestedBranchId = resource.scheme === 'task' && typeof resource.data.branchId === 'string' ? resource.data.branchId : undefined
+    if (conversation && requestedBranchId) {
+      const branches = await this.#options.api.localChat.conversations.listBranches(conversation.id)
+      if (!current() || !branches.some(branch => branch.id === requestedBranchId && branch.conversationId === conversation.id))
+        throw new Error('TASK_BRANCH_UNAVAILABLE')
+    }
     if (conversation) {
       if (!this.#options.index.data.conversations.value.some(item => item.id === conversation.id))
         await this.#options.index.data.refreshConversations()
@@ -77,7 +83,7 @@ export class TaskWorkspacePool {
       initialTarget: {
         draftKey: resource.scheme === 'draft' ? resource.id : undefined,
         conversationId: conversation?.id ?? null,
-        branchId: conversation?.activeBranchId ?? null,
+        branchId: requestedBranchId ?? conversation?.activeBranchId ?? null,
         spaceId: conversation?.spaceId ?? (typeof resource.data.spaceId === 'string' ? resource.data.spaceId : null),
       },
       onDraftCommitted: (draftId, id) => {

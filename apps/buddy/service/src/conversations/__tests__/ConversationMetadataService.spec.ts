@@ -34,7 +34,7 @@ describe('conversation metadata ownership', () => {
     expect(() => f.service.addMember({ id: 'task-1', buddyId: actor.id })).toThrow()
     expect(() => f.service.removeMember({ id: 'task-1', buddyId: actor.id })).toThrow()
     expect(() => f.service.activateBranch({ conversationId: 'task-1', branchId: 'branch-1' })).toThrow()
-    expect(f.service.renameGenerated({ id: 'task-1', title: 'Late title', expectedRevision: f.repository.getTitleState('task-1')!.revision })).toBeNull()
+    expect(f.service.renameGenerated({ id: 'task-1', title: 'Late title', source: 'user', expectedRevision: f.repository.getTitleState('task-1')!.revision })).toBeNull()
     await expect(f.service.setModelSelection({ id: 'task-1', modelSelection: null })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
     await expect(f.service.setPermissionSettings({ id: 'task-1', approvalPolicy: 'manual', executionProfile: 'workspace_write' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
     await expect(f.service.moveToSpace({ id: 'task-1', spaceId: 'space-1' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
@@ -73,9 +73,9 @@ describe('conversation metadata ownership', () => {
     const f = fixture()
     const changes: ConversationMetadataCommit[] = []
     f.service.onDidCommit(event => changes.push(event))
-    expect(f.service.renameGenerated({ id: 'task-1', title: 'Generated', expectedRevision: 0 })).not.toBeNull()
+    expect(f.service.renameGenerated({ id: 'task-1', title: 'Generated', source: 'user', expectedRevision: 0 })).not.toBeNull()
     f.service.rename({ id: 'task-1', title: 'Generated' })
-    expect(f.service.renameGenerated({ id: 'task-1', title: 'Late generated', expectedRevision: 1 })).toBeNull()
+    expect(f.service.renameGenerated({ id: 'task-1', title: 'Late generated', source: 'user', expectedRevision: 1 })).toBeNull()
     expect(changes.map(event => [event.kind, event.titleSource, event.titleRevision])).toEqual([
       ['title', 'generated', 1],
       ['title', 'manual', 2],

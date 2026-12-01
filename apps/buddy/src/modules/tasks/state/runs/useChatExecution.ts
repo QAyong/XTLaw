@@ -46,6 +46,7 @@ export function useChatExecution(options: UseChatExecutionOptions) {
   const branchMutations = useChatBranchMutations({
     archived: options.archived,
     flushModelSelection: options.flushModelSelection,
+    openBranch: options.openBranch,
     composerTarget,
     activeRun: options.branchActiveRun ?? options.activeRun,
     api: options.api,

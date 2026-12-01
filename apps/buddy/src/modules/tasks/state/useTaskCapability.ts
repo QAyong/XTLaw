@@ -5,7 +5,7 @@ import type { BuddyPermissionMode } from '@buddy-shared/permissions/permissionMo
 import type { LocalRun } from '@buddy-shared/runs/runApi'
 import type { JSONContent } from '@tiptap/core'
 import type { Ref } from 'vue'
-import type { TaskCapability } from '../contracts'
+import type { OpenTaskBranch, TaskCapability } from '../contracts'
 import type { TaskIndexController } from './task-index/useTaskIndex'
 import type { ModelProvidersStore } from '@/modules/models'
 import type { ApplicationSettings } from '@/modules/settings'
@@ -66,6 +66,7 @@ export interface UseTaskCapabilityOptions {
   modelProviders: ModelProvidersStore
   runtimeSupervisor: RuntimeSupervisorStore
   onDraftCommitted?: (draftId: string, conversationId: string) => void
+  openBranch?: OpenTaskBranch
 }
 
 export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapability {
@@ -252,6 +253,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       return
     applyConversation(conversation)
     chatSession.setSpaceId(conversation.spaceId)
+    void refreshBranches().catch(setError)
   })
   const workspacePersistence = useTaskWorkspacePersistence({
     beforePersist: composerResources.whenAccepted,
@@ -490,6 +492,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     modelSelection: taskModels,
     onActionCommandRunStarted: composerInteractions.trackActionCommand,
     onDraftCommitted: options.onDraftCommitted,
+    openBranch: options.openBranch,
     refreshBranches,
     selectComposerSource: composerResources.selectSource,
     runSync,
@@ -682,10 +685,12 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
 
   const tree = useConversationTree({
     api: api.localChat.conversations,
+    onRunEvent: api.localChat.chat.onRunEvent,
+    getRun: api.localChat.runs.get,
     conversationId: activeConversationId,
     branchId: activeBranchId,
+    ready: computed(() => runtimeSupervisor.runtimeState.value.status === 'ready'),
     language,
-    runs,
   })
   const workspace = {
     changeRecovery,

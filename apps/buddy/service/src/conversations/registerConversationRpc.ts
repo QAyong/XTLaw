@@ -51,7 +51,7 @@ export interface RegisterConversationRpcOptions {
   attachments: Pick<AttachmentService, 'listForConversation'>
   changes: Pick<ChangeCaptureService, 'listSummariesForRuns'>
   conversations: ConversationRpcRepository
-  metadata: Pick<ConversationMetadataService, 'rename' | 'setPermissionSettings' | 'setModelSelection' | 'getModelControls' | 'listMembers' | 'addMember' | 'removeMember' | 'setBuddy' | 'moveToSpace' | 'activateBranch'>
+  metadata: Pick<ConversationMetadataService, 'rename' | 'setPermissionSettings' | 'setModelSelection' | 'getModelControls' | 'listMembers' | 'addMember' | 'removeMember' | 'setBuddy' | 'moveToSpace' | 'activateBranch' | 'forkBranch'>
   deleteConversation: (conversationId: string) => Promise<boolean>
   eventLog: { listForRuns: (runIds: readonly string[]) => BuddyRunEvent[] } & Pick<RunEventReader, 'verifyRun'> & Partial<Pick<RunEventAvailability, 'getRecoveryFailures'>>
   isDeleting: (conversationId: string) => boolean
@@ -102,6 +102,12 @@ export function registerConversationRpc(options: RegisterConversationRpcOptions)
   }))
   disposers.push(registerRuntimeRequest(options.rpc, conversationsRpc.delete, async (input) => {
     return options.deleteConversation(input.conversationId)
+  }))
+  disposers.push(registerRuntimeRequest(options.rpc, conversationsRpc.forkBranch, (input) => {
+    requireReadableConversation(options, input.conversationId)
+    if (options.isDeleting(input.conversationId))
+      throw new BuddyServiceError('VALIDATION_FAILED')
+    return options.metadata.forkBranch({ conversationId: input.conversationId, sourceBranchId: input.sourceBranchId })
   }))
   disposers.push(registerRuntimeRequest(options.rpc, conversationsRpc.activateBranch, (input) => {
     return options.metadata.activateBranch(input)

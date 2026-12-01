@@ -17,13 +17,11 @@ vi.mock('naive-ui', async () => {
     NIcon: defineComponent({ setup: (_, { slots }) => () => h('span', slots.default?.()) }),
     NButton: defineComponent({ setup: (_, { slots, attrs }) => () => h('button', attrs, [slots.icon?.(), slots.default?.()]) }),
     NPopover: defineComponent({ setup: (_, { slots }) => () => h('div', [slots.trigger?.(), slots.default?.()]) }),
-    NDropdown: defineComponent({ props: ['show', 'options', 'menuProps', 'renderLabel'], emits: ['select'], setup: (props, { emit }) => () => props.show
-      ? h('div', props.menuProps(), props.options.flatMap((option: { key: string, label: string, type?: string, disabled?: boolean, children?: { key: string, label: string }[] }) => option.type === 'divider'
-          ? [h('hr')]
-          : [
-              h('button', { disabled: option.disabled, onClick: () => emit('select', option.key) }, props.renderLabel(option)),
-              ...option.children?.map(child => h('button', { onClick: () => emit('select', child.key) }, props.renderLabel(child))) ?? [],
-            ]))
+    NDropdown: defineComponent({ props: ['show', 'options', 'menuProps'], emits: ['select'], setup: (props, { emit }) => () => props.show
+      ? h('div', props.menuProps(), props.options.flatMap((option: { key: string, label: string, disabled?: boolean, children?: { key: string, label: string }[] }) => [
+          h('button', { disabled: option.disabled, onClick: () => emit('select', option.key) }, option.label),
+          ...option.children?.map(child => h('button', { onClick: () => emit('select', child.key) }, child.label)) ?? [],
+        ]))
       : null }),
   }
 })
@@ -79,7 +77,8 @@ describe('resource reference UI', () => {
     f.menu.open(quote, 10, 20)
     await nextTick()
     const buttons = Array.from(f.root.querySelectorAll('button'))
-    expect(buttons.map(button => button.textContent)).toEqual(['复制', '引用到对话'])
+    expect(buttons.map(button => button.textContent)).toEqual(['复制', '引用'])
+    expect(f.root.querySelector('[role="menu"]')?.classList.contains('buddy-selection-menu--compact')).toBe(true)
     buttons[0]!.click()
     await nextTick()
     expect(writeClipboardText).toHaveBeenCalledWith(quote.text)
@@ -116,6 +115,17 @@ describe('resource reference UI', () => {
     await nextTick()
     expect(f.content.value.resourceQuotes).toEqual([quote])
     expect(f.root.querySelector('[role="menu"]')).toBeNull()
+  })
+
+  it('keeps split-pane destination choices in the preview menu', async () => {
+    const f = await mount('menu', true, true, async () => {})
+    f.menu.open(quote, 10, 20)
+    await nextTick()
+    expect(f.root.querySelector('.buddy-selection-menu--compact')).toBeNull()
+    const buttons = Array.from(f.root.querySelectorAll('button'))
+    buttons.find(button => button.textContent === 'Pane 2 · Task B')!.click()
+    expect(f.content.value.resourceQuotes).toBeUndefined()
+    expect(f.extraContent.value.resourceQuotes).toEqual([quote])
   })
 
   it('orders the associated target first and quotes to the chosen split pane only', async () => {

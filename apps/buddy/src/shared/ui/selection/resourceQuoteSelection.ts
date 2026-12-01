@@ -8,8 +8,10 @@ export function readResourceTextSelection(root: HTMLElement, selection: Selectio
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer))
     return null
   const excluded = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(quoteExcludedSelector)
+  // Markdown tables render textless column resize buttons between header cells.
+  const crossesExcluded = (node: Element) => !node.matches('button.table-node__resize-handle') && range.intersectsNode(node)
   if (excluded(range.startContainer) || excluded(range.endContainer)
-    || Array.from(root.querySelectorAll(quoteExcludedSelector)).some(node => range.intersectsNode(node))) {
+    || Array.from(root.querySelectorAll(quoteExcludedSelector)).some(crossesExcluded)) {
     return null
   }
   const text = selection.toString()

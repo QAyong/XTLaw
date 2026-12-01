@@ -4,11 +4,12 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { ChatQuoteResult } from '@/modules/prompt-input/ui'
 import { Copy20Regular, TextQuote20Regular } from '@vicons/fluent'
 import { useEventListener } from '@vueuse/core'
-import { NDropdown, useMessage } from 'naive-ui'
+import { useMessage } from 'naive-ui'
 import { computed, h, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
+import SelectionQuoteDropdown from '@/shared/ui/selection/SelectionQuoteDropdown.vue'
 import { readChatQuoteSelection } from '../quotes/chatQuoteSelection'
 
 const props = defineProps<{
@@ -91,10 +92,8 @@ function selectQuote() {
 </script>
 
 <template>
-  <NDropdown
-    class="chat-selection-quote-menu" trigger="manual" placement="bottom-start" size="small"
-    :show="pending !== null" :x="position.x" :y="position.y" :options="options"
-    :menu-props="() => ({ 'class': 'buddy-selection-menu chat-selection-menu', 'role': 'menu', 'aria-label': t('desktop.chat.quoteSelection') })" :node-props="() => ({ role: 'menuitem' })"
+  <SelectionQuoteDropdown
+    :show="pending !== null" :position="position" :options="options" :label="t('desktop.chat.quoteSelection')" compact
     @select="selectOption" @clickoutside="close" @update:show="show => !show && close()"
   />
 </template>

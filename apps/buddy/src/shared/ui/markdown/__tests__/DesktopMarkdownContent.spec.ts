@@ -2,9 +2,11 @@
 import type { FileLinkMenuAction, FileLinkMenuProvider } from '../fileLinkMenu'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, shallowRef } from 'vue'
+import DesktopDocumentContent from '@/shared/ui/files/DesktopDocumentContent.vue'
 import DesktopMarkdownContent from '../DesktopMarkdownContent.vue'
 
 vi.mock('naive-ui', () => vi.importActual('naive-ui/es/index.mjs'))
+vi.mock('@/shared/ui/files/DesktopMonacoFile.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/shared/ui/desktopUiContext', () => ({
   useDesktopUi: () => ({ isDark: shallowRef(false) }),
 }))
@@ -124,6 +126,37 @@ async function mount(options: {
     link: (label: string) => [...root.querySelectorAll<HTMLAnchorElement>('a')].find(anchor => anchor.textContent === label)!,
   }
 }
+
+it('opens the preview quote menu for a selection crossing from text into a rendered table', async () => {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const show = vi.fn()
+  const prepareQuote = vi.fn(() => show)
+  const app = createApp(DesktopDocumentContent, {
+    mode: 'preview',
+    name: 'notes.md',
+    text: 'Summary\n\n| Month | Count |\n| --- | --- |\n| January | 178 |',
+    language: 'en-US',
+    quoteSource: { kind: 'file', title: 'notes.md', file: { spaceId: 's', directoryId: 'd', revision: 1, path: 'notes.md' }, format: 'markdown' },
+    prepareQuote,
+    writeClipboardText: async () => {},
+  })
+  app.mount(root)
+  const selection = window.getSelection()!
+  cleanups.push(() => {
+    selection.removeAllRanges()
+    app.unmount()
+    root.remove()
+  })
+  await vi.waitFor(() => expect(root.querySelector('th button.table-node__resize-handle')).not.toBeNull())
+  const start = root.querySelector('p .text-node')!.firstChild!
+  const cellText = root.querySelector('tbody td .text-node')!
+  selection.setBaseAndExtent(start, 0, cellText.firstChild!, 4)
+
+  expect(contextMenu(cellText).defaultPrevented).toBe(true)
+  expect(prepareQuote).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/Summary\s*Month\s*Count\s*Janu/) }), 40, 60)
+  expect(show).toHaveBeenCalledOnce()
+})
 
 describe('markdown local file menus', () => {
   it('requires a real menu selection and binds the action to the href at invocation', async () => {

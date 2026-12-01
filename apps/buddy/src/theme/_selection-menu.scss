@@ -4,9 +4,10 @@
   --vscode-cornerRadius-medium: var(--buddy-menu-item-radius);
 }
 
-.resource-selection-menu.n-dropdown-menu .n-dropdown-option-body__label {
+.buddy-selection-menu.n-dropdown-menu .n-dropdown-option-body__label {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 // Shared reference menus follow the incumbent desktop window menu's visual treatment.
@@ -24,7 +25,7 @@
   box-shadow: var(--buddy-shadow-overlay);
 }
 
-.buddy-selection-menu.chat-selection-menu.n-dropdown-menu {
+.buddy-selection-menu.buddy-selection-menu--compact.n-dropdown-menu {
   width: 8rem;
 }
 

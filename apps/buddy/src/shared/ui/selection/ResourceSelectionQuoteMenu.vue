@@ -5,10 +5,13 @@ import type { MonacoResourceQuoteMenu } from './useMonacoResourceQuote'
 import type { SelectionReferenceRequest } from './workbenchSelectionReferences'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { buddyResourceQuoteSchema } from '@buddy-shared/conversation/buddyUserContent'
+import { Copy20Regular, TextQuote20Regular } from '@vicons/fluent'
 import { useEventListener } from '@vueuse/core'
-import { NDropdown, useMessage } from 'naive-ui'
+import { useMessage } from 'naive-ui'
 import { computed, h, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
+import SelectionQuoteDropdown from './SelectionQuoteDropdown.vue'
 import { showSelectionReferenceResult, useSelectionReferences } from './workbenchSelectionReferences'
 
 // `writeClipboardText` adds Copy for selected text (the markdown preview replaces the native menu, which would have offered it); without it only quote actions show.
@@ -21,34 +24,27 @@ let mounted = true
 const pending = shallowRef<SelectionReferenceRequest | null>(null)
 const copyText = shallowRef<string | null>(null)
 const position = shallowRef({ x: 0, y: 0 })
+const preferred = computed(() => pending.value?.targets.find(target => target.id === pending.value?.defaultId))
+const singleTarget = computed(() => pending.value?.targets.length === 1 && !pending.value.isSplit)
+const compact = computed(() => copyText.value !== null && singleTarget.value && !!preferred.value)
+const quoteIcon = () => h(DesktopIcon, { component: TextQuote20Regular })
 const options = computed<DropdownOption[]>(() => {
   const request = pending.value
-  const copy: DropdownOption[] = copyText.value === null ? [] : [{ key: copyKey, label: t('desktop.chat.copySelection') }, { key: 'copy-divider', type: 'divider' }]
+  const target = preferred.value
+  const options: DropdownOption[] = []
+  if (copyText.value !== null)
+    options.push({ key: copyKey, label: t('desktop.chat.copySelection'), icon: () => h(DesktopIcon, { component: Copy20Regular }) })
   if (!request?.targets.length)
-    return [...copy, { key: 'unavailable', label: t('desktop.chat.quoteNoTarget'), disabled: true }]
-  const preferred = request.targets.find(target => target.id === request.defaultId)
-  const others = request.targets.filter(target => target.id !== preferred?.id)
-  const children = others.map(target => ({ key: target.id, label: target.label }))
-  return [
-    ...copy,
-    ...(preferred ? [{ key: preferred.id, label: !request.isSplit && request.targets.length === 1 ? t('desktop.chat.quoteToCurrent') : t('desktop.chat.quoteToTarget', { title: preferred.label }) }] : []),
-    ...(children.length ? [{ key: 'targets', label: t(preferred ? 'desktop.chat.quoteOtherTarget' : 'desktop.chat.quoteChooseTarget'), children }] : []),
-  ]
-})
-function renderLabel(option: DropdownOption) {
-  const label = String(option.label ?? '')
-  return h('span', { class: 'resource-selection-menu-option flex w-full min-w-0 items-center gap-5' }, [
-    h('span', { class: 'resource-selection-menu-option__label min-w-0 flex-1 truncate' }, label),
-  ])
-}
-function menuProps() {
-  return {
-    'class': 'buddy-selection-menu resource-selection-menu',
-    'role': 'menu',
-    'aria-label': t('desktop.chat.quoteChooseTarget'),
-    'style': 'width: var(--buddy-menu-width, 12.5rem); max-width: min(var(--buddy-menu-max-width, 17.5rem), calc(100vw - 16px));',
+    return [...options, { key: 'unavailable', label: t('desktop.chat.quoteNoTarget'), icon: quoteIcon, disabled: true }]
+  if (target) {
+    const label = singleTarget.value ? t(compact.value ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteToCurrent') : t('desktop.chat.quoteToTarget', { title: target.label })
+    options.push({ key: target.id, label, icon: quoteIcon })
   }
-}
+  const children = request.targets.filter(item => item.id !== target?.id).map(item => ({ key: item.id, label: item.label }))
+  if (children.length)
+    options.push({ key: 'targets', label: t(target ? 'desktop.chat.quoteOtherTarget' : 'desktop.chat.quoteChooseTarget'), icon: quoteIcon, children })
+  return options
+})
 function close() {
   pending.value = null
   copyText.value = null
@@ -98,7 +94,7 @@ async function copySelection(text: string) {
     message.error(t('desktop.chat.copyFailed'))
   }
 }
-function select(targetId: string) {
+function select(targetId: string | number) {
   const request = pending.value
   const text = copyText.value
   close()
@@ -107,7 +103,7 @@ function select(targetId: string) {
       void copySelection(text)
     return
   }
-  if (!request || !references || !props.visible)
+  if (typeof targetId !== 'string' || !request || !references || !props.visible)
     return
   const result = references.add(request, targetId)
   showSelectionReferenceResult(message, t, result, request.targets.find(target => target.id === targetId)?.label ?? '')
@@ -148,10 +144,9 @@ defineExpose({ open, prepare, close, openRequest, captureMonaco })
 </script>
 
 <template>
-  <NDropdown
-    trigger="manual" placement="bottom-start" :show="pending !== null" :x="position.x" :y="position.y" :options="options"
-    size="small" :menu-props="menuProps" :render-label="renderLabel"
-    :node-props="option => ({ 'role': 'menuitem', 'aria-label': String(option.label ?? '') })"
+  <SelectionQuoteDropdown
+    :show="pending !== null" :position="position" :options="options" :compact="compact"
+    :label="t(compact ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteChooseTarget')"
     @select="select" @clickoutside="event => event.button !== 2 && close()"
   />
 </template>

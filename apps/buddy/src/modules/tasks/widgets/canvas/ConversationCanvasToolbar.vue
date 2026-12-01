@@ -2,7 +2,7 @@
 import type { ConversationCanvasDirection } from '../../model/canvas/conversationCanvasLayout'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { Add20Regular, ArrowDown20Regular, ArrowRight20Regular, Checkmark20Regular, Flowchart20Regular, Grid20Regular, Map20Regular, ScaleFit20Regular, Subtract20Regular } from '@vicons/fluent'
-import { NPopover } from 'naive-ui'
+import { NPopover, NTooltip } from 'naive-ui'
 import { shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
@@ -27,9 +27,14 @@ function setDirection(value: ConversationCanvasDirection) {
   <div class="conversation-canvas-toolbar" role="toolbar" :aria-label="t('desktop.canvas.toolbar')" data-testid="canvas-toolbar">
     <NPopover v-model:show="layoutOpen" trigger="click" placement="bottom-start" :show-arrow="false" :theme-overrides="{ padding: '5px' }">
       <template #trigger>
-        <button type="button" :class="{ active: layoutOpen }" :aria-expanded="layoutOpen" aria-haspopup="menu" :aria-label="t('desktop.canvas.layout')" :title="t('desktop.canvas.layout')" data-testid="canvas-layout-menu">
-          <DesktopIcon :component="Flowchart20Regular" />
-        </button>
+        <NTooltip :disabled="layoutOpen" placement="bottom">
+          <template #trigger>
+            <button type="button" :class="{ active: layoutOpen }" :aria-expanded="layoutOpen" aria-haspopup="menu" :aria-label="t('desktop.canvas.layout')" data-testid="canvas-layout-menu">
+              <DesktopIcon :component="Flowchart20Regular" />
+            </button>
+          </template>
+          {{ t('desktop.canvas.layout') }}
+        </NTooltip>
       </template>
       <div class="conversation-canvas-layout" role="menu" :aria-label="t('desktop.canvas.layout')" @keydown.esc="layoutOpen = false">
         <button v-for="layout in layouts" :key="layout.value" class="conversation-canvas-layout__option" type="button" role="menuitemradio" :aria-checked="direction === layout.value" :data-testid="`canvas-layout-${layout.value}`" @click="setDirection(layout.value)">
@@ -63,7 +68,7 @@ function setDirection(value: ConversationCanvasDirection) {
 </template>
 
 <style scoped>
-.conversation-canvas-toolbar { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 2px; padding: 5px; border: 1px solid var(--buddy-border-subtle); border-radius: 10px; background: var(--buddy-surface-raised); box-shadow: 0 3px 12px rgb(0 0 0 / 4%); }
+.conversation-canvas-toolbar { display: flex; width: 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px; padding: 5px; border: 1px solid var(--buddy-border-subtle); border-radius: 10px; background: var(--buddy-surface-raised); box-shadow: 0 3px 12px rgb(0 0 0 / 4%); }
 .conversation-canvas-toolbar button { display: inline-flex; width: 30px; height: 30px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--buddy-text-secondary); font-size: 14px; cursor: pointer; }
 .conversation-canvas-toolbar button:hover, .conversation-canvas-layout__option:hover { background: var(--buddy-state-hover); }
 .conversation-canvas-toolbar button.active { background: var(--buddy-accent-surface); color: var(--buddy-accent-on-surface); }

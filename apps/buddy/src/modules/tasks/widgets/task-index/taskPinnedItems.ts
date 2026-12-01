@@ -4,7 +4,7 @@ import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 import type { TaskSidebarActivity } from '../../contracts'
 
 export type TaskIndexRow
-  = | {
+  = { hasUnread: boolean } & ({
     key: string
     kind: 'space'
     pinKey?: string
@@ -24,7 +24,7 @@ export type TaskIndexRow
     key: string
     kind: 'expand'
     remaining: number
-  }
+  })
 
 export interface TaskIndexProjection {
   pinnedItems: DesktopTaskPinnedItem[]
@@ -96,7 +96,9 @@ export function resolveTaskIndexProjection(input: {
   pinnedItems: ReadonlyArray<DesktopTaskPinnedItem>
   spaces: ReadonlyArray<LocalSpace>
   tasks: ReadonlyArray<LocalConversationSummary>
+  unreadTaskIds?: ReadonlySet<string>
 }): TaskIndexProjection {
+  const isUnread = (task: LocalConversationSummary) => input.unreadTaskIds?.has(task.id) ?? false
   const conversationLimit = input.conversationLimit ?? DESKTOP_TASK_SIDEBAR_CONVERSATION_LIMIT
   const expandedGroups = input.expandedConversationGroups ?? new Set<string>()
   const activeSpaces = input.spaces.filter(space => space.revokedAt === null)
@@ -135,6 +137,7 @@ export function resolveTaskIndexProjection(input: {
       const pinKey = getDesktopTaskPinnedItemKey(item)
       if (item.kind === 'conversation') {
         return [{
+          hasUnread: input.unreadTaskIds?.has(item.id) ?? false,
           task: tasksById.get(item.id)!,
           key: `pinned:${pinKey}`,
           kind: 'task' as const,
@@ -144,7 +147,10 @@ export function resolveTaskIndexProjection(input: {
       }
 
       const space = spacesById.get(item.id)!
+      const spaceTasks = (tasksBySpace.get(space.id) ?? [])
+        .filter(task => !pinnedConversationIds.has(task.id))
       const rows: TaskIndexRow[] = [{
+        hasUnread: spaceTasks.some(isUnread),
         key: `pinned:${pinKey}`,
         kind: 'space',
         pinKey,
@@ -153,9 +159,8 @@ export function resolveTaskIndexProjection(input: {
       }]
       if (!input.expandedSpaceIds.has(space.id))
         return rows
-      const spaceTasks = (tasksBySpace.get(space.id) ?? [])
-        .filter(task => !pinnedConversationIds.has(task.id))
       return rows.concat(capConversationRows(spaceTasks.map(task => ({
+        hasUnread: isUnread(task),
         task,
         key: `pinned:${pinKey}:conversation:${task.id}`,
         kind: 'task' as const,
@@ -178,11 +183,13 @@ export function resolveTaskIndexProjection(input: {
           expanded: expandedGroups.has(spaceConversationGroupKey(space.id)),
           limit: conversationLimit,
         },
+        isUnread,
       )),
     taskRows: capConversationRows(
       globalTasks
         .filter(task => !pinnedConversationIds.has(task.id))
         .map(task => ({
+          hasUnread: isUnread(task),
           task,
           key: task.id,
           kind: 'task' as const,
@@ -205,6 +212,7 @@ function capConversationRows(
   return [
     ...rows.slice(0, input.limit),
     {
+      hasUnread: rows.slice(input.limit).some(row => row.hasUnread),
       groupKey: input.groupKey,
       key: `${input.groupKey}:expand`,
       kind: 'expand',
@@ -259,8 +267,10 @@ function createSpaceRows(
   tasks: ReadonlyArray<LocalConversationSummary>,
   expanded: boolean,
   conversationCap: { expanded: boolean, limit: number },
+  isUnread: (task: LocalConversationSummary) => boolean,
 ): TaskIndexRow[] {
   const rows: TaskIndexRow[] = [{
+    hasUnread: tasks.some(isUnread),
     key: `space:${space.id}`,
     kind: 'space',
     space,
@@ -268,6 +278,7 @@ function createSpaceRows(
   if (!expanded)
     return rows
   return rows.concat(capConversationRows(tasks.map(task => ({
+    hasUnread: isUnread(task),
     task,
     key: `space:${space.id}:conversation:${task.id}`,
     kind: 'task' as const,

@@ -19,6 +19,7 @@ const props = defineProps<{
   scrollIndex?: number
   section: 'pinned' | 'spaces' | 'tasks'
   showAdd?: boolean
+  unreadLabel?: string
 }>()
 const emit = defineEmits<{
   add: []
@@ -79,6 +80,7 @@ const sectionStyle = computed(() => ({
       :expanded="expanded"
       :label="label"
       :show-add="showAdd"
+      :unread-label="unreadLabel"
       @add="emit('add')"
       @toggle="expanded = !expanded"
     />

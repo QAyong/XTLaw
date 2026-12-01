@@ -5,6 +5,7 @@ import { computed } from 'vue'
 
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import DesktopTaskActivityIcon from './DesktopTaskActivityIcon.vue'
+import DesktopTaskUnreadIndicator from './DesktopTaskUnreadIndicator.vue'
 
 const props = defineProps<{
   activity?: TaskSidebarActivity
@@ -12,6 +13,7 @@ const props = defineProps<{
   expanded: boolean
   label: string
   showAdd?: boolean
+  unreadLabel?: string
 }>()
 const emit = defineEmits<{
   add: []
@@ -28,6 +30,7 @@ const showActivity = computed(() => !props.expanded && !!props.activity && props
       :aria-expanded="expanded"
       @click="emit('toggle')"
     >
+      <DesktopTaskUnreadIndicator v-if="!expanded && unreadLabel" :label="unreadLabel" />
       <DesktopIcon :component="expanded ? ChevronDown20Regular : ChevronRight20Regular" />
       <span class="desktop-task-sidebar__section-label-text">{{ label }}</span>
     </button>
@@ -90,6 +93,7 @@ button {
 }
 
 .desktop-task-sidebar__section-toggle {
+  position: relative;
   display: flex;
   min-width: 0;
   flex: 1;

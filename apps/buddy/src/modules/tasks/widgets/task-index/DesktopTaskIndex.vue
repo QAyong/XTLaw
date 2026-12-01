@@ -177,6 +177,8 @@ const {
   tasks: toRef(props, 'tasks'),
 })
 
+const unreadLabel = computed(() => t('desktop.marks.unread'))
+
 function taskActivity(task: LocalConversationSummary) {
   return taskActivities.value.get(task.id) ?? task.activity
 }
@@ -229,6 +231,7 @@ function openSearchSpace(spaceId: string) {
           v-if="visiblePinnedItems.length > 0"
           :expanded="isSectionExpanded('pinned')"
           :items="pinnedRows"
+          :unread-label="pinnedRows.some(row => row.hasUnread) ? unreadLabel : undefined"
           key-field="key"
           :label="t('desktop.tasks.pinnedSection')"
           :priority="DESKTOP_TASK_SIDEBAR_SECTION_PRIORITIES.pinned"
@@ -246,6 +249,7 @@ function openSearchSpace(spaceId: string) {
                 :language="language"
                 pin-mode="unpin"
                 :activity="spaceActivities.get(item.space.id)"
+                :unread-label="item.hasUnread ? unreadLabel : undefined"
                 :space="item.space"
                 :reorderable="item.pinnedTopLevel"
                 reorder-target
@@ -262,6 +266,7 @@ function openSearchSpace(spaceId: string) {
               v-else-if="item.kind === 'expand'"
               :label="t('desktop.tasks.expandRemaining', { count: item.remaining })"
               space-task
+              :unread-label="item.hasUnread ? unreadLabel : undefined"
               @expand="expandConversationGroup(item.groupKey)"
             />
             <DesktopTaskRow
@@ -295,6 +300,7 @@ function openSearchSpace(spaceId: string) {
         <DesktopTaskSidebarSection
           :expanded="isSectionExpanded('spaces')"
           :items="spaceRows"
+          :unread-label="spaceRows.some(row => row.hasUnread) ? unreadLabel : undefined"
           key-field="key"
           :label="t('desktop.tasks.spacesSection')"
           :priority="DESKTOP_TASK_SIDEBAR_SECTION_PRIORITIES.spaces"
@@ -312,6 +318,7 @@ function openSearchSpace(spaceId: string) {
                 :language="language"
                 pin-mode="pin"
                 :activity="spaceActivities.get(item.space.id)"
+                :unread-label="item.hasUnread ? unreadLabel : undefined"
                 :space="item.space"
                 @menu="selectSpaceMenuAction(item.space, $event)"
                 @move-task="moveDroppedTask($event, item.space.id)"
@@ -323,6 +330,7 @@ function openSearchSpace(spaceId: string) {
               v-else-if="item.kind === 'expand'"
               :label="t('desktop.tasks.expandRemaining', { count: item.remaining })"
               space-task
+              :unread-label="item.hasUnread ? unreadLabel : undefined"
               @expand="expandConversationGroup(item.groupKey)"
             />
             <DesktopTaskRow
@@ -350,6 +358,7 @@ function openSearchSpace(spaceId: string) {
           :activity-label="sectionActivityLabel(tasksSectionActivity)"
           :expanded="isSectionExpanded('tasks')"
           :items="taskRows"
+          :unread-label="taskRows.some(row => row.hasUnread) ? unreadLabel : undefined"
           key-field="key"
           :label="t('desktop.tasks.tasksSection')"
           :priority="DESKTOP_TASK_SIDEBAR_SECTION_PRIORITIES.tasks"
@@ -364,6 +373,7 @@ function openSearchSpace(spaceId: string) {
             <DesktopTaskSidebarExpandRow
               v-if="item.kind === 'expand'"
               :label="t('desktop.tasks.expandRemaining', { count: item.remaining })"
+              :unread-label="item.hasUnread ? unreadLabel : undefined"
               @expand="expandConversationGroup(item.groupKey)"
             />
             <DesktopTaskRow

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import DesktopTaskUnreadIndicator from './DesktopTaskUnreadIndicator.vue'
+
 defineProps<{
   label: string
   spaceTask?: boolean
+  unreadLabel?: string
 }>()
 const emit = defineEmits<{
   expand: []
@@ -18,6 +21,7 @@ const emit = defineEmits<{
       type="button"
       @click="emit('expand')"
     >
+      <DesktopTaskUnreadIndicator v-if="unreadLabel" :label="unreadLabel" />
       {{ label }}
     </button>
   </div>
@@ -37,6 +41,7 @@ const emit = defineEmits<{
 }
 
 .desktop-task-sidebar-expand-row__button {
+  position: relative;
   display: flex;
   width: 100%;
   height: var(--buddy-task-sidebar-row-height, 2.25rem);

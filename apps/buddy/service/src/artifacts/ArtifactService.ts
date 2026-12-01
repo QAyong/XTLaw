@@ -445,6 +445,16 @@ export class ArtifactService {
     return { conversationId: artifact.conversationId, root: target.root, path: offset.split(sep).join('/'), kind: artifact.kind }
   }
 
+  async resolveInlineImage(conversationId: string, id: string) {
+    const artifact = this.#requireConversationArtifact(conversationId, id)
+    if (artifact.kind !== 'file' || !isImageMimeType(artifact.mimeType))
+      throw new ArtifactError('VALIDATION_FAILED')
+    const target = await this.resolveFileRoot(id)
+    if (target.conversationId !== conversationId)
+      throw new ArtifactError('ARTIFACT_NOT_FOUND')
+    return resolveMediaPreview(target.root, resolve(target.root, target.path), { mimeType: artifact.mimeType })
+  }
+
   async resolveMedia(id: string) {
     const artifact = this.#requireVisibleArtifact(id)
     if (artifact.kind !== 'file' || !this.#fileAccess)

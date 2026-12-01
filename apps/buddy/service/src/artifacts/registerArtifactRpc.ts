@@ -8,11 +8,12 @@ const idSchema = z.string().trim().min(1).max(256)
 
 export interface RegisterArtifactRpcOptions {
   rpc: RuntimeRequestRegistrar
-  service: Pick<ArtifactService, 'readText' | 'resolveBrowserEntry' | 'resolvePreview' | 'resolveExternalEntry' | 'resolveMedia' | 'locate' | 'resolveFileRoot'>
+  service: Pick<ArtifactService, 'readText' | 'resolveBrowserEntry' | 'resolvePreview' | 'resolveExternalEntry' | 'resolveMedia' | 'resolveInlineImage' | 'locate' | 'resolveFileRoot'>
 }
 
 export function registerArtifactRpc(options: RegisterArtifactRpcOptions): () => void {
   const disposers = [
+    registerRuntimeRequest(options.rpc, artifactsRpc.resolveInlineImage, input => options.service.resolveInlineImage(input.conversationId, input.artifactId)),
     registerRuntimeRequest(options.rpc, artifactsRpc.resolveMedia, input => options.service.resolveMedia(input.artifactId)),
     options.rpc.onRequest('artifacts.resolveBrowserEntry', (params) => {
       const input = parse(z.object({

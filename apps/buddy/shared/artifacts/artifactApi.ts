@@ -63,6 +63,7 @@ export const artifactsRpc = {
   locate: { method: 'artifacts.locate', input: artifactsRequestSchemas.artifactPreview, response: artifactsResponseSchemas.externalEntry },
   resolveFileRoot: { method: 'artifacts.resolveFileRoot', input: artifactsRequestSchemas.artifactPreview, response: artifactsResponseSchemas.fileRoot },
   resolveExternalEntry: { method: 'artifacts.resolveExternalEntry', input: artifactTargetSchema, response: artifactsResponseSchemas.externalEntry },
+  resolveInlineImage: { method: 'artifacts.resolveInlineImage', input: artifactTargetSchema, response: mediaPreviewLocationSchema },
   resolveMedia: { method: 'artifacts.resolveMedia', input: artifactsRequestSchemas.artifactPreview, response: mediaPreviewLocationSchema },
   readText: { method: 'artifacts.readText', input: artifactsRequestSchemas.artifactText, response: artifactsResponseSchemas.artifactText },
 } as const satisfies Record<string, RuntimeRequestContract>

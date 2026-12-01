@@ -23,6 +23,7 @@ import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import SkillIcon from '@/shared/ui/icon/SkillIcon.vue'
 import DesktopSpaceIcon from '../space/DesktopSpaceIcon.vue'
 import DesktopTaskActivityIcon from './DesktopTaskActivityIcon.vue'
+import DesktopTaskUnreadIndicator from './DesktopTaskUnreadIndicator.vue'
 import { useTaskHistoryDrag } from './useTaskHistoryDrag'
 
 const props = defineProps<{
@@ -35,6 +36,7 @@ const props = defineProps<{
   reorderable?: boolean
   reorderTarget?: boolean
   activity?: TaskSidebarActivity
+  unreadLabel?: string
 }>()
 const emit = defineEmits<{
   dragEnd: []
@@ -185,6 +187,7 @@ useDragDropMonitor({
       :aria-expanded="expanded"
       @click="emit('toggle')"
     >
+      <DesktopTaskUnreadIndicator v-if="!expanded && unreadLabel" :label="unreadLabel" />
       <DesktopIcon
         class="desktop-task-space-row__chevron"
         :component="expanded ? ChevronDown16Regular : ChevronRight16Regular"
@@ -295,6 +298,7 @@ button {
 }
 
 .desktop-task-space-row__name {
+  position: relative;
   display: flex;
   min-width: 0;
   flex: 1;

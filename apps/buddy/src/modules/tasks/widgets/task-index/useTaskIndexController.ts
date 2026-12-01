@@ -56,6 +56,9 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
     pinnedItems: options.pinnedItems.value,
     spaces: options.spaces.value,
     tasks: options.tasks.value,
+    unreadTaskIds: new Set([...options.markStates().values()]
+      .filter(state => state.unread)
+      .map(state => state.conversationId)),
   }))
   const pinnedItems = computed(() => projection.value.pinnedItems)
   const pinnedRows = computed(() => projection.value.pinnedRows)

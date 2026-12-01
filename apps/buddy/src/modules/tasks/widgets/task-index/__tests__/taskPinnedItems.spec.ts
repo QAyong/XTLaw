@@ -42,7 +42,7 @@ describe('taskIndexProjection pinned conversations', () => {
     })
 
     expect(projection.pinnedRows).toEqual([
-      { task: expect.objectContaining({ id: 'task-a1' }), key: 'pinned:conversation:task-a1', kind: 'task', pinKey: 'conversation:task-a1', pinnedTopLevel: true },
+      { hasUnread: false, task: expect.objectContaining({ id: 'task-a1' }), key: 'pinned:conversation:task-a1', kind: 'task', pinKey: 'conversation:task-a1', pinnedTopLevel: true },
     ])
     expect(projection.spaceRows.flatMap(row => row.kind === 'task' ? [row.task.id] : [])).toEqual(['task-a2'])
   })
@@ -93,6 +93,7 @@ describe('taskIndexProjection conversation limit', () => {
       groupKey: DESKTOP_TASK_SIDEBAR_TASKS_GROUP_KEY,
       key: `${DESKTOP_TASK_SIDEBAR_TASKS_GROUP_KEY}:expand`,
       kind: 'expand',
+      hasUnread: false,
       remaining: 8 - DESKTOP_TASK_SIDEBAR_CONVERSATION_LIMIT,
     })
   })
@@ -140,6 +141,55 @@ describe('taskIndexProjection conversation limit', () => {
 
     expect(projection.taskRows).toHaveLength(DESKTOP_TASK_SIDEBAR_CONVERSATION_LIMIT)
     expect(projection.taskRows.some(row => row.kind === 'expand')).toBe(false)
+  })
+})
+
+describe('taskIndexProjection unread summaries', () => {
+  it('follows the sidebar location of pinned conversations and folders', () => {
+    const input = {
+      expandedSpaceIds: new Set<string>(),
+      markedTaskIds: new Set(['task-marked']),
+      pinnedItems: [
+        { kind: 'conversation', id: 'task-pinned' },
+        { kind: 'space', id: 'space-pinned' },
+      ] as const,
+      spaces: [createSpace('space-a'), createSpace('space-pinned')],
+      tasks: [
+        createTask('task-pinned', 'space-a'),
+        createTask('task-marked', 'space-a'),
+        createTask('task-in-pinned-space', 'space-pinned'),
+        createTask('task-global', null),
+      ],
+    }
+    const unreadTaskIds = new Set(['task-pinned', 'task-in-pinned-space', 'task-global'])
+    const projection = resolveTaskIndexProjection({ ...input, unreadTaskIds })
+
+    expect(projection.pinnedRows.map(row => row.hasUnread)).toEqual([true, true])
+    expect(projection.spaceRows.map(row => row.hasUnread)).toEqual([false])
+    expect(projection.taskRows.map(row => row.hasUnread)).toEqual([true])
+    expect(resolveTaskIndexProjection(input).pinnedRows.some(row => row.hasUnread)).toBe(false)
+  })
+
+  it('marks the expand row only when an unread conversation is beyond the limit', () => {
+    const input = {
+      conversationLimit: 1,
+      expandedSpaceIds: new Set<string>(),
+      markedTaskIds: new Set<string>(),
+      pinnedItems: [],
+      spaces: [],
+      tasks: [createTask('visible', null), createTask('hidden', null)],
+    }
+    const visibleUnread = resolveTaskIndexProjection({ ...input, unreadTaskIds: new Set(['visible']) })
+    const hiddenUnread = resolveTaskIndexProjection({ ...input, unreadTaskIds: new Set(['hidden']) })
+    expect(visibleUnread.taskRows.at(-1)).toMatchObject({ kind: 'expand', hasUnread: false })
+    expect(hiddenUnread.taskRows.at(-1)).toMatchObject({ kind: 'expand', hasUnread: true })
+
+    const expanded = resolveTaskIndexProjection({
+      ...input,
+      expandedConversationGroups: new Set([DESKTOP_TASK_SIDEBAR_TASKS_GROUP_KEY]),
+      unreadTaskIds: new Set(['hidden']),
+    })
+    expect(expanded.taskRows.map(row => [row.kind, row.hasUnread])).toEqual([['task', false], ['task', true]])
   })
 })
 

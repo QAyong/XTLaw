@@ -258,6 +258,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :show-identity="item.showIdentity"
           :show-actions="item.showActions"
           :action-messages="item.actionMessages"
+          :active-branch-id="activeBranchId"
           :process-run-id="item.processRunId"
           :result-run-id="item.resultRunId"
           :owns-result-actions="item.ownsResultActions"

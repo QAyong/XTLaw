@@ -40,6 +40,7 @@ import { useTaskSpaces } from '@/modules/tasks/state/task-index/useTaskSpaces'
 import { resolveLocalChatErrorMessage } from '@/shared/lib/localChatError'
 import { createSessionContextOptions } from '../model/composer/sessionContextOptions'
 import { createDraftScopeKey } from '../model/drafts/draftScope'
+import { createHistoryInputRestorer } from './composer/restoreHistoryInput'
 import { useChatConversations } from './conversations/useChatConversations'
 import { useChatSession } from './conversations/useChatSession'
 import { useConversationTree } from './conversations/useConversationTree'
@@ -701,6 +702,13 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       openArtifact: api.localChat.artifacts.openExternal,
     },
     composer: {
+      restoreHistoryInput: createHistoryInputRestorer({
+        scope: () => execution.composerTarget.current.value,
+        draftId: () => draftId.value,
+        memberIds: () => taskMembers.memberIds.value,
+        conversations: api.localChat.conversations,
+        selectSource: composerResources.selectSource,
+      }),
       target: execution.composerTarget.current,
       composerContent,
       contextUsage: readonly(contextUsage),

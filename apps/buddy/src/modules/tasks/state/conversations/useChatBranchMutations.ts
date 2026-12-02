@@ -22,6 +22,7 @@ import {
 } from '@/modules/tasks/model/requests/chatRequestIdentity'
 import { resolveLocalChatErrorMessage } from '@/shared/lib/localChatError'
 import { getChatMessageText, getChatMessageUserContent } from '../../model/transcript/chatMessageContent'
+import { remapUserContentResources } from '../composer/restoreHistoryInput'
 
 interface ValueRef<T> {
   readonly value: T
@@ -424,22 +425,6 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
     isMutatingBranch: readonly(isMutatingBranch),
     regenerateAssistant,
     submitEditedMessage,
-  }
-}
-
-function remapUserContentResources(
-  content: BuddyUserContentV1,
-  ids: ReadonlyMap<string, string>,
-): BuddyUserContentV1 {
-  return {
-    ...content,
-    body: content.body.map(paragraph => ({
-      ...paragraph,
-      content: paragraph.content.map(node => node.type === 'resource_ref'
-        ? { ...node, resourceId: ids.get(node.resourceId) ?? node.resourceId }
-        : node),
-    })),
-    panelResourceIds: content.panelResourceIds.map(id => ids.get(id) ?? id),
   }
 }
 

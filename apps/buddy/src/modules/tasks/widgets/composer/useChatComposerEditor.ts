@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core'
 import type { ChatComposerEditorOptions } from './typing'
+import type { BuddyI18nKey } from '@/i18n/buddyI18n'
 import { shouldRecoverEmptyClipboardPng } from '@buddy-electron/shared/desktopClipboard'
 import { resolveBuddyQuoteReference } from '@buddy-shared/conversation/buddyInputMaterial'
 import { appendBuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
@@ -18,6 +19,7 @@ import { getChatImageLabels } from '../../model/attachments/chatAttachmentView'
 import { shouldAttachPastedText } from '../../model/composer/pastedText'
 import { inputMaterialLabel } from '../../model/materials/inputMaterialView'
 import { parseSessionReferenceClipboard } from '../../model/sessionReferenceClipboard'
+import { useChatHistoryPaste } from './useChatHistoryPaste'
 
 export function useChatComposerEditor(options: ChatComposerEditorOptions) {
   const { t } = useBuddyI18n(options.language)
@@ -26,10 +28,13 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
   const resourceById = computed(() => new Map(options.resources.value.map(entry => [entry.resource.resourceId, entry.resource])))
   const imageLabels = computed(() => getChatImageLabels(getChatComposerResourceIds(contentJSON.value)
     .flatMap(id => resourceById.value.get(id) ?? [])))
-  const quotePasteLimitReached = shallowRef(false)
-  const quotePasteLimitMessage = computed(() => quotePasteLimitReached.value ? t('desktop.chat.quoteLimit') : null)
+  const pasteIssue = shallowRef<BuddyI18nKey | null>(null)
+  const pasteIssueMessage = computed(() => pasteIssue.value ? t(pasteIssue.value) : null)
+  const historyPaste = useChatHistoryPaste(options, (pastedText) => {
+    pasteIssue.value = pastedText ? 'desktop.chat.historyPasteTextOnly' : 'desktop.chat.historyPasteInterrupted'
+  })
   watch([options.draftId, options.editorKey], () => {
-    quotePasteLimitReached.value = false
+    pasteIssue.value = null
   }, { flush: 'sync' })
   let isComposing = false
   let isHydrating = false
@@ -109,19 +114,14 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
       },
       handleDOMEvents: {
         beforeinput: blockPendingInput,
-        // ProseMirror parses the clipboard before handlePaste. Consume a qualifying
-        // native paste here before ProseMirror parses it.
+        // ProseMirror parses the clipboard before handlePaste. Handle the paste
+        // here so history restore and long text are consumed before that parse.
         paste: (view, event) => {
           if (blockPendingInput(view, event))
             return true
           if (!view.editable || view.composing)
             return false
-          const text = nativePastedAttachmentText(event)
-          if (text === null)
-            return false
-          quotePasteLimitReached.value = false
-          options.onPasteStart()
-          return submitPastedTextAttachment(event, text)
+          return handleEditorPaste(event)
         },
         drop: blockPendingInput,
         compositionend: () => {
@@ -140,7 +140,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     onFocus: refreshActiveTrigger,
     onSelectionUpdate: refreshActiveTrigger,
     onUpdate: ({ editor }) => {
-      quotePasteLimitReached.value = false
+      pasteIssue.value = null
       const nextContent = normalizeComposerContent(editor.getJSON())
       contentJSON.value = nextContent
       refreshActiveTrigger()
@@ -283,8 +283,10 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
   }
 
   function handleEditorPaste(event: ClipboardEvent) {
-    quotePasteLimitReached.value = false
+    pasteIssue.value = null
     options.onPasteStart()
+    if (editor.value && historyPaste.handle(editor.value, event))
+      return true
     const reference = readReferenceClipboard(event.clipboardData?.getData('text/html') ?? '')
     if (reference && editor.value && !editor.value.isDestroyed && editor.value.isEditable) {
       const content = chatComposerDocumentToUserContent(editor.value.getJSON())
@@ -298,7 +300,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
       }
       if (appended.result === 'limit') {
         event.preventDefault()
-        quotePasteLimitReached.value = true
+        pasteIssue.value = 'desktop.chat.quoteLimit'
         return true
       }
       if (appended.result === 'duplicate') {
@@ -341,27 +343,6 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     return true
   }
 
-  function nativePastedAttachmentText(event: ClipboardEvent) {
-    if (!options.pasteTextAsAttachment.value)
-      return null
-    const data = event.clipboardData
-    if (!data)
-      return null
-    if (data.files?.length)
-      return null
-    const text = data.getData('text/plain')
-    if (!text || !shouldAttachPastedText(text))
-      return null
-    if (data.getData(CHAT_COMPOSER_CLIPBOARD_TYPE))
-      return null
-    if (parseSessionReferenceClipboard(text))
-      return null
-    const html = data.getData('text/html')
-    if (html && readReferenceClipboard(html))
-      return null
-    return text
-  }
-
   watch(options.chineseInputTriggers, refreshActiveTrigger)
 
   function refreshActiveTrigger() {
@@ -384,7 +365,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     ))
   }
 
-  return { contentJSON, editor, imageLabels, serializedContent, quotePasteLimitMessage }
+  return { contentJSON, editor, imageLabels, serializedContent, pasteIssueMessage, historyPastePending: historyPaste.pending }
 }
 
 function resolveComposerContent(

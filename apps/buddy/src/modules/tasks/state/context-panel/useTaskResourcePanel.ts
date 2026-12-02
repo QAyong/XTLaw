@@ -41,7 +41,7 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   linkOpening: Readonly<Ref<BrowserPreferences['linkOpening']>>
   closeView?: (id: string) => Promise<boolean>
   closeFiles?: (tabId: string) => Promise<boolean>
-  revealOpenOfficeDocument?: (target: FileTarget) => boolean
+  revealOpenOfficeDocument?: (target: FileTarget, source?: ContextPanelSource) => boolean
   browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'navigate'>
 }
 
@@ -393,7 +393,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     if (kind === 'file' && taskContext.canPreviewFile(path)) {
       act(() => {
         const target = resolveChatToolFileTarget(options.activeSpace?.value ?? null, path)
-        if (!target || !options.revealOpenOfficeDocument?.(target))
+        if (!target || !options.revealOpenOfficeDocument?.(target, source))
           taskContext.previewFile(path, source, !!target && isOfficePath(target.path))
       })
       return true
@@ -428,7 +428,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     }
     const target = { conversationId: located.conversationId, root: located.root, path: located.path }
     act(() => {
-      if (!options.revealOpenOfficeDocument?.(target))
+      if (!options.revealOpenOfficeDocument?.(target, source))
         taskContext.openGrantedFile(target, source, isOfficePath(target.path))
     })
     return true
@@ -629,7 +629,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
         act(() => {
           if (file.kind === 'directory')
             taskContext.openGrantedDirectory(target, context)
-          else if (!options.revealOpenOfficeDocument?.(target))
+          else if (!options.revealOpenOfficeDocument?.(target, context))
             taskContext.openGrantedFile(target, context, isOfficePath(target.path))
         })
         return

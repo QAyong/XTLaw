@@ -2,10 +2,10 @@ import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
 import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
 import type { LocalSpaceAdditionalDirectory } from '@buddy-shared/spaces/spaceApi'
 import type { FileTarget, GrantFileTarget, SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
-import type { TaskContextTab, TaskFilesContextTab } from '../../model/context-panel/taskContextPanel'
+import type { ContextPanelScope, TaskContextTab, TaskFilesContextTab } from '../../model/context-panel/taskContextPanel'
 import type { UseTaskContextPanelOptions } from './typing'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
-import { isGrantFileTarget, sameFileDirectory, sameFileRoot, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
+import { isGrantFileTarget, sameFileDirectory, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, readonly, watch } from 'vue'
 import { useContextPanelControl } from '@/platform/desktop/useContextPanelControl'
 import { readContextSelection, readContextTab } from '../../model/context-panel/readContextTab'
@@ -41,9 +41,9 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     openStateOperation += 1
     expectedOpenState = null
   }
-  function openPanel() {
+  function openPanel(source?: ContextPanelSource) {
     clearExpectedOpenState()
-    void control.open()
+    void control.open(source)
   }
   watch([control.initialized, store.selectionScope, options.mode], ([initialized, scope, mode], [wasInitialized, previousScope, previousMode]) => {
     if (!initialized)
@@ -102,7 +102,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
 
   function openTab(tab: TaskContextTab) {
     store.put(tab)
-    openPanel()
+    openPanel(tab.source)
   }
 
   function currentSource(): ContextPanelSource | undefined {
@@ -174,17 +174,17 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
         throw new Error('FILE_DIRECTORY_UNAVAILABLE')
       root = directory.root
     }
-    const candidates = store.tabs.value.filter(tab => tab.kind === 'files' && sameFileRoot(tab.target, target))
-    const previous = candidates.find(tab => tab.id === store.activeTab.value?.id) ?? candidates[0]
+    const opened = { ...target, path: kind === 'file' ? target.path : '' }
+    const existing = (kind === 'file' ? findFilesTab(target, source, true) : undefined) ?? findFilesTab(opened, source)
     openTab({
-      id: previous?.id ?? `files:${crypto.randomUUID()}`,
-      scope: source ? taskContextPanelScope(source.conversationId) : previous?.scope ?? store.scope.value,
+      id: existing?.id ?? `files:${crypto.randomUUID()}`,
+      scope: existing?.scope ?? (source ? taskContextPanelScope(source.conversationId) : store.scope.value),
       kind: 'files',
       rootName: rootNameOf(root),
-      target: { ...target, path: kind === 'file' ? target.path : '' },
+      target: opened,
       treeTarget: { path: target.path, kind },
       tree: { visible: true, token: crypto.randomUUID() },
-      source: source ?? previous?.source ?? currentSource(),
+      source: source ?? existing?.source ?? currentSource(),
     })
   }
 
@@ -238,42 +238,67 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
   // Shows a file in the file manager tab of its root: the tab already showing exactly this file, else the root's tab, else a new one.
   // The run a card came from is not part of that identity, so opening the same file again never adds a tab.
   function showFile(target: FileTarget, rootName: string, source: ContextPanelSource | undefined, treeVisible: boolean | undefined) {
-    const exactTab = findFilesTab(target, source, true)
     const tree = treeVisible === undefined ? undefined : { visible: treeVisible, token: crypto.randomUUID() }
+    const exactTab = findFilesTab(target, source, true)
     if (exactTab) {
-      if (tree)
-        updateFilesTab(exactTab.id, { tree })
-      store.select(exactTab.id)
-      openPanel()
+      activateFilesTab(exactTab, tree ? { tree } : {}, source)
       return
     }
 
-    const spaceTab = findFilesTab(target, source)
-    if (spaceTab) {
-      selectFile(spaceTab.id, target.path)
-      if (tree)
-        updateFilesTab(spaceTab.id, { tree })
-      store.select(spaceTab.id)
-      openPanel()
+    const directoryTab = findFilesTab(target, source)
+    if (directoryTab) {
+      activateFilesTab(directoryTab, {
+        target: { ...directoryTab.target, path: target.path },
+        treeTarget: undefined,
+        ...(tree ? { tree } : {}),
+      }, source)
       return
     }
 
     openTab({ ...newFilesTab(rootName, target, source), tree })
   }
 
-  function updateFilesTab(tabId: string, change: Partial<Pick<TaskFilesContextTab, 'expand' | 'tree' | 'treeTarget'>>) {
-    store.update(tab => tab.id === tabId && tab.kind === 'files' ? { ...tab, ...change } : tab)
+  // Reuse keeps the tab's scope. A provided source replaces the previous run; it is never overwritten by the old one.
+  function activateFilesTab(tab: TaskFilesContextTab, change: Partial<Pick<TaskFilesContextTab, 'target' | 'expand' | 'tree' | 'treeTarget'>>, source?: ContextPanelSource) {
+    openTab({ ...tab, ...change, source: source ?? tab.source })
+  }
+
+  // A task reuses only its own tabs. Independent browsing may also use the current task's tabs, and a global tab when it already shows this exact file.
+  // A different file must not take over an unrelated global tab. Another task's tab is never a candidate, including in space mode.
+  function fileTabScopes(target: FileTarget, source: ContextPanelSource | undefined, exact: boolean): Set<ContextPanelScope> {
+    const scopes = new Set<ContextPanelScope>()
+    if (source) {
+      scopes.add(taskContextPanelScope(source.conversationId))
+    }
+    else if (isGrantFileTarget(target)) {
+      scopes.add(taskContextPanelScope(target.conversationId))
+    }
+    else if (options.mode.value !== 'independent') {
+      scopes.add(store.scope.value)
+    }
+    else {
+      scopes.add('independent')
+      const conversationId = options.activeConversationId.value
+      if (conversationId)
+        scopes.add(taskContextPanelScope(conversationId))
+    }
+    if (exact && options.mode.value === 'independent')
+      scopes.add('independent')
+    return scopes
   }
 
   function findFilesTab(target: FileTarget, source: ContextPanelSource | undefined, exact = false) {
-    const scope = source ? taskContextPanelScope(source.conversationId) : store.scope.value
+    const scopes = fileTabScopes(target, source, exact)
     const matches = (tab: TaskContextTab): tab is TaskFilesContextTab =>
       tab.kind === 'files'
-      && tab.scope === scope
+      && scopes.has(tab.scope)
       && sameFileDirectory(tab.target, target)
       && (!exact || tab.target.path === target.path)
     const active = store.activeTab.value
-    return (active && matches(active) ? active : undefined) ?? store.tabs.value.find(matches)
+    if (active && matches(active))
+      return active
+    const found = store.tabs.value.filter(matches)
+    return found.find(tab => tab.scope !== 'independent') ?? found[0]
   }
 
   function newFilesTab(rootName: string, target: FileTarget, source?: ContextPanelSource): TaskFilesContextTab {
@@ -304,9 +329,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     const spaceTab = findFilesTab(target, source)
     if (spaceTab) {
       // A folder shown by "locate" gives way to this one, so only one row stays highlighted.
-      updateFilesTab(spaceTab.id, { expand, tree, treeTarget: undefined })
-      store.select(spaceTab.id)
-      openPanel()
+      activateFilesTab(spaceTab, { expand, tree, treeTarget: undefined }, source)
       return
     }
     openTab({ ...newFilesTab(rootNameOf(directory.root), { ...target, path: '' }, source), expand, tree })
@@ -324,9 +347,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     const tree = { visible: true, token: crypto.randomUUID() }
     const existing = findFilesTab(root, source)
     if (existing) {
-      updateFilesTab(existing.id, { expand, tree, treeTarget: undefined })
-      store.select(existing.id)
-      openPanel()
+      activateFilesTab(existing, { expand, tree, treeTarget: undefined }, source)
       return
     }
     openTab({ ...newFilesTab(rootNameOf(target.root), root, source), expand, tree })
@@ -393,6 +414,10 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     snapshot: store.snapshot,
     restoreSelections: store.restoreSelections,
     openView: (viewId: string, label: string, source?: ContextPanelSource, dirty = false) => openTab({ kind: 'view', id: viewId, viewId, label, dirty, scope: source ? taskContextPanelScope(source.conversationId) : store.scope.value, ...(source ? { source } : {}) }),
+    revealView: (viewId: string, source?: ContextPanelSource) => {
+      store.select(viewId)
+      openPanel(source)
+    },
     updateView: (viewId: string, label: string, dirty = false) => store.update(tab => tab.kind === 'view' && tab.viewId === viewId && (tab.label !== label || !!tab.dirty !== dirty) ? { ...tab, label, dirty } : tab),
     removeView: store.close,
     allTabs: store.resources,

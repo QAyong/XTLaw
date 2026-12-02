@@ -41,7 +41,7 @@ export function useContextPanelControl(options: {
     isOpen: computed(() => state.value.open),
     initialized: computed(() => initialized.value),
     setOpen: (open: boolean) => execute({ action: open ? 'open' : 'close', source: options.getSource() }),
-    open: () => execute({ action: 'open', source: options.getSource() }),
+    open: (source = options.getSource()) => execute({ action: 'open', source }),
     close: (source = options.getSource()) => execute({ action: 'close', source }),
     toggle: () => execute({ action: state.value.open ? 'close' : 'open', source: options.getSource() }),
   }

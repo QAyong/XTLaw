@@ -177,7 +177,7 @@ describe('opening task outputs', () => {
     const reveal = vi.fn(() => true)
     const { panel } = fixture(space(), { revealOpenOfficeDocument: reveal })
     await panel.previewFile('/workspace/brief.docx')
-    expect(reveal).toHaveBeenCalledWith({ spaceId: 'space', directoryId: 'directory', revision: 1, path: 'brief.docx' })
+    expect(reveal).toHaveBeenCalledWith({ spaceId: 'space', directoryId: 'directory', revision: 1, path: 'brief.docx' }, undefined)
     expect(panel.allTabs.value).toEqual([])
   })
 
@@ -307,7 +307,7 @@ describe('opening task outputs', () => {
       const reveal = vi.fn((_target: FileTarget) => true)
       const { panel } = fixture(space(), { artifactFileRoot, revealOpenOfficeDocument: reveal })
       await panel.openArtifact(artifact({ name: 'brief.docx', path: '/work/out/brief.docx' }))
-      expect(reveal).toHaveBeenCalledExactlyOnceWith({ conversationId: 'conversation', root: '/work/out', path: 'brief.docx' })
+      expect(reveal).toHaveBeenCalledExactlyOnceWith({ conversationId: 'conversation', root: '/work/out', path: 'brief.docx' }, { conversationId: 'conversation', runId: 'run' })
       expect(panel.allTabs.value).toEqual([])
     })
 

@@ -568,6 +568,152 @@ describe('useTaskContextPanel', () => {
     expect(panel.isOpen.value).toBe(false)
     expect(panel.tabs.value).toEqual([])
   })
+
+  it('reuses one independent tab for a file opened from the file manager and from a card, in either order', () => {
+    const space = fileSpace()
+    const mode = shallowRef<'task' | 'independent'>('independent')
+    const activeConversationId = shallowRef<string | null>('conversation')
+    const panel = createTaskPanel({
+      mode,
+      activeConversationId,
+      activeSpace: shallowRef(space),
+      spaces: shallowRef([space]),
+    })
+    const source = { conversationId: 'conversation', runId: 'run-a' }
+    const file = { spaceId: space.id, directoryId: space.primaryDirectory!.id, revision: 1, path: 'README.md' }
+
+    panel.openFiles(space.id)
+    const manager = panel.activeTab.value!
+    panel.selectFile(manager.id, 'README.md')
+    panel.previewFile('/workspace/README.md', source, false)
+    expect(panel.allTabs.value.filter(tab => tab.kind === 'files').map(tab => tab.id)).toEqual([manager.id])
+    expect(panel.activeTab.value).toMatchObject({ id: manager.id, scope: 'independent', target: { path: 'README.md' } })
+
+    panel.openFiles(space.id)
+    const unrelated = panel.activeTab.value!
+    panel.selectFile(unrelated.id, 'notes.md')
+    panel.previewFile('/workspace/other.md', source, false)
+    expect(panel.activeTab.value).toMatchObject({ scope: 'task:conversation', target: { path: 'other.md' } })
+    expect(panel.activeTab.value?.id).not.toBe(unrelated.id)
+    expect(panel.allTabs.value.filter(tab => tab.kind === 'files')).toMatchObject([
+      { id: manager.id, scope: 'independent', target: { path: 'README.md' } },
+      { id: unrelated.id, scope: 'independent', target: { path: 'notes.md' } },
+      { scope: 'task:conversation', target: { path: 'other.md' } },
+    ])
+
+    const otherSource = { conversationId: 'other', runId: 'run-b' }
+    panel.previewFile('/workspace/other.md', otherSource, false)
+    const otherTab = panel.activeTab.value!
+    expect(otherTab).toMatchObject({ scope: 'task:other', target: { path: 'other.md' } })
+    expect(panel.allTabs.value.find(tab => tab.id === unrelated.id)).toMatchObject({ target: { path: 'notes.md' } })
+    panel.previewFile('/workspace/README.md', source, false)
+    expect(panel.activeTab.value?.id).toBe(manager.id)
+    expect(panel.allTabs.value.find(tab => tab.id === otherTab.id)).toMatchObject({ scope: 'task:other', target: { path: 'other.md' } })
+
+    const reverse = createTaskPanel({
+      mode,
+      activeConversationId,
+      activeSpace: shallowRef(space),
+      spaces: shallowRef([space]),
+    })
+    reverse.previewFile('/workspace/README.md', source, false)
+    const artifactTab = reverse.activeTab.value!
+    expect(artifactTab).toMatchObject({ scope: 'task:conversation', target: { path: 'README.md' } })
+    expect(reverse.openSpaceFile(file, false)?.tabId).toBe(artifactTab.id)
+    expect(reverse.allTabs.value.filter(tab => tab.kind === 'files')).toHaveLength(1)
+
+    activeConversationId.value = 'viewer'
+    const grant = { conversationId: 'owner', root: '/work/out', path: 'a.md' }
+    reverse.openGrantedFile(grant, { conversationId: 'owner', runId: 'run-a' }, false)
+    const grantTab = reverse.activeTab.value!
+    expect(reverse.openGrantedSourceFile(grant, false)?.tabId).toBe(grantTab.id)
+    expect(reverse.allTabs.value.filter(tab => tab.kind === 'files' && tab.id !== artifactTab.id)).toHaveLength(1)
+    reverse.openGrantedFile({ ...grant, conversationId: 'viewer' }, { conversationId: 'viewer', runId: 'run-b' }, false)
+    expect(reverse.activeTab.value?.id).not.toBe(grantTab.id)
+    expect(reverse.allTabs.value.find(tab => tab.id === grantTab.id)).toMatchObject({ scope: 'task:owner', target: grant })
+  })
+
+  it('does not reuse another task file tab when space mode shows both tasks', () => {
+    const space = fileSpace()
+    const panel = createTaskPanel({
+      mode: shallowRef('space'),
+      activeConversationId: shallowRef<string | null>('a'),
+      scopeSpaceIds: shallowRef(new Map<string, string | null>([['task:a', 'first'], ['task:b', 'first']])),
+      activeSpace: shallowRef(space),
+      spaces: shallowRef([space]),
+    })
+    const sourceA = { conversationId: 'a', runId: 'run-a' }
+    const sourceB = { conversationId: 'b', runId: 'run-b' }
+    panel.previewFile('/workspace/README.md', sourceA, false)
+    const first = panel.activeTab.value!
+    panel.previewFile('/workspace/other.md', sourceB, false)
+    const second = panel.activeTab.value!
+    expect(second.id).not.toBe(first.id)
+    expect(panel.allTabs.value.filter(tab => tab.kind === 'files')).toMatchObject([
+      { id: first.id, scope: 'task:a', target: { path: 'README.md' } },
+      { id: second.id, scope: 'task:b', target: { path: 'other.md' } },
+    ])
+    panel.previewFile('/workspace/README.md', sourceA, false)
+    expect(panel.activeTab.value?.id).toBe(first.id)
+    expect(panel.allTabs.value.find(tab => tab.id === second.id)).toMatchObject({ scope: 'task:b', target: { path: 'other.md' } })
+  })
+
+  it('attributes a reopened panel to the card that opened it, not the previous file tab', async () => {
+    const space = fileSpace()
+    const fixture = contextPanelFixture({
+      activeConversationId: shallowRef('conversation'),
+      activeRunId: shallowRef('stale-run'),
+      activeSpace: shallowRef(space),
+      spaces: shallowRef([space]),
+    })
+    const panel = fixture.scope.run(() => useTaskContextPanel(fixture.options))!
+    const sourceA = { conversationId: 'conversation', runId: 'run-a' }
+    const sourceB = { conversationId: 'conversation', runId: 'run-b' }
+    const sourceC = { conversationId: 'conversation', runId: 'run-c' }
+    const sourceD = { conversationId: 'conversation', runId: 'run-d' }
+    const opens = () => fixture.operations.filter(operation => operation.action === 'open').map(operation => operation.source)
+
+    await nextTick()
+    panel.previewFile('/workspace/a.md', sourceA, false)
+    await nextTick()
+    const tabId = panel.activeTab.value!.id
+    expect(panel.activeTab.value).toMatchObject({ source: sourceA, target: { path: 'a.md' } })
+    expect(opens().at(-1)).toEqual(sourceA)
+
+    await panel.closePanel()
+    panel.previewFile('/workspace/a.md', sourceB, false)
+    await nextTick()
+    expect(panel.activeTab.value).toMatchObject({ id: tabId, source: sourceB, target: { path: 'a.md' } })
+    expect(opens().at(-1)).toEqual(sourceB)
+
+    await panel.closePanel()
+    panel.previewFile('/workspace/b.md', sourceC, false)
+    await nextTick()
+    expect(panel.activeTab.value).toMatchObject({ id: tabId, source: sourceC, target: { path: 'b.md' } })
+    expect(opens().at(-1)).toEqual(sourceC)
+
+    await panel.closePanel()
+    panel.openDirectory('/workspace/docs', sourceD)
+    await nextTick()
+    expect(panel.activeTab.value).toMatchObject({ id: tabId, source: sourceD, expand: { path: 'docs' } })
+    expect(opens().at(-1)).toEqual(sourceD)
+
+    await panel.closePanel()
+    const granted = { conversationId: 'conversation', runId: 'run-e' }
+    panel.openGrantedDirectory({ conversationId: 'conversation', root: '/granted', path: 'nest' }, granted)
+    await nextTick()
+    const grantedId = panel.activeTab.value!.id
+    expect(grantedId).not.toBe(tabId)
+    expect(panel.activeTab.value).toMatchObject({ source: granted, target: { root: '/granted', path: '' }, expand: { path: 'nest' } })
+    expect(opens().at(-1)).toEqual(granted)
+
+    await panel.closePanel()
+    const grantedAgain = { conversationId: 'conversation', runId: 'run-f' }
+    panel.openGrantedDirectory({ conversationId: 'conversation', root: '/granted', path: 'nest' }, grantedAgain)
+    await nextTick()
+    expect(panel.activeTab.value).toMatchObject({ id: grantedId, source: grantedAgain })
+    expect(opens().at(-1)).toEqual(grantedAgain)
+  })
 })
 
 function fileSpace(): LocalSpace {

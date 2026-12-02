@@ -1,5 +1,6 @@
 import type { LexoraDesktopApi } from '@buddy-electron/shared/desktopApi'
 import type { BuddyCatalog } from '@buddy-shared/buddies/buddyApi'
+import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
 import type { BuddyUserContentV1 } from '@buddy-shared/conversation/buddyUserContent'
 import type { ClosePreparation } from '@buddy-shared/lifecycle/closePreparation'
 import type { ApplicationEvents } from '@buddy-shared/observability/ApplicationEvents'
@@ -15,6 +16,7 @@ import type { SelectionReferenceNavigate } from '@/shared/ui/selection/workbench
 import type { CommandContext, DropPosition, ResourceRef, SplitDirection, WorkbenchView } from '@/workbench/common/workbench'
 import type { ViewCloseDecision } from '@/workbench/services/WorkbenchController'
 import { buddyUserContentToText, getBuddyUserContentResourceIds, hasBuddyUserContent } from '@buddy-shared/conversation/buddyUserContent'
+import { implicitFileHandlerId } from '@buddy-shared/extensions/extensionFileOpening'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
 import { parseLocalChatPublicError } from '@buddy-shared/runtime/localChatError'
 import { isSkillAvailable } from '@buddy-shared/skills/skillApi'
@@ -498,14 +500,16 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     const openDocument = async (fallback: string | null) => {
       if (!extensionDocument || !fallback)
         return fallback
-      const existing = Object.values(controller.layout.views).find(view => view.resource.scheme === 'extension' && controller.registry.views.has(view.type)
+      const providerId = documents.providerId(target.path)
+      const existing = Object.values(controller.layout.views).find(view => view.resource.scheme === 'extension'
+        && implicitFileHandlerId(view.type) === providerId && controller.registry.views.has(view.type)
         && JSON.stringify(view.resource.data.fileTarget) === JSON.stringify(target))
       if (existing) {
         controller.focus(existing.id)
         return existing.id
       }
       try {
-        return await api.extensions.openFile(target, documents.providerId(target.path) ?? undefined) ?? fallback
+        return await api.extensions.openFile(target, providerId ?? undefined) ?? fallback
       }
       catch (error) {
         options.onError(error)
@@ -826,7 +830,11 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     return saved
   }
   const selectionReferences = createDesktopSelectionReferences({ controller, pool, documents, language, openFile: createQuoteSourceOpener({ resources: options.resources, openInTab: openFile }), browser: api.browser, resources: options.resources, ready: () => initialized.value, independent: () => stores.applicationSettings.config.value?.desktop.contextPanelMode === 'independent', locateFile: target => api.localChat.spaces.readFile(target), navigationVersion: () => navigationVersion })
-  return { revealOpenOfficeDocument: (target: FileTarget) => revealOpenOfficeDocument(controller, options.resources(), target), selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextFiles, readingPositions, discardTask, prepareTaskDeletion, activeTask, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
+  function revealOpenDocument(target: FileTarget, source?: ContextPanelSource) {
+    const provider = options.fileOpening?.resolve(target.path, 'standalone').provider
+    return revealOpenOfficeDocument(controller, options.resources(), target, { provider, source })
+  }
+  return { revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextFiles, readingPositions, discardTask, prepareTaskDeletion, activeTask, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
     return initialized.value
   }, get navigationVersion() {
     return navigationVersion

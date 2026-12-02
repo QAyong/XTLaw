@@ -215,6 +215,18 @@ describe('opening task outputs', () => {
     expect(panel.activeTab.value).toHaveProperty('treeTarget', undefined)
   })
 
+  it('focuses a file already open from another run instead of opening another tab', async () => {
+    const { panel } = fixture()
+    await panel.openArtifact(artifact())
+    const tabId = panel.activeTab.value!.id
+    await panel.openArtifact(artifact({ artifactId: 'later', runId: 'later' }))
+    expect(panel.allTabs.value).toHaveLength(1)
+    expect(panel.activeTab.value).toMatchObject({ id: tabId, kind: 'files', target: { path: 'docs/report.md' } })
+    await panel.openArtifact(artifact({ artifactId: 'sibling', runId: 'later-still', name: 'next.md', path: '/workspace/docs/next.md' }))
+    expect(panel.allTabs.value).toHaveLength(1)
+    expect(panel.activeTab.value).toMatchObject({ id: tabId, target: { path: 'docs/next.md' } })
+  })
+
   it('opens an output of a task without a space in the folder it was written to', async () => {
     const { panel } = fixture(null)
     await panel.openArtifact(artifact())

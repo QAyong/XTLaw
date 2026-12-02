@@ -236,13 +236,9 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
   }
 
   // Shows a file in the file manager tab of its root: the tab already showing exactly this file, else the root's tab, else a new one.
+  // The run a card came from is not part of that identity, so opening the same file again never adds a tab.
   function showFile(target: FileTarget, rootName: string, source: ContextPanelSource | undefined, treeVisible: boolean | undefined) {
-    const exactTab = store.tabs.value.find(tab =>
-      tab.kind === 'files'
-      && sameFileDirectory(tab.target, target)
-      && tab.target.path === target.path
-      && (!source || tab.source?.runId === source.runId),
-    )
+    const exactTab = findFilesTab(target, source, true)
     const tree = treeVisible === undefined ? undefined : { visible: treeVisible, token: crypto.randomUUID() }
     if (exactTab) {
       if (tree)
@@ -252,7 +248,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
       return
     }
 
-    const spaceTab = findSpaceFilesTab(target, source)
+    const spaceTab = findFilesTab(target, source)
     if (spaceTab) {
       selectFile(spaceTab.id, target.path)
       if (tree)
@@ -269,15 +265,15 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     store.update(tab => tab.id === tabId && tab.kind === 'files' ? { ...tab, ...change } : tab)
   }
 
-  function findSpaceFilesTab(target: FileTarget, source?: ContextPanelSource) {
+  function findFilesTab(target: FileTarget, source: ContextPanelSource | undefined, exact = false) {
+    const scope = source ? taskContextPanelScope(source.conversationId) : store.scope.value
+    const matches = (tab: TaskContextTab): tab is TaskFilesContextTab =>
+      tab.kind === 'files'
+      && tab.scope === scope
+      && sameFileDirectory(tab.target, target)
+      && (!exact || tab.target.path === target.path)
     const active = store.activeTab.value
-    return (active?.kind === 'files' && sameFileDirectory(active.target, target) && (!source || active.source?.runId === source.runId))
-      ? active
-      : store.tabs.value.find(tab =>
-          tab.kind === 'files'
-          && sameFileDirectory(tab.target, target)
-          && (!source || tab.source?.runId === source.runId),
-        )
+    return (active && matches(active) ? active : undefined) ?? store.tabs.value.find(matches)
   }
 
   function newFilesTab(rootName: string, target: FileTarget, source?: ContextPanelSource): TaskFilesContextTab {
@@ -305,7 +301,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
       return
     const expand = target.path ? { path: target.path, token: crypto.randomUUID() } : undefined
     const tree = { visible: true, token: crypto.randomUUID() }
-    const spaceTab = findSpaceFilesTab(target, source)
+    const spaceTab = findFilesTab(target, source)
     if (spaceTab) {
       // A folder shown by "locate" gives way to this one, so only one row stays highlighted.
       updateFilesTab(spaceTab.id, { expand, tree, treeTarget: undefined })
@@ -326,7 +322,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     const root = { ...target, path: '' }
     const expand = target.path ? { path: target.path, token: crypto.randomUUID() } : undefined
     const tree = { visible: true, token: crypto.randomUUID() }
-    const existing = findSpaceFilesTab(root, source)
+    const existing = findFilesTab(root, source)
     if (existing) {
       updateFilesTab(existing.id, { expand, tree, treeTarget: undefined })
       store.select(existing.id)

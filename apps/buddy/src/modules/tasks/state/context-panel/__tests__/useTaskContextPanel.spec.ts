@@ -332,6 +332,22 @@ describe('useTaskContextPanel', () => {
     expect(panel.tabs.value).toHaveLength(2)
   })
 
+  it('reuses the open file tab when the same file is opened from another run', () => {
+    const space = fileSpace()
+    const panel = createTaskPanel({ activeConversationId: shallowRef('conversation'), activeSpace: shallowRef(space), spaces: shallowRef([space]) })
+    panel.previewFile('/workspace/README.md', { conversationId: 'conversation', runId: 'run-a' })
+    const firstTab = panel.activeTab.value!
+    panel.addBrowser()
+    panel.previewFile('/workspace/README.md', { conversationId: 'conversation', runId: 'run-b' })
+    expect(panel.tabs.value).toHaveLength(2)
+    expect(panel.activeTab.value?.id).toBe(firstTab.id)
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'README.md' } })
+    panel.previewFile('/workspace/hello1.md', { conversationId: 'conversation', runId: 'run-c' })
+    expect(panel.tabs.value).toHaveLength(2)
+    expect(panel.activeTab.value?.id).toBe(firstTab.id)
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'hello1.md' } })
+  })
+
   it('isolates draft resources and carries them into the task created from that draft', () => {
     const activeConversationId = shallowRef<string | null>(null)
     const activeDraftId = shallowRef('first-draft')

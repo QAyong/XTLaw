@@ -7,7 +7,7 @@ import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { presentChatActivityLayout } from '../../model/transcript/chatActivityLayout'
 import { summarizeChatActivity, summarizeChatActivityCounts } from '../../model/transcript/chatActivitySummary'
-import { canExpandChatTool, isChatToolIssue } from '../../model/transcript/chatToolDisplay'
+import { canExpandChatTool, isChatToolActive, isChatToolIssue } from '../../model/transcript/chatToolDisplay'
 import BuddyChatActivitySpinner from './BuddyChatActivitySpinner.vue'
 import BuddyChatDisclosure from './BuddyChatDisclosure.vue'
 import BuddyChatReasoningRow from './BuddyChatReasoningRow.vue'
@@ -32,18 +32,23 @@ const content = useTemplateRef<HTMLDivElement>('content')
 const header = useTemplateRef<HTMLButtonElement>('header')
 const bodyId = useId()
 const active = computed(() => props.group.status === 'running' || props.group.status === 'preparing')
-const stateLabel = computed(() => props.group.status === 'running'
-  ? t('desktop.chat.processToolRunning')
-  : props.group.status === 'preparing'
-    ? t('desktop.chat.progressPreparing')
-    : props.group.status === 'resource'
-      ? t('desktop.chat.processToolResourceWaiting')
-      : props.group.status === 'queued'
-        ? t('desktop.chat.processToolQueued')
-        : props.group.status === 'interrupted' ? t('desktop.chat.processToolInterrupted') : '')
-const singleTool = computed(() => props.group.nodes.length === 1 && props.group.toolCount === 1)
+const stateLabel = computed(() => {
+  switch (props.group.status) {
+    case 'tool_input_generating': return t('desktop.chat.progressGeneratingInput')
+    case 'tool_input_ready': return t('desktop.chat.progressInputReady')
+    case 'running': return t('desktop.chat.processToolRunning')
+    case 'preparing': return t('desktop.chat.processToolPreparing')
+    case 'resource': return t('desktop.chat.processToolResourceWaiting')
+    case 'queued': return t('desktop.chat.processToolQueued')
+    case 'interrupted': return t('desktop.chat.processToolInterrupted')
+    default: return ''
+  }
+})
+const singleTool = computed(() => props.group.nodes.length === 1 && props.group.nodes[0]?.kind === 'tool')
 const layout = computed(() => presentChatActivityLayout(props.group.nodes))
 const singleReasoning = computed(() => layout.value.entries.length === 1 && layout.value.entries[0]?.kind === 'reasoning')
+const showAll = computed(() => open.value || singleTool.value || singleReasoning.value)
+const visibleEntries = computed(() => showAll.value ? layout.value.entries : layout.value.entries.filter(entry => entry.kind === 'tool' && entry.toolCallId && entry.progressPlacement === 'inline' && isChatToolActive(entry)))
 const showBottomCollapse = computed(() => layout.value.entries.filter(entry => entry.kind !== 'tool-details').length > 8)
 const issues = computed(() => props.group.nodes.filter(node => node.kind === 'tool' && isChatToolIssue(node)))
 const fullSummary = computed(() => summarizeChatActivityCounts(props.group, props.language, Infinity))
@@ -53,6 +58,8 @@ function toggleEntry(id: string) {
   highlightedIssue.value = null
   if (singleTool.value || singleReasoning.value)
     open.value = props.openEntries.get(id) !== true
+  else if (!open.value)
+    open.value = true
   emit('toggleEntry', id)
 }
 
@@ -101,7 +108,7 @@ function collapseFromBottom() {
         <BuddyChatShimmerText class="buddy-chat-activity-row__label" :mode="active ? 'continuous' : 'static'">
           {{ open ? fullSummary : summary.label }}
         </BuddyChatShimmerText>
-        <span v-if="group.status === 'interrupted' || group.status === 'resource' || group.status === 'queued'" class="buddy-chat-activity-group__status">{{ stateLabel }}</span>
+        <span v-if="!group.pendingToolCount && (group.status === 'interrupted' || group.status === 'resource' || group.status === 'queued')" class="buddy-chat-activity-group__status">{{ stateLabel }}</span>
         <span class="buddy-chat-activity-group__toggle" :class="{ 'is-loading': active && !open }" aria-hidden="true">
           <BuddyChatActivitySpinner v-if="active && !open" />
           <DesktopIcon :component="ChevronRight20Regular" class="buddy-chat-activity-row__chevron" :class="{ 'is-open': open }" />
@@ -113,8 +120,8 @@ function collapseFromBottom() {
       </button>
     </div>
     <BuddyChatDisclosure>
-      <div v-if="open || singleTool || singleReasoning" :id="bodyId" ref="content" class="buddy-chat-activity-group__content">
-        <template v-for="entry in layout.entries" :key="entry.id">
+      <div v-if="showAll || visibleEntries.length" :id="bodyId" ref="content" class="buddy-chat-activity-group__content">
+        <template v-for="entry in visibleEntries" :key="entry.id">
           <BuddyChatToolRow
             v-if="entry.kind === 'tool'"
             :node="entry" :language="language" :open="openEntries.get(entry.id) === true"
@@ -122,7 +129,7 @@ function collapseFromBottom() {
             :compact-target="layout.compact.get(entry.id)?.target"
             :has-next="layout.compact.get(entry.id)?.hasNext"
             :highlighted="highlightedIssue === entry.id"
-            :shimmer="singleTool"
+            :shimmer="singleTool || !open"
             @toggle="toggleEntry(entry.id)"
           />
           <BuddyChatDisclosure v-else-if="entry.kind === 'tool-details'">
@@ -142,7 +149,7 @@ function collapseFromBottom() {
             @toggle="toggleEntry(entry.id)"
           />
         </template>
-        <button v-if="showBottomCollapse" class="buddy-chat-activity-group__collapse buddy-chat-activity-row" type="button" @click="collapseFromBottom">
+        <button v-if="open && showBottomCollapse" class="buddy-chat-activity-group__collapse buddy-chat-activity-row" type="button" @click="collapseFromBottom">
           <DesktopIcon :component="ChevronUp20Regular" class="buddy-chat-activity-row__icon" aria-hidden="true" />
           {{ t('desktop.chat.activityCollapse') }}
         </button>

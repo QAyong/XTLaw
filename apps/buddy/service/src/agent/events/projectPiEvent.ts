@@ -9,6 +9,7 @@ import type { BuddyAssistantTextPhase } from '../../../../shared/runs/assistantT
 import type { BuddyToolPresentation } from '../../../../shared/runs/runEventPresentation'
 import type { BuddyRunProgress, BuddyRunRetry } from '../../../../shared/runs/runProgress'
 import type { ModelRequestFailureCode } from '../../providers/modelRequestFailure'
+import type { PiToolInputObservation } from './piToolInputProgress'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 
@@ -16,6 +17,7 @@ import { MAX_BUDDY_MESSAGE_TEXT_LENGTH } from '../../../../shared/conversation/b
 import { buddyAssistantTextPhaseSchema } from '../../../../shared/runs/assistantTextPhase'
 import { isToolFailureCode } from '../../../../shared/runs/toolFailure'
 import { normalizeModelRequestFailure } from '../../providers/modelRequestFailure'
+import { isAbandonedPiToolInput, observePiToolInput, PiToolInputProgress } from './piToolInputProgress'
 import {
   createBuddyRunOutputs,
   createBuddyToolPresentation,
@@ -66,6 +68,7 @@ export interface PiEventProjectionState {
   canonicalRoot?: string
   completedCommentaryBlockIndexes: Set<number>
   progress: BuddyRunProgress | null
+  toolInputs: PiToolInputProgress
   toolCalls: Map<string, ToolCallState>
 }
 
@@ -93,6 +96,7 @@ export function createPiEventProjectionState(
     canonicalRoot: options.canonicalRoot,
     completedCommentaryBlockIndexes: new Set(),
     progress: null,
+    toolInputs: new PiToolInputProgress(),
     toolCalls: new Map(),
   }
 }
@@ -106,15 +110,18 @@ export function projectPiEvent(
     case 'agent_start':
       return progressProjection(state, 'preparing')
     case 'agent_settled':
+      state.toolInputs.clear()
       return {
         ...progressProjection(state, 'idle', null, null),
         ...(event.aborted ? { failureCode: 'MODEL_REQUEST_ABORTED' as const } : {}),
       }
     case 'turn_start':
     case 'summarization_retry_attempt_start':
+      state.toolInputs.clear()
       return progressProjection(state, 'model_requesting', null, state.progress?.retry ? { ...state.progress.retry, retryAt: null } : null)
     case 'auto_retry_start':
     case 'summarization_retry_scheduled':
+      state.toolInputs.clear()
       return progressProjection(state, 'model_requesting', null, {
         attempt: event.attempt,
         maxAttempts: event.maxAttempts === Number.POSITIVE_INFINITY ? 'unlimited' : event.maxAttempts,
@@ -122,7 +129,7 @@ export function projectPiEvent(
       })
     case 'auto_retry_end':
     case 'summarization_retry_finished':
-      return progressProjection(state, state.progress?.phase ?? 'model_requesting', state.progress?.toolName ?? null, null)
+      return progressProjection(state, state.progress?.phase ?? 'model_requesting', state.progress?.toolName ?? null, null, state.progress?.toolInput)
     case 'compaction_start':
       return {
         events: [{
@@ -136,18 +143,8 @@ export function projectPiEvent(
       return projectMessageStart(event.message, state)
     case 'message_update': {
       const update = event.assistantMessageEvent
-      const projected = projectMessageUpdate(update, state)
-      if (
-        !state.progress?.retry
-        || (update.type !== 'thinking_delta' && update.type !== 'text_delta' && update.type !== 'toolcall_delta')
-        || !update.delta
-      ) {
-        return projected
-      }
-      return {
-        ...projected,
-        events: [...projected.events, ...progressProjection(state, state.progress.phase, null, null).events],
-      }
+      const input = observePiToolInput(update)
+      return input ? projectPiToolInput(input, state, now) : projectMessageUpdate(update, state)
     }
     case 'message_end':
       return projectMessageEnd(event.message, state)
@@ -384,6 +381,7 @@ function projectMessageStart(
     return { events: [] }
   const messageId = randomUUID()
   state.assistantMessageId = messageId
+  state.toolInputs.clear()
   state.completedCommentaryBlockIndexes.clear()
   return {
     events: [
@@ -401,15 +399,20 @@ function progressProjection(
   phase: BuddyRunProgress['phase'],
   toolName: string | null = null,
   retry: BuddyRunRetry | null = state.progress?.retry ?? null,
+  toolInput?: BuddyRunProgress['toolInput'],
 ): PiEventProjection {
   const progress: BuddyRunProgress = {
     phase,
     toolName: toolName?.slice(0, 256) || null,
     ...(retry ? { retry } : {}),
+    ...(toolInput ? { toolInput } : {}),
   }
   if (
     state.progress?.phase === progress.phase
     && state.progress.toolName === progress.toolName
+    && state.progress.toolInput?.toolCallId === toolInput?.toolCallId
+    && state.progress.toolInput?.target === toolInput?.target
+    && state.progress.toolInput?.argumentChars === toolInput?.argumentChars
     && state.progress.retry?.attempt === progress.retry?.attempt
     && state.progress.retry?.maxAttempts === progress.retry?.maxAttempts
     && state.progress.retry?.retryAt === progress.retry?.retryAt
@@ -422,12 +425,30 @@ function progressProjection(
   }
 }
 
+export function projectPiToolInput(
+  input: PiToolInputObservation,
+  state: PiEventProjectionState,
+  now: number,
+): PiEventProjection {
+  const recovering = Boolean(state.progress?.retry && (input.deltaChars || input.type === 'toolcall_end'))
+  const next = state.toolInputs.sample(input, now, state.canonicalRoot, recovering)
+  if (input.unusable && state.progress?.phase === 'tool_input_generating'
+    && state.progress.toolName === input.toolName && state.progress.toolInput?.toolCallId === input.toolCallId) {
+    return progressProjection(state, 'model_streaming', null, null)
+  }
+  return next
+    ? progressProjection(state, next.phase, next.toolName, recovering ? null : state.progress?.retry, next.toolInput)
+    : { events: [] }
+}
+
 function projectMessageUpdate(
   event: AssistantMessageEvent,
   state: PiEventProjectionState,
 ): PiEventProjection {
   const content = projectMessageContentUpdate(event, state)
   let phase: BuddyRunProgress['phase'] | null = null
+  if ((event.type === 'thinking_delta' || event.type === 'text_delta') && !event.delta)
+    return content
   switch (event.type) {
     case 'thinking_start':
     case 'thinking_delta':
@@ -443,13 +464,9 @@ function projectMessageUpdate(
     case 'text_end':
       phase = state.progress?.phase === 'model_responding' ? 'model_streaming' : null
       break
-    case 'toolcall_start':
-    case 'toolcall_delta':
-    case 'toolcall_end':
-      phase = 'preparing'
-      break
   }
-  return { events: [...content.events, ...(phase ? progressProjection(state, phase).events : [])] }
+  const retry = event.type === 'thinking_delta' || event.type === 'text_delta' ? null : state.progress?.retry
+  return { events: [...content.events, ...(phase ? progressProjection(state, phase, null, retry).events : [])] }
 }
 
 function projectMessageContentUpdate(
@@ -562,6 +579,7 @@ function projectAssistantMessageEnd(
 ): PiEventProjection {
   const messageId = state.assistantMessageId ?? randomUUID()
   state.assistantMessageId = null
+  state.toolInputs.clear()
   const textBlocks = message.content.flatMap((content, contentIndex) => (
     content.type === 'text'
       ? [{ content, contentIndex, phase: resolvePiTextPhase(content) }]
@@ -595,6 +613,7 @@ function projectAssistantMessageEnd(
   const failureCode = modelFailure?.code
     ?? (message.stopReason === 'aborted' ? 'MODEL_REQUEST_ABORTED' : undefined)
   const stopReason = normalizeStopReason(message.stopReason)
+  const abandonedInput = isAbandonedPiToolInput(state.progress, message)
   return {
     events: [
       ...missingTextBlockEvents,
@@ -612,6 +631,7 @@ function projectAssistantMessageEnd(
         },
         type: 'message.completed',
       },
+      ...(abandonedInput ? progressProjection(state, 'idle', null, null).events : []),
     ],
     ...(failureCode ? { failureCode } : {}),
     ...(modelFailure?.message ? { failureMessage: modelFailure.message } : {}),

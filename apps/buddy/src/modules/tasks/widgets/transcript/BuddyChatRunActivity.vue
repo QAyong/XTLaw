@@ -33,7 +33,7 @@ const duration = computed(() => formatChatRunDuration(props.turn.startedAt, prop
   </div>
   <BuddyChatActorActivity v-else-if="executionGroup && (executionGroup.root.waitingFor === 'user_answer' || executionGroup.root.questions.some(question => question.open && question.audience === 'user'))" :execution="executionGroup.root" :language="language" :now="now" :stopping="stopping" class="pb-[var(--buddy-chat-gap-turn)]" />
   <div v-else-if="activity" class="buddy-chat-run-activity" :class="{ 'is-retrying': activity.retry }">
-    <BuddyChatActivityStatus :label="activity.label" :warning="activity.warning" :active="activity.active">
+    <BuddyChatActivityStatus :label="activity.phaseLabel ?? activity.label" :warning="activity.warning" :active="activity.active">
       <template #icon>
         <DesktopIcon :component="Clock20Regular" class="buddy-chat-run-activity__waiting" aria-hidden="true" />
       </template>
@@ -51,7 +51,7 @@ const duration = computed(() => formatChatRunDuration(props.turn.startedAt, prop
         <span class="buddy-chat-run-activity__retry-separator" aria-hidden="true" />
         <span class="buddy-chat-run-activity__duration" aria-live="off">{{ t('desktop.chat.retryElapsed', { duration }) }}</span>
       </span>
-      <span v-else class="buddy-chat-run-activity__duration" aria-live="off">{{ duration }}</span>
+      <span v-else class="buddy-chat-run-activity__duration" aria-live="off">{{ t('desktop.chat.retryElapsed', { duration }) }}</span>
     </BuddyChatActivityStatus>
   </div>
 </template>

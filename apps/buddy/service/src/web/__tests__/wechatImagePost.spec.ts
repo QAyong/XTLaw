@@ -56,7 +56,10 @@ describe('wechat image post', () => {
     try {
       const options: WebCapabilityOptions = {
         paths: new BuddyDataPaths(root),
-        models: { getAuth: async () => undefined },
+        models: {
+          completeSimple: async () => { throw new Error('Unexpected native search') },
+          getAuth: async () => undefined,
+        },
         settings: { get: () => structuredClone(DEFAULT_WEB_SETTINGS), getTavilyKey: async () => null },
         host: {
           authorize: async () => {},

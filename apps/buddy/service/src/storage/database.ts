@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync as NodeDatabaseSync } from 'node:sqlite'
 import { isAsyncFunction } from 'node:util/types'
 import { completeClassifierModelTypeSchema } from './migrations/classifierModelTypeSchema'
+import { completeMutationCallIdentitySchema } from './migrations/mutationCallIdentitySchema'
 import { completeProviderAuthenticationSchema } from './migrations/providerAuthenticationSchema'
 import { BUDDY_V15_CAPABILITY_OVERRIDES_SCHEMA_SQL, BUDDY_V15_CATALOG_MODEL_ID_SCHEMA_SQL, BUDDY_V15_CATALOG_SELECTION_SCHEMA_SQL, BUDDY_V15_PROVIDER_INSTANCES_SCHEMA_SQL, BUDDY_V15_REQUEST_HEADERS_SCHEMA_SQL } from './migrations/v15ModelServices'
 import { BUDDY_RUN_EVENT_CHECKPOINT_TRIGGER_NAMES } from './migrations/v23RunEventCheckpoints'
@@ -170,6 +171,7 @@ function migrateBuddyDatabase(database: DatabaseSync, currentVersion: number): v
   }
   completeProviderAuthenticationSchema(database)
   completeClassifierModelTypeSchema(database)
+  completeMutationCallIdentitySchema(database)
   assertCurrentSchema(database)
 }
 
@@ -283,6 +285,14 @@ export class BuddyTransactionUncertainError extends Error {
     super('Storage transaction outcome requires verification on a new connection', { cause })
     this.name = 'BuddyTransactionUncertainError'
   }
+}
+
+export function assertCommittedRead(database: DatabaseSync): void {
+  const blocked = blockedConnections.get(database)
+  if (blocked)
+    throw blocked
+  if (database.isTransaction)
+    throw new Error('Committed state cannot be queried from an active transaction')
 }
 
 export function withTransaction<T>(database: DatabaseSync, operation: () => T): T {

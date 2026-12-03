@@ -1,6 +1,7 @@
 import type { ExecutionGroups } from '../executions/executionGroups'
 import type { ChatTranscriptAgentTurnRow, ChatTranscriptMessageRow, ChatTranscriptRow } from './chatTranscriptTypes'
 
+import { hasIncompleteExecutionHistory } from '../executions/executionGroups'
 export interface ChatTranscriptContinuation {
   precedingAssistantRunId: string | null
 }
@@ -89,7 +90,7 @@ export function presentChatTranscript(rows: readonly ChatTranscriptRow[], execut
     if (row.kind !== 'message' || !row.message.runId)
       continue
     const execution = executions?.byRun.get(row.message.runId)
-    if (execution?.kind === 'actor_child' && (execution.toolCount > 0 || execution.status === 'failed' || execution.cleanup === 'degraded'))
+    if (execution?.kind === 'actor_child' && (execution.toolCount > 0 || execution.status === 'failed' || hasIncompleteExecutionHistory(execution)))
       actorMessages.set(row.message.runId, row)
   }
   for (const [runId, row] of actorMessages)

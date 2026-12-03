@@ -3,6 +3,7 @@ import type { LocalRunTokenUsage } from '../../../shared/usage/runTokenUsage'
 import type { BuddyRunEvent } from '../events/BuddyRunEvent'
 import type { MessageRecord } from './conversationHistoryRepository'
 import type { RunRow } from './runRecord'
+import { createInterruptedToolEvidenceReader } from '../changes/interruptedToolEvidence'
 import { createConversationPublicationRepository } from './conversationPublicationRepository'
 import { createExecutionWorkRepository } from './executionWorkRepository'
 import { toRunRecord } from './runRecord'
@@ -11,6 +12,7 @@ export function createConversationTreeRepository(database: DatabaseSync) {
   const bind = database.prepare('INSERT INTO conversation_pi_trees (conversation_id, session_file, root_entry_id) VALUES (?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET session_file = excluded.session_file, root_entry_id = excluded.root_entry_id')
   return {
     ...createConversationTreeReader(database),
+    readInterruptedToolEvidence: createInterruptedToolEvidenceReader(database),
     findWork: createExecutionWorkRepository(database).find,
     ...createConversationPublicationRepository(database),
     bind: (conversationId: string, sessionFile: string, rootEntryId: string) => {

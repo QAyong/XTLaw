@@ -397,7 +397,6 @@ function openDetailChanges(id: string) {
       <footer v-show="composerVisible" ref="composerDockRef" class="desktop-chat-page__composer-dock" :data-composer-placement="composerVisible ? detailVisible && !foreignDetail ? 'detail' : 'bottom' : 'hidden'">
         <div class="desktop-chat-page__composer-stack">
           <DesktopTaskNotices
-            :change-recovery="workspace.changeRecovery"
             :execution="workspace.execution"
             :language="language"
             :restoration="workspace.restoration"

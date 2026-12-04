@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { convertToPng } from '@earendil-works/pi-coding-agent'
 import { publicWebUrl, readResponseBytes } from '../../../platform/network/publicWebTransport'
 import { WebError } from '../../../shared/network/webProtocol'
 import { ImageGenerationError } from './ImageGenerationGateway'
@@ -9,6 +10,7 @@ const MAX_RESPONSE_BYTES = Math.ceil(MAX_GENERATED_IMAGE_BYTES * 4 / 3) + 2 * 10
 const MAX_IMAGE_URL_LENGTH = 8192
 const MAX_IMAGE_URL_REDIRECTS = 3
 const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+const JPEG_DATA_URL_PREFIX = /^data:image\/(?:jpeg|jpg);base64,/i
 
 export async function* readResponseChunks(response: Response, signal: AbortSignal): AsyncGenerator<string> {
   if (!response.body) {
@@ -62,6 +64,13 @@ export function decodePng(value: string): Uint8Array {
   return assertPng(new Uint8Array(Buffer.from(value, 'base64')))
 }
 
+export async function decodeGeneratedImageBase64(value: string, signal: AbortSignal): Promise<Uint8Array> {
+  const normalized = JPEG_DATA_URL_PREFIX.test(value.trim()) ? value.trim().replace(JPEG_DATA_URL_PREFIX, '') : value
+  if (!/^[A-Z0-9+/]*={0,2}$/i.test(normalized))
+    throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
+  return normalizeGeneratedImageBytes(new Uint8Array(Buffer.from(normalized, 'base64')), signal)
+}
+
 export function readProviderImageItem(result: unknown): { b64_json?: string, url?: string } | undefined {
   if (!result || typeof result !== 'object' || !('data' in result) || !Array.isArray(result.data) || result.data.length !== 1)
     return undefined
@@ -99,12 +108,16 @@ export async function readGeneratedImageUrl(fetch: typeof globalThis.fetch, valu
       current = imageUrl(new URL(location, current).toString())
       continue
     }
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
       throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
+    }
     const declaredLength = Number(response.headers.get('content-length'))
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_GENERATED_IMAGE_BYTES)
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_GENERATED_IMAGE_BYTES) {
+      await response.body?.cancel().catch(() => {})
       throw new ImageGenerationError('IMAGE_GENERATION_RESPONSE_TOO_LARGE')
-    return assertPng(await readImageBytes(response))
+    }
+    return normalizeGeneratedImageBytes(await readImageBytes(response, signal), signal)
   }
   throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
 }
@@ -122,21 +135,43 @@ function imageUrl(value: string): string {
   }
 }
 
-function assertPng(bytes: Uint8Array): Uint8Array {
-  if (
-    bytes.byteLength > MAX_GENERATED_IMAGE_BYTES
-    || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)
-  ) {
+function isPngSignature(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= PNG_SIGNATURE.byteLength && PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)
+}
+
+function isJpeg(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 3 && bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF
+}
+
+async function normalizeGeneratedImageBytes(bytes: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
+  if (bytes.byteLength > MAX_GENERATED_IMAGE_BYTES)
+    throw new ImageGenerationError('IMAGE_GENERATION_RESPONSE_TOO_LARGE')
+  if (isPngSignature(bytes))
+    return Buffer.isBuffer(bytes) ? new Uint8Array(bytes) : bytes
+  if (!isJpeg(bytes))
     throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
-  }
+  signal.throwIfAborted()
+  const converted = await convertToPng(Buffer.from(bytes).toString('base64'), 'image/jpeg')
+  signal.throwIfAborted()
+  if (!converted || converted.mimeType !== 'image/png')
+    throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
+  return assertPng(new Uint8Array(Buffer.from(converted.data, 'base64')))
+}
+
+function assertPng(bytes: Uint8Array): Uint8Array {
+  if (bytes.byteLength > MAX_GENERATED_IMAGE_BYTES)
+    throw new ImageGenerationError('IMAGE_GENERATION_RESPONSE_TOO_LARGE')
+  if (!isPngSignature(bytes))
+    throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
   return Buffer.isBuffer(bytes) ? new Uint8Array(bytes) : bytes
 }
 
-async function readImageBytes(response: Response): Promise<Uint8Array> {
+async function readImageBytes(response: Response, signal: AbortSignal): Promise<Uint8Array> {
   try {
-    return await readResponseBytes(response, MAX_GENERATED_IMAGE_BYTES)
+    return await readResponseBytes(response, MAX_GENERATED_IMAGE_BYTES, signal)
   }
   catch (cause) {
+    signal.throwIfAborted()
     if (cause instanceof WebError && cause.code === 'WEB_RESPONSE_TOO_LARGE')
       throw new ImageGenerationError('IMAGE_GENERATION_RESPONSE_TOO_LARGE', { cause })
     throw cause

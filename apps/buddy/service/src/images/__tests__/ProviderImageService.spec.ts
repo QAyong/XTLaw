@@ -1,6 +1,7 @@
 import type { ProviderService } from '../../providers/ProviderService'
 import type { ImageGenerationInput } from '../ImageGenerationGateway'
 import { Buffer } from 'node:buffer'
+import { PhotonImage } from '@silvia-odwyer/photon-node'
 import { Check } from 'typebox/value'
 import { describe, expect, it } from 'vitest'
 import { createImageGenerationParameters } from '../imageGenerationToolParameters'
@@ -42,6 +43,16 @@ function fixture(baseUrl: string, respond?: (url: string, init: RequestInit | un
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+}
+
+function jpegBytes(): Uint8Array {
+  const image = new PhotonImage(Uint8Array.from([255, 0, 0, 255]), 1, 1)
+  try {
+    return image.get_bytes_jpeg(90)
+  }
+  finally {
+    image.free()
+  }
 }
 
 describe('provider image protocols', () => {
@@ -185,14 +196,56 @@ describe('provider image protocols', () => {
   })
 
   it('rejects an oversized or non-png downloaded image without saving it', async () => {
-    const oversized = fixture('https://images.example/v1', url => url.endsWith('/images/generations')
-      ? jsonResponse({ data: [{ url: 'https://cdn.example/big.png' }] })
-      : new Response(png, { headers: { 'content-length': String(33 * 1024 * 1024) } }))
+    let oversizedCancelled = false
+    const oversized = fixture('https://images.example/v1', (url) => {
+      if (url.endsWith('/images/generations'))
+        return jsonResponse({ data: [{ url: 'https://cdn.example/big.png' }] })
+      return new Response(new ReadableStream({
+        cancel() { oversizedCancelled = true },
+      }), { headers: { 'content-length': String(33 * 1024 * 1024) } })
+    })
     await expect(oversized.service.generate(providerId, modelId, input())).rejects.toMatchObject({ code: 'IMAGE_GENERATION_RESPONSE_TOO_LARGE' })
+    expect(oversizedCancelled).toBe(true)
     const invalid = fixture('https://images.example/v1', url => url.endsWith('/images/generations')
       ? jsonResponse({ data: [{ url: 'https://cdn.example/note.txt' }] })
       : new Response('not a png'))
     await expect(invalid.service.generate(providerId, modelId, input())).rejects.toMatchObject({ code: 'IMAGE_GENERATION_INVALID_RESPONSE' })
+  })
+
+  it('normalizes jpeg payloads from both b64_json and downloaded urls into png', async () => {
+    const jpeg = jpegBytes()
+    const fromB64 = fixture('https://images.example/v1', () => jsonResponse({ data: [{ b64_json: `data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}` }] }))
+    const b64Result = await fromB64.service.generate(providerId, modelId, input())
+    expect(b64Result.images[0]!.mimeType).toBe('image/png')
+    expect(Buffer.from(b64Result.images[0]!.bytes.subarray(0, 8))).toEqual(png.subarray(0, 8))
+
+    const fromUrl = fixture('https://images.example/v1', url => url.endsWith('/images/generations')
+      ? jsonResponse({ data: [{ url: 'https://cdn.example/teapot.jpg' }] })
+      : new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } }))
+    const urlResult = await fromUrl.service.generate(providerId, modelId, input())
+    expect(urlResult.images[0]!.mimeType).toBe('image/png')
+    expect(Buffer.from(urlResult.images[0]!.bytes.subarray(0, 8))).toEqual(png.subarray(0, 8))
+  })
+
+  it('aborts an in-flight downloaded image stream when the signal cancels', async () => {
+    const abort = new AbortController()
+    let streamCancelled = false
+    const f = fixture('https://images.example/v1', (url) => {
+      if (url.endsWith('/images/generations'))
+        return jsonResponse({ data: [{ url: 'https://cdn.example/slow.png' }] })
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(png.subarray(0, 8))
+        },
+        cancel() {
+          streamCancelled = true
+        },
+      }))
+    })
+    const pending = f.service.generate(providerId, modelId, input({ signal: abort.signal }))
+    setTimeout(() => abort.abort(new DOMException('Aborted', 'AbortError')), 10)
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(streamCancelled).toBe(true)
   })
 
   it('retries once without response_format when that parameter is rejected', async () => {
@@ -206,6 +259,27 @@ describe('provider image protocols', () => {
     expect(result.responseId).toBe('req_retry')
     expect(JSON.parse(f.requests[1]!.body as string)).not.toHaveProperty('response_format')
     expect(f.requests).toHaveLength(2)
+  })
+
+  it('retries once when the service rejects output_format with 400 or 422', async () => {
+    const f = fixture('https://images.example/v1', (_url, init) => {
+      const requested = JSON.parse(String(init?.body)) as { output_format?: string }
+      if (requested.output_format)
+        return jsonResponse({ error: { code: 'unknown_parameter', param: 'output_format', message: 'Unknown parameter: output_format.' } }, 422)
+      return jsonResponse({ data: [{ b64_json: png.toString('base64') }] }, 200, { 'x-request-id': 'req_output_format' })
+    })
+    const result = await f.service.generate(providerId, modelId, input())
+    expect(result.responseId).toBe('req_output_format')
+    expect(f.requests).toHaveLength(2)
+    const retried = JSON.parse(f.requests[1]!.body as string) as Record<string, unknown>
+    expect(retried).not.toHaveProperty('output_format')
+    expect(retried).toHaveProperty('response_format', 'b64_json')
+
+    const serverError = fixture('https://images.example/v1', () => jsonResponse({
+      error: { code: 'unknown_parameter', param: 'output_format', message: 'Unknown parameter: output_format.' },
+    }, 500))
+    await expect(serverError.service.generate(providerId, modelId, input())).rejects.toMatchObject({ code: 'IMAGE_GENERATION_FAILED' })
+    expect(serverError.requests).toHaveLength(1)
   })
 
   it('extracts a known rejected parameter without exposing provider response prose', () => {

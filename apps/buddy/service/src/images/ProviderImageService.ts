@@ -4,7 +4,7 @@ import { imageOutputOptionsSchema } from '../../../shared/images/imagePreference
 import { ImageGenerationError } from './ImageGenerationGateway'
 import { supportsImageRequest } from './imageGenerationSupport'
 import { imageHttpFailure, imageResponseDiagnostic, imageTransportFailure } from './imageHttpDiagnostic'
-import { decodePng, readBoundedResponse, readGeneratedImageUrl, readProviderImageItem } from './imageResponseBody'
+import { decodeGeneratedImageBase64, readBoundedResponse, readGeneratedImageUrl, readProviderImageItem } from './imageResponseBody'
 import { resolveProviderImageAdapter } from './providerImageAdapters'
 
 export class ProviderImageService {
@@ -54,22 +54,27 @@ export class ProviderImageService {
     }
     const endpoint = `${request.baseUrl.replace(/\/+$/, '')}/${prepared.path}`
     const diagnostic: ImageGenerationErrorDiagnostic = { stage: 'submitting', localRequestId: input.requestId }
-    const fallbackBody = omitResponseFormat(body)
     await input.onSubmitting?.()
     input.signal.throwIfAborted()
     try {
       let payload = body
-      let usedFallback = false
+      const omittedParameters = new Set<'response_format' | 'output_format'>()
       while (true) {
-        const response = await this.fetch(endpoint, { method: 'POST', headers, body: payload, signal: input.signal, redirect: 'error' })
         clearResponseDiagnostic(diagnostic)
+        diagnostic.stage = 'submitting'
+        const response = await this.fetch(endpoint, { method: 'POST', headers, body: payload, signal: input.signal, redirect: 'error' })
         Object.assign(diagnostic, imageResponseDiagnostic(response))
         if (!response.ok) {
           const failure = await imageHttpFailure(response, input.signal)
-          if (!usedFallback && fallbackBody !== undefined && failure.diagnostic?.providerParameter === 'response_format') {
-            payload = fallbackBody
-            usedFallback = true
-            continue
+          const rejected = failure.diagnostic?.providerParameter
+          const outputFormatRejected = rejected === 'output_format' && [400, 422].includes(response.status)
+          if ((rejected === 'response_format' || outputFormatRejected) && !omittedParameters.has(rejected)) {
+            const nextPayload = omitBodyParameter(payload, rejected)
+            if (nextPayload !== undefined) {
+              omittedParameters.add(rejected)
+              payload = nextPayload
+              continue
+            }
           }
           throw failure
         }
@@ -85,7 +90,7 @@ export class ProviderImageService {
         }
         const image = readProviderImageItem(JSON.parse(await readBoundedResponse(response, input.signal)))
         if (image?.b64_json)
-          return { images: [{ bytes: decodePng(image.b64_json), mimeType: 'image/png' }], responseId }
+          return { images: [{ bytes: await decodeGeneratedImageBase64(image.b64_json, input.signal), mimeType: 'image/png' }], responseId }
         if (image?.url)
           return { images: [{ bytes: await readGeneratedImageUrl(this.fetch, image.url, input.signal), mimeType: 'image/png' }], responseId }
         throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
@@ -109,19 +114,19 @@ function clearResponseDiagnostic(diagnostic: ImageGenerationErrorDiagnostic) {
   delete diagnostic.responseId
 }
 
-function omitResponseFormat(body: string | FormData): string | FormData | undefined {
+function omitBodyParameter(body: string | FormData, parameter: 'response_format' | 'output_format'): string | FormData | undefined {
   if (typeof body === 'string') {
     const parsed = JSON.parse(body) as Record<string, unknown>
-    if (!Object.hasOwn(parsed, 'response_format'))
+    if (!Object.hasOwn(parsed, parameter))
       return undefined
-    delete parsed.response_format
+    delete parsed[parameter]
     return JSON.stringify(parsed)
   }
-  if (!body.has('response_format'))
+  if (!body.has(parameter))
     return undefined
   const copy = new FormData()
   for (const [key, value] of body.entries()) {
-    if (key !== 'response_format')
+    if (key !== parameter)
       copy.append(key, value)
   }
   return copy

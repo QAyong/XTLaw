@@ -234,7 +234,7 @@ export default {
   'desktop.context.browserPickHint': 'Select element',
   'desktop.context.browserPickElement': 'Select element',
   'desktop.context.browserCancelPick': 'Cancel selection (Esc)',
-  'desktop.context.browserPickUnavailable': 'Cannot add reference. Open a writable conversation and select an element in the main document again.',
+  'desktop.context.browserPickUnavailable': 'Could not select a page element. Make sure the page is interactive and select an element in the main document.',
   'desktop.context.browserResponsive': 'Responsive preview',
   'desktop.context.browserViewportWidth': 'Width (px)',
   'desktop.context.browserViewportHeight': 'Height (px)',

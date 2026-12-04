@@ -232,7 +232,7 @@ export default {
   'desktop.context.browserPickHint': '点击元素',
   'desktop.context.browserPickElement': '选择元素',
   'desktop.context.browserCancelPick': '取消选择（Esc）',
-  'desktop.context.browserPickUnavailable': '无法引用：请打开可接收引用的对话，并重新选择主文档中的元素',
+  'desktop.context.browserPickUnavailable': '当前无法选择网页元素，请确认页面可交互并选择主文档中的元素',
   'desktop.context.browserResponsive': '响应式预览',
   'desktop.context.browserViewportWidth': '宽度（px）',
   'desktop.context.browserViewportHeight': '高度（px）',

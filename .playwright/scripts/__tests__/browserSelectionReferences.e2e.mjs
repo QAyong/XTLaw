@@ -42,6 +42,14 @@ test('browser button picks a typed element without clicking the page, cancels sa
     async function waitPicker() {
       await expect(pick).toHaveAttribute('aria-pressed', 'true')
     }
+    const surface = page.getByTestId('browser-guest-surface')
+    await pick.hover()
+    const pickTooltip = page.getByRole('tooltip').filter({ hasText: '选择元素' }).first()
+    await expect(pickTooltip).toBeVisible()
+    const [tooltipBox, surfaceBox] = await Promise.all([pickTooltip.boundingBox(), surface.boundingBox()])
+    expect(tooltipBox).not.toBeNull()
+    expect(surfaceBox).not.toBeNull()
+    expect(tooltipBox.y + tooltipBox.height).toBeLessThanOrEqual(surfaceBox.y)
     await pick.click()
     await waitPicker()
     await nativePoint('#target')
@@ -106,11 +114,12 @@ test('browser button picks a typed element without clicking the page, cancels sa
       const guest = webContents.getAllWebContents().find(contents => contents.getType() === 'webview' && contents.getURL() === url)
       await guest.executeJavaScript('document.querySelector("#target").textContent="New snapshot for one target"')
     }, url)
+    await pick.hover()
+    await expect(pickTooltip).toBeVisible()
     await pick.click()
     await waitPicker()
     const anchor = await nativePoint('#target')
     const menu = page.locator('.resource-selection-menu.n-dropdown:visible')
-    const surface = page.getByTestId('browser-guest-surface')
     async function checkMenuPosition(point) {
       const viewport = await surface.boundingBox()
       const box = await menu.boundingBox()

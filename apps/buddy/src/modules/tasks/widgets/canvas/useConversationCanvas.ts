@@ -44,6 +44,7 @@ export function useConversationCanvas(options: {
   let scope = ''
   let applying = false
   let needsFit = true
+  let lastViewport: { width: number, height: number } | undefined
   let preferReadableScale = false
   let focusAfterUpdate: string | null = null
   let zoomFrame = 0
@@ -134,10 +135,7 @@ export function useConversationCanvas(options: {
     const controls = options.controls.value?.getBoundingClientRect()
     const right = controls ? controls.right - container.left + 24 : 32
     const below = controls ? controls.bottom - container.top + 24 : 32
-    const rawBottomInset = options.bottomInset?.value ?? 0
-    const bottom = rawBottomInset > 0
-      ? Math.min(Math.max(32, container.height * 0.45), rawBottomInset + 20)
-      : 32
+    const bottom = bottomClearance(container.height)
     const areas = [
       { x: right, y: 32, width: Math.max(80, container.width - right - 32), height: Math.max(80, container.height - 32 - bottom) },
       { x: 32, y: below, width: Math.max(80, container.width - 64), height: Math.max(80, container.height - below - bottom) },
@@ -157,6 +155,11 @@ export function useConversationCanvas(options: {
         center(area.y, area.height, bounds.height * scale, preferredCenterY),
       )
     })
+  }
+
+  function bottomClearance(height: number) {
+    const inset = options.bottomInset?.value ?? 0
+    return inset > 0 ? Math.min(Math.max(32, height * 0.45), inset + 20) : 32
   }
 
   function syncSize(value: Graph) {
@@ -340,6 +343,16 @@ export function useConversationCanvas(options: {
         preferReadableScale = changingConversation
       }
     }
+    const container = options.container.value?.parentElement
+    if (container?.clientWidth && container.clientHeight) {
+      const viewport = { width: container.clientWidth, height: container.clientHeight - bottomClearance(container.clientHeight) }
+      // Fit again when the usable area shrinks, including when the floating input grows.
+      if (lastViewport && (viewport.width < lastViewport.width - 1 || viewport.height < lastViewport.height - 1)) {
+        needsFit = true
+        preferReadableScale = false
+      }
+      lastViewport = viewport
+    }
     if (needsFit) {
       fit()
       if (preferReadableScale && value.zoom() < 0.7) {
@@ -467,10 +480,8 @@ export function useConversationCanvas(options: {
     if (options.active.value)
       schedule()
   }, { flush: 'sync' })
-  useResizeObserver(options.container, () => {
-    if (needsFit || !minimap)
-      schedule()
-  })
+  useResizeObserver(options.container, schedule)
+  watch(() => options.bottomInset?.value, schedule, { flush: 'post' })
   onBeforeUnmount(() => {
     inputSurface?.removeEventListener('wheel', onWheel, true)
     inputSurface?.removeEventListener('pointerdown', onPointerDown, true)

@@ -1,5 +1,6 @@
 import type { LocalConversationBranch } from '@buddy-shared/conversation/conversationApi'
 import type { LocalConversationTree, LocalConversationTreeNode } from '@buddy-shared/conversation/conversationTree'
+import type { CanvasBranchActivation } from '../../../contracts'
 import { deferred } from '@buddy-tests/deferred'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, shallowRef } from 'vue'
@@ -45,7 +46,7 @@ function staleTree(): LocalConversationTree {
   }
 }
 
-function fixture(activateBranch: (branchId: string) => Promise<boolean>) {
+function fixture(activateBranch: (branchId: string) => Promise<CanvasBranchActivation>) {
   const scope = effectScope()
   scopes.push(scope)
   const activeConversationId = shallowRef<string | null>('conversation')
@@ -138,6 +139,91 @@ describe('conversation canvas branch navigation', () => {
     f.navigation.select(f.tree.value!.nodes.find(item => item.id === 'question:later')!)
     f.activeConversationId.value = 'another-conversation'
 
+    expect(f.navigation.status.value).toBeNull()
+    expect(f.navigation.blocksSend.value).toBe(false)
+  })
+
+  it('accepts a routed activation without changing the source branch and releases send protection', async () => {
+    const activation = deferred<void>()
+    const activateBranch = vi.fn(async () => {
+      await activation.promise
+      return 'routed' as const
+    })
+    const f = fixture(activateBranch)
+    f.navigation.select(f.tree.value!.nodes.find(item => item.id === 'answer:later')!)
+
+    expect(f.navigation.blocksSend.value).toBe(true)
+    expect(f.navigation.status.value).toEqual({ branchId: 'branch-root', nodeId: 'answer:later', state: 'pending' })
+    activation.resolve()
+    await vi.waitFor(() => expect(f.navigation.status.value).toBeNull())
+    expect(f.activeBranchId.value).toBe('branch-fork')
+    expect(f.navigation.blocksSend.value).toBe(false)
+    expect(activateBranch).toHaveBeenCalledExactlyOnceWith('branch-root')
+  })
+
+  it('keeps send protection when a local activation reports success without adopting the branch', async () => {
+    const activateBranch = vi.fn(async () => true)
+    const f = fixture(activateBranch)
+    f.navigation.select(f.tree.value!.nodes.find(item => item.id === 'answer:later')!)
+
+    await vi.waitFor(() => expect(f.navigation.status.value?.state).toBe('failed'))
+    expect(f.activeBranchId.value).toBe('branch-fork')
+    expect(f.navigation.blocksSend.value).toBe(true)
+  })
+
+  it('does not let a concurrent branch change satisfy a local activation', async () => {
+    const activation = deferred<void>()
+    const activateBranch = vi.fn(async () => {
+      await activation.promise
+      return true
+    })
+    const f = fixture(activateBranch)
+    f.navigation.select(f.tree.value!.nodes.find(item => item.id === 'answer:later')!)
+    await vi.waitFor(() => expect(activateBranch).toHaveBeenCalledTimes(1))
+    f.activeBranchId.value = 'branch-sibling'
+    activation.resolve()
+
+    await vi.waitFor(() => expect(f.navigation.status.value?.state).toBe('failed'))
+    expect(f.navigation.blocksSend.value).toBe(true)
+  })
+
+  it('ignores a routed result once a newer branch or another conversation is selected', async () => {
+    const firstActivation = deferred<void>()
+    const calls: string[] = []
+    let f: ReturnType<typeof fixture>
+    const activateBranch = vi.fn(async (branchId: string) => {
+      calls.push(branchId)
+      if (branchId === 'branch-root') {
+        await firstActivation.promise
+        return 'routed' as const
+      }
+      f.activeBranchId.value = branchId
+      return true
+    })
+    f = fixture(activateBranch)
+    const nodes = f.tree.value!.nodes
+    f.navigation.select(nodes.find(item => item.id === 'answer:later')!)
+    await vi.waitFor(() => expect(calls).toEqual(['branch-root']))
+    f.navigation.select(nodes.find(item => item.id === 'question:sibling')!)
+    expect(f.navigation.status.value).toEqual({ branchId: 'branch-sibling', nodeId: 'question:sibling', state: 'pending' })
+    expect(f.navigation.blocksSend.value).toBe(true)
+
+    firstActivation.resolve()
+    await vi.waitFor(() => expect(f.activeBranchId.value).toBe('branch-sibling'))
+    await vi.waitFor(() => expect(f.navigation.status.value).toBeNull())
+    expect(calls).toEqual(['branch-root', 'branch-sibling'])
+    expect(f.navigation.blocksSend.value).toBe(false)
+
+    const routedDuringConversationChange = deferred<void>()
+    activateBranch.mockImplementation(async () => {
+      await routedDuringConversationChange.promise
+      return 'routed'
+    })
+    f.navigation.select(nodes.find(item => item.id === 'answer:later')!)
+    await vi.waitFor(() => expect(activateBranch).toHaveBeenCalledTimes(3))
+    f.activeConversationId.value = 'another-conversation'
+    routedDuringConversationChange.resolve()
+    await vi.waitFor(() => expect(f.navigation.isSwitching.value).toBe(false))
     expect(f.navigation.status.value).toBeNull()
     expect(f.navigation.blocksSend.value).toBe(false)
   })

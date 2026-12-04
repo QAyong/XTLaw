@@ -5,7 +5,7 @@ import type { LocalTurnStart } from '@buddy-shared/conversation/chatApi'
 import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
 import type { LocalConversationBranch } from '@buddy-shared/conversation/conversationApi'
 import type { LocalRun } from '@buddy-shared/runs/runApi'
-import type { OpenTaskBranch } from '../../contracts'
+import type { CanvasBranchActivation, OpenTaskBranch } from '../../contracts'
 import type { ComposerTarget } from '../composer/useComposerTarget'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { ChatComposerSubmitPayload } from '@/modules/prompt-input'
@@ -82,6 +82,15 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
   const canActivateBranch = computed(() => branchActionsReady.value && editingMessage.value === null)
 
   async function activateBranch(branchId: string, allowedOrBeside: (() => boolean) | boolean = () => canActivateBranch.value, beside = false) {
+    const result = await activateBranchResult(branchId, allowedOrBeside, beside)
+    return result === true || result === 'routed'
+  }
+
+  function activateCanvasBranch(branchId: string): Promise<CanvasBranchActivation> {
+    return activateBranchResult(branchId)
+  }
+
+  async function activateBranchResult(branchId: string, allowedOrBeside: (() => boolean) | boolean = () => canActivateBranch.value, beside = false): Promise<CanvasBranchActivation> {
     const allowed = typeof allowedOrBeside === 'function' ? allowedOrBeside : () => canActivateBranch.value
     beside = typeof allowedOrBeside === 'boolean' ? allowedOrBeside : beside
     const conversationId = options.session.activeConversationId.value
@@ -107,7 +116,8 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
           return false
         // Closing the source pane waits for committed mutations, not for navigation itself.
         isMutatingBranch.value = false
-        return await options.openBranch(conversationId, branchId, { sourceBranchId, beside })
+        const opened = await options.openBranch(conversationId, branchId, { sourceBranchId, beside })
+        return opened ? 'routed' : false
       }
       catch (error) {
         if (options.session.isCurrent(generation, conversationId, sourceBranchId))
@@ -454,6 +464,7 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
 
   return {
     activateBranch,
+    activateCanvasBranch,
     cancelEditUserMessage,
     canActivateBranch: readonly(canActivateBranch),
     canMutateBranch: readonly(canMutateBranch),

@@ -75,7 +75,7 @@ const canvasBranchNavigation = useConversationCanvasBranchNavigation({
   activeConversationId: computed(() => props.workspace.session.activeConversationId.value),
   branches: computed(() => props.workspace.transcript.branches.value),
   tree: computed(() => props.workspace.tree.data.value),
-  activateBranch: branchId => props.workspace.transcript.activateBranch(branchId),
+  activateBranch: branchId => props.workspace.transcript.activateCanvasBranch(branchId),
 })
 const detailVisible = computed(() => props.viewMode === 'canvas' && nodeDetail.visible.value)
 const selectedNode = computed(() => {

@@ -496,6 +496,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   })
   const {
     activateBranch,
+    activateCanvasBranch,
     canActivateBranch,
     canMutateBranch,
     canSend,
@@ -812,6 +813,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     },
     transcript: {
       activateBranch,
+      activateCanvasBranch,
       branches: readonly(branches),
       changeSets: readonly(changeSets),
       hasOlderMessages: readonly(hasOlderMessages),

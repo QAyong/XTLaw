@@ -1,5 +1,6 @@
 import type { LocalConversationBranch } from '@buddy-shared/conversation/conversationApi'
 import type { LocalConversationTree, LocalConversationTreeNode } from '@buddy-shared/conversation/conversationTree'
+import type { CanvasBranchActivation } from '../../contracts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 interface ValueRef<T> {
@@ -18,7 +19,7 @@ export interface UseConversationCanvasBranchNavigationOptions {
   activeConversationId: ValueRef<string | null>
   branches: ValueRef<ReadonlyArray<LocalConversationBranch>>
   tree: ValueRef<LocalConversationTree | null>
-  activateBranch: (branchId: string) => Promise<boolean>
+  activateBranch: (branchId: string) => Promise<CanvasBranchActivation>
 }
 
 export function useConversationCanvasBranchNavigation(options: UseConversationCanvasBranchNavigationOptions) {
@@ -119,7 +120,13 @@ export function useConversationCanvasBranchNavigation(options: UseConversationCa
             continue
           if (queued)
             continue
-          status.value = activated && options.activeBranchId.value === request.branchId
+          if (activated === 'routed') {
+            if (options.activeBranchId.value !== request.branchId)
+              selectedNode.value = null
+            status.value = null
+            continue
+          }
+          status.value = activated === true && options.activeBranchId.value === request.branchId
             ? null
             : { branchId: request.branchId, nodeId: request.node.id, state: 'failed' }
         }

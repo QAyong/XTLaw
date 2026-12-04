@@ -136,6 +136,8 @@ export interface TaskWorkspaceSession {
 
 export type OpenTaskBranch = (conversationId: string, branchId: string, options: { sourceBranchId: string, editMessageId?: string, beside?: boolean }) => Promise<boolean>
 
+export type CanvasBranchActivation = boolean | 'routed'
+
 export interface TaskComposer {
   restoreHistoryInput: RestoreHistoryInput
   target: State<BuddyComposerDraftScope>
@@ -219,6 +221,7 @@ export interface TaskTranscript {
   runs: State<readonly LocalRun[]>
   timelineItems: State<readonly LocalConversationTimelineItem[]>
   activateBranch: (branchId: string, beside?: boolean) => Promise<boolean>
+  activateCanvasBranch: (branchId: string) => Promise<CanvasBranchActivation>
   loadOlderMessages: () => Promise<boolean>
 }
 

@@ -4,13 +4,43 @@ import fs from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect, test, useSyntheticCredentialStorage } from '../fixtures/electron.mjs'
+import { expect, test } from '../fixtures/electron.mjs'
 
 const oldOperation = '11111111-1111-4111-8111-111111111111'
 const deletedOperation = '22222222-2222-4222-8222-222222222222'
 const unrelatedOperation = '33333333-3333-4333-8333-333333333333'
 
-function seedRecovery(databasePath, { linkHistory = true, claim } = {}) {
+function nativeRecoveryFiles(home) {
+  const root = path.resolve(home, 'mutation-fixtures', 'shared')
+  return {
+    report: path.join(root, 'report.md'),
+    notes: path.join(root, 'notes.md'),
+  }
+}
+
+function assertNativeRecoveryPath(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file))
+    throw new Error(`Recovery fixture path must be a native absolute path: ${file}`)
+  if (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(file))
+    throw new Error(`Recovery fixture path must be a Windows drive path: ${file}`)
+}
+
+async function whenLocalRuntimeReady(page) {
+  await expect.poll(async () => (await page.evaluate(() => window.lexoraDesktop.localChat.runtime.getStatus())).status, { timeout: 45000 }).toBe('ready')
+}
+
+async function initializeRecoveryDatabase(instance) {
+  const { page } = await instance.launch()
+  await whenLocalRuntimeReady(page)
+  await page.evaluate(async () => {
+    await window.lexoraDesktop.localChat.buddies.list()
+  })
+  await instance.stop()
+}
+
+function seedRecovery(databasePath, { linkHistory = true, claim, files } = {}) {
+  assertNativeRecoveryPath(files?.report)
+  assertNativeRecoveryPath(files?.notes)
   const database = new DatabaseSync(databasePath)
   const now = '2026-10-15T00:00:00.000Z'
   try {
@@ -23,9 +53,9 @@ function seedRecovery(databasePath, { linkHistory = true, claim } = {}) {
       database.prepare('UPDATE execution_state SET cleanup_state = ? WHERE run_id = ?').run(id === 'blocked' ? 'clean' : 'degraded', `run-${id}`)
     }
     for (const [id, runId, resource] of [
-      [oldOperation, 'run-source', '/example/shared/report.md'],
-      [deletedOperation, 'deleted-run', '/example/shared/notes.md'],
-      [unrelatedOperation, 'run-unrelated', '/example/shared/report.md'],
+      [oldOperation, 'run-source', files.report],
+      [deletedOperation, 'deleted-run', files.notes],
+      [unrelatedOperation, 'run-unrelated', files.report],
     ]) {
       database.prepare(`INSERT INTO run_mutation_leases (invocation_id, run_id, segment_id, claims_json, status, reason, created_at, updated_at, lifetime)
         VALUES (?, ?, ?, ?, 'hazard', 'MUTATION_INTERRUPTED', ?, ?, 'external')`).run(id, runId, `segment-${id}`, JSON.stringify([id === oldOperation && claim ? claim : { kind: 'file', canonicalPath: resource }]), now, now)
@@ -70,9 +100,8 @@ async function expectNoMutationReview(page) {
 test('opening tasks linked by legacy evidence preserves history without creating a review or resolving the old operation', async ({ buddy }) => {
   const instance = await buddy.createInstance('mutation-recovery')
   const databasePath = path.join(instance.home, 'buddy/buddy.sqlite3')
-  await instance.launch()
-  await instance.stop()
-  seedRecovery(databasePath)
+  await initializeRecoveryDatabase(instance)
+  seedRecovery(databasePath, { files: nativeRecoveryFiles(instance.home) })
   const before = readRecovery(databasePath)
   expect(before.associations).toHaveLength(2)
   for (let start = 0; start < 2; start++) {
@@ -139,28 +168,20 @@ for (const claimKind of ['file', 'host']) {
     const workspace = path.join(instance.home, 'buddy/conversations/blocked/workspace')
     const target = path.join(workspace, 'report.md')
     try {
-      await instance.launch()
-      await instance.stop()
+      await initializeRecoveryDatabase(instance)
       await fs.mkdir(workspace, { recursive: true })
       seedRecovery(databasePath, {
         linkHistory: false,
         claim: claimKind === 'host' ? { kind: 'host' } : { kind: 'file', canonicalPath: target },
+        files: nativeRecoveryFiles(instance.home),
       })
       let desktop = await instance.launch()
-      await useSyntheticCredentialStorage(desktop)
       let page = desktop.page
+      await whenLocalRuntimeReady(page)
       await page.evaluate(async (baseUrl) => {
         const api = window.lexoraDesktop.localChat
         const providers = api.providers
-        await providers.upsertCustom({ id: 'recovery-fixture', displayName: 'Recovery fixture', api: 'openai-completions', baseUrl, enabled: true, models: [{ id: 'recovery-fixture', name: 'Recovery fixture', input: ['text'], reasoning: false, contextWindow: 128000, maxTokens: 1024 }] })
-        const stop = providers.onAuthChallenge((challenge) => {
-          if (challenge.providerId === 'recovery-fixture' && challenge.type === 'secret')
-            void providers.respondToAuth(challenge.challengeId, 'offline-fixture-key')
-        })
-        try {
-          await providers.login('recovery-fixture', 'api_key')
-        }
-        finally { stop() }
+        await providers.upsertCustom({ id: 'recovery-fixture', displayName: 'Recovery fixture', api: 'openai-completions', baseUrl, enabled: true, authentication: 'none', models: [{ id: 'recovery-fixture', name: 'Recovery fixture', input: ['text'], reasoning: false, contextWindow: 128000, maxTokens: 1024 }] })
         await providers.setDefaultModel({ providerId: 'recovery-fixture', modelId: 'recovery-fixture', reasoning: null })
         const { defaultBuddyId } = await api.buddies.list()
         await api.conversations.addMember('blocked', defaultBuddyId)
@@ -195,8 +216,8 @@ for (const claimKind of ['file', 'host']) {
       const requestCount = requests.length
       await instance.stop()
       desktop = await instance.launch()
-      await useSyntheticCredentialStorage(desktop)
       page = desktop.page
+      await whenLocalRuntimeReady(page)
       await openTask(page, 'blocked')
       await expect(page.locator('.buddy-chat-message.is-assistant').filter({ hasText: '本次写入已完成。' }).last()).toBeVisible()
       await expectNoMutationReview(page)

@@ -22,6 +22,7 @@ async function launch(buddy, url) {
       window.__previewState = value
     })
   })
+  await expect(page.locator('.desktop-workbench-area__tasks .tiptap:visible').first()).toBeVisible()
   await page.keyboard.press('Control+Shift+P')
   await page.getByPlaceholder('输入命令名称').fill('浏览器')
   await page.getByPlaceholder('输入命令名称').press('Enter')

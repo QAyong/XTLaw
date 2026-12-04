@@ -50,7 +50,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  activateBranch: [branchId: string]
+  activateBranch: [branchId: string, beside?: boolean]
   openArtifact: [artifact: LocalArtifact]
   openChanges: [changeSetId: string]
   regenerate: [runId: string]
@@ -153,7 +153,7 @@ async function copyMessage() {
       :regenerate-target-key="turnResult ? `run-${turnResult.runId}` : undefined"
       :usage="turnUsage"
       :following-up="followingUp"
-      @activate-branch="emit('activateBranch', $event)"
+      @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
       @regenerate="regenerationRunId && emit('regenerate', regenerationRunId)"
       @followup="followupSourceId && emit('followup', followupSourceId)"
       @start-edit="emit('startEdit')"

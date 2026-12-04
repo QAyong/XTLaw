@@ -18,7 +18,7 @@ const props = defineProps<{
   usage: LocalRunTokenUsage | null
 }>()
 const emit = defineEmits<{
-  activateBranch: [branchId: string]
+  activateBranch: [branchId: string, beside?: boolean]
   regenerate: []
   followup: []
 }>()
@@ -41,7 +41,7 @@ const actions = computed(() => projectChatAgentTurnActions(props.turn, props.act
       :target-key="`run-${turn.runId}`"
       :usage="usage"
       :following-up="followingUp"
-      @activate-branch="emit('activateBranch', $event)"
+      @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
       @regenerate="emit('regenerate')"
       @followup="emit('followup')"
     />

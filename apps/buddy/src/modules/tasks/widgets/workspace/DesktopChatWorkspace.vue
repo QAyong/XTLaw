@@ -6,8 +6,8 @@ import type { BuddyChatMessageListHandle } from '../transcript/chatMessageViewpo
 import type { ChatWorkspaceEmits, ChatWorkspaceProps } from './typing'
 import { readBuddyUserMessageContent } from '@buddy-shared/conversation/buddyUserContent'
 import { conversationTreePreview } from '@buddy-shared/conversation/conversationTreePreview'
-import { useMessage } from 'naive-ui'
 import { useElementSize } from '@vueuse/core'
+import { useMessage } from 'naive-ui'
 import { computed, defineAsyncComponent, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
@@ -210,12 +210,6 @@ const quoteContextKey = computed(() => [props.workspace.session.activeConversati
 const quoteOwnerKey = computed(() => [quoteContextKey.value, props.viewMode, nodeDetail.visible.value, nodeDetail.target.value?.kind === 'question' ? nodeDetail.target.value.messageId : nodeDetail.target.value?.runId].join(':'))
 const quoteDisabled = computed(() => isLoading.value || props.workspace.execution.isSending.value || props.workspace.execution.isMutatingBranch.value)
 const hasQuestions = computed(() => props.workspace.questions.pending.value.length > 0 || props.workspace.questions.loadError.value)
-function openQuestionInChat() {
-  const request = props.workspace.questions.selected.value
-  if (request && !props.workspace.questions.expandedIds.value.has(request.id))
-    props.workspace.questions.toggleExpanded(request.id)
-  emit('showChat')
-}
 const canvasBottomInset = computed(() => canvasFloatingDock.value && composerVisible.value ? Math.round(composerDockHeight.value) : 0)
 const quoteNavigation = useChatQuoteNavigation({
   root: pageRef,
@@ -345,7 +339,7 @@ function openDetailChanges(id: string) {
           :followup-message-id="followup?.assistantMessageId"
           class="desktop-chat-page__messages"
           @retry-question="workspace.questions.retry"
-          @activate-branch="workspace.transcript.activateBranch"
+          @activate-branch="(branchId, beside) => workspace.transcript.activateBranch(branchId, beside)"
           @content-resize="viewport.handleContentResize"
           @edit-user-message="workspace.execution.editUserMessage"
           @open-artifact="emit('openArtifact', $event)"
@@ -425,7 +419,7 @@ function openDetailChanges(id: string) {
               :language="language"
             >
               <template v-if="hasQuestions" #accessory>
-                <BuddyUserQuestions class="mb-[0.55rem] max-h-[min(50cqh,calc(100cqh_-_12rem))]" :controller="workspace.questions" :language="language" :compact="viewMode === 'canvas'" @open="openQuestionInChat" />
+                <BuddyUserQuestions class="mb-[0.55rem] max-h-[min(50cqh,calc(100cqh_-_12rem))]" :controller="workspace.questions" :language="language" :initially-collapsed="viewMode === 'canvas'" />
               </template>
               <template #leadingContext>
                 <slot name="composerLeadingContext" />
@@ -583,7 +577,6 @@ function openDetailChanges(id: string) {
 .desktop-chat-page.is-canvas-floating-dock .desktop-chat-page__composer-wrapper :deep(.chat-message-queue) {
   box-shadow: var(--buddy-shadow-soft);
 }
-
 
 .desktop-chat-page__node-detail {
   display: flex;

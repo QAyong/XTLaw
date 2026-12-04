@@ -32,7 +32,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  activateBranch: [branchId: string]
+  activateBranch: [branchId: string, beside?: boolean]
   regenerate: []
   followup: []
   startEdit: []
@@ -147,41 +147,79 @@ async function copyContent() {
       {{ t('desktop.chat.followup') }}
     </NTooltip>
     <div v-if="branchNavigator" class="buddy-chat-action-toolbar__branch" role="group" :aria-label="t('desktop.chat.branchPosition', { index: branchNavigator.index, count: branchNavigator.count })">
-      <NTooltip placement="bottom">
-        <template #trigger>
-          <NButton
-            :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.previousBranchId"
-            class="buddy-icon-button buddy-chat-action-toolbar__branch-button"
-            quaternary
-            size="tiny"
-            :aria-label="t('desktop.chat.previousBranch')"
-            @click="emit('activateBranch', branchNavigator.previousBranchId!)"
-          >
-            <template #icon>
-              <DesktopIcon name="messageBranchPrevious" />
-            </template>
-          </NButton>
-        </template>
-        {{ t('desktop.chat.previousBranch') }}
-      </NTooltip>
+      <span class="buddy-chat-action-toolbar__branch-step">
+        <NTooltip placement="bottom">
+          <template #trigger>
+            <NButton
+              :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.previousBranchId"
+              class="buddy-icon-button buddy-chat-action-toolbar__branch-button"
+              quaternary
+              size="tiny"
+              :aria-label="t('desktop.chat.previousBranch')"
+              @click="emit('activateBranch', branchNavigator.previousBranchId!)"
+            >
+              <template #icon>
+                <DesktopIcon name="messageBranchPrevious" />
+              </template>
+            </NButton>
+          </template>
+          {{ t('desktop.chat.previousBranch') }}
+        </NTooltip>
+        <NTooltip v-if="branchNavigator.previousBranchId" placement="bottom">
+          <template #trigger>
+            <NButton
+              :disabled="branchActionsDisabled ?? actions.disabled"
+              class="buddy-icon-button buddy-chat-action-toolbar__branch-beside"
+              quaternary
+              size="tiny"
+              :aria-label="t('desktop.chat.openBranchBeside')"
+              @click="emit('activateBranch', branchNavigator.previousBranchId, true)"
+            >
+              <template #icon>
+                <DesktopIcon name="messageBranchPrevious" />
+              </template>
+            </NButton>
+          </template>
+          {{ t('desktop.chat.openBranchBeside') }}
+        </NTooltip>
+      </span>
       <span class="whitespace-nowrap">{{ branchNavigator.index }} / {{ branchNavigator.count }}</span>
-      <NTooltip placement="bottom">
-        <template #trigger>
-          <NButton
-            :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.nextBranchId"
-            class="buddy-icon-button buddy-chat-action-toolbar__branch-button"
-            quaternary
-            size="tiny"
-            :aria-label="t('desktop.chat.nextBranch')"
-            @click="emit('activateBranch', branchNavigator.nextBranchId!)"
-          >
-            <template #icon>
-              <DesktopIcon name="messageBranchNext" />
-            </template>
-          </NButton>
-        </template>
-        {{ t('desktop.chat.nextBranch') }}
-      </NTooltip>
+      <span class="buddy-chat-action-toolbar__branch-step">
+        <NTooltip placement="bottom">
+          <template #trigger>
+            <NButton
+              :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.nextBranchId"
+              class="buddy-icon-button buddy-chat-action-toolbar__branch-button"
+              quaternary
+              size="tiny"
+              :aria-label="t('desktop.chat.nextBranch')"
+              @click="emit('activateBranch', branchNavigator.nextBranchId!)"
+            >
+              <template #icon>
+                <DesktopIcon name="messageBranchNext" />
+              </template>
+            </NButton>
+          </template>
+          {{ t('desktop.chat.nextBranch') }}
+        </NTooltip>
+        <NTooltip v-if="branchNavigator.nextBranchId" placement="bottom">
+          <template #trigger>
+            <NButton
+              :disabled="branchActionsDisabled ?? actions.disabled"
+              class="buddy-icon-button buddy-chat-action-toolbar__branch-beside"
+              quaternary
+              size="tiny"
+              :aria-label="t('desktop.chat.openBranchBeside')"
+              @click="emit('activateBranch', branchNavigator.nextBranchId, true)"
+            >
+              <template #icon>
+                <DesktopIcon name="messageBranchNext" />
+              </template>
+            </NButton>
+          </template>
+          {{ t('desktop.chat.openBranchBeside') }}
+        </NTooltip>
+      </span>
     </div>
     <time
       v-if="actions.showTime && role === 'assistant'"
@@ -260,7 +298,13 @@ async function copyContent() {
   color: var(--buddy-accent-text);
 }
 
-.buddy-chat-action-toolbar__branch-button {
+.buddy-chat-action-toolbar__branch-step {
+  display: inline-flex;
+  align-items: center;
+}
+
+.buddy-chat-action-toolbar__branch-button,
+.buddy-chat-action-toolbar__branch-beside {
   width: 1.35rem;
   min-width: 1.35rem;
   height: 1.35rem;
@@ -270,5 +314,21 @@ async function copyContent() {
   :deep(.n-button__icon) {
     font-size: 1rem;
   }
+}
+
+.buddy-chat-action-toolbar__branch-beside {
+  width: 1rem;
+  min-width: 1rem;
+  height: 1rem;
+  opacity: 0;
+
+  :deep(.n-button__icon) {
+    font-size: 0.72rem;
+  }
+}
+
+.buddy-chat-action-toolbar__branch-step:hover .buddy-chat-action-toolbar__branch-beside,
+.buddy-chat-action-toolbar__branch-step:focus-within .buddy-chat-action-toolbar__branch-beside {
+  opacity: 1;
 }
 </style>

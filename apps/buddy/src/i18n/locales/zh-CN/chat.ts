@@ -353,6 +353,7 @@ export default {
   'desktop.chat.branchPosition': '分支 {index} / {count}',
   'desktop.chat.nextBranch': '下一条分支',
   'desktop.chat.previousBranch': '上一条分支',
+  'desktop.chat.openBranchBeside': '在右侧打开',
   'desktop.chat.editingHistoryMessage': '正在编辑历史消息',
   'desktop.chat.editingMessage': '正在编辑此消息',
   'desktop.chat.removeAttachment': '移除附件',

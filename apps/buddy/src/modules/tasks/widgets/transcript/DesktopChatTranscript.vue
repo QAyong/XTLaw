@@ -48,7 +48,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retryQuestion: [requestId: string]
-  activateBranch: [branchId: string]
+  activateBranch: [branchId: string, beside?: boolean]
   contentResize: [metrics: ChatMessageScrollMetrics]
   editUserMessage: [messageId: string]
   openArtifact: [artifact: LocalArtifact]
@@ -183,7 +183,7 @@ defineExpose<BuddyChatMessageListHandle>({
     :outline-loading="outlineLoading"
     :show-return-to-latest="showReturnToLatest"
     @retry-question="emit('retryQuestion', $event)"
-    @activate-branch="emit('activateBranch', $event)"
+    @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
     @content-resize="emit('contentResize', $event)"
     @edit-user-message="emit('editUserMessage', $event)"
     @open-artifact="emit('openArtifact', $event)"

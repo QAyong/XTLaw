@@ -59,7 +59,7 @@ export interface UseTaskCapabilityOptions {
   buddyCatalog?: Readonly<Ref<BuddyCatalog | null>>
   index: TaskIndexController
   initialConversation?: LocalConversation | null
-  initialTarget: { draftKey?: string, conversationId: string | null, branchId: string | null, spaceId: string | null }
+  initialTarget: { draftKey?: string, conversationId: string | null, branchId: string | null, pinnedBranchId?: string | null, spaceId: string | null }
   api: LexoraDesktopApi
   applicationSettings: ApplicationSettings
   modelProviders: ModelProvidersStore
@@ -537,9 +537,11 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     return permissionSettingsState.setPermissionMode(value)
   }
 
+  const pinnedBranchId = computed(() => options.initialTarget.pinnedBranchId ?? null)
   const lifecycle = useTaskLifecycle({
     api: api.localChat,
     activeConversation,
+    pinnedBranchId,
     clearError: () => errorMessage.value = null,
     onError: setError,
     refreshBranches,

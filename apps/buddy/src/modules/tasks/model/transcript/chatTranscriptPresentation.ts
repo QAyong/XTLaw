@@ -2,6 +2,7 @@ import type { ExecutionGroups } from '../executions/executionGroups'
 import type { ChatTranscriptAgentTurnRow, ChatTranscriptMessageRow, ChatTranscriptRow } from './chatTranscriptTypes'
 
 import { hasIncompleteExecutionHistory } from '../executions/executionGroups'
+
 export interface ChatTranscriptContinuation {
   precedingAssistantRunId: string | null
 }

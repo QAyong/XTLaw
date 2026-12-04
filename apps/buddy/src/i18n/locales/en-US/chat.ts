@@ -355,6 +355,7 @@ export default {
   'desktop.chat.branchPosition': 'Branch {index} / {count}',
   'desktop.chat.nextBranch': 'Next branch',
   'desktop.chat.previousBranch': 'Previous branch',
+  'desktop.chat.openBranchBeside': 'Open on the right',
   'desktop.chat.editingHistoryMessage': 'Editing a historical message',
   'desktop.chat.editingMessage': 'Editing this message',
   'desktop.chat.removeAttachment': 'Remove attachment',

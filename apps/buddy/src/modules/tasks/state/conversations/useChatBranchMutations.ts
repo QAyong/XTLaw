@@ -81,7 +81,9 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
   const canMutateBranch = computed(() => canRunBranchMutation.value && editingMessage.value === null)
   const canActivateBranch = computed(() => branchActionsReady.value && editingMessage.value === null)
 
-  async function activateBranch(branchId: string, allowed: () => boolean = () => canActivateBranch.value) {
+  async function activateBranch(branchId: string, allowedOrBeside: (() => boolean) | boolean = () => canActivateBranch.value, beside = false) {
+    const allowed = typeof allowedOrBeside === 'function' ? allowedOrBeside : () => canActivateBranch.value
+    beside = typeof allowedOrBeside === 'boolean' ? allowedOrBeside : beside
     const conversationId = options.session.activeConversationId.value
     if (!conversationId || !allowed())
       return false
@@ -105,7 +107,7 @@ export function useChatBranchMutations(options: UseChatBranchMutationsOptions) {
           return false
         // Closing the source pane waits for committed mutations, not for navigation itself.
         isMutatingBranch.value = false
-        return await options.openBranch(conversationId, branchId, { sourceBranchId, beside: false })
+        return await options.openBranch(conversationId, branchId, { sourceBranchId, beside })
       }
       catch (error) {
         if (options.session.isCurrent(generation, conversationId, sourceBranchId))

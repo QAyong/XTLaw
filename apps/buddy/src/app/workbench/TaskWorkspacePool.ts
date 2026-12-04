@@ -84,6 +84,7 @@ export class TaskWorkspacePool {
         draftKey: resource.scheme === 'draft' ? resource.id : undefined,
         conversationId: conversation?.id ?? null,
         branchId: requestedBranchId ?? conversation?.activeBranchId ?? null,
+        pinnedBranchId: requestedBranchId ?? null,
         spaceId: conversation?.spaceId ?? (typeof resource.data.spaceId === 'string' ? resource.data.spaceId : null),
       },
       onDraftCommitted: (draftId, id) => {

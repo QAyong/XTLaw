@@ -75,7 +75,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
   registerDesktopContributions(controller, renderers, copies, () => language.value)
   const persistence = new WorkbenchPersistence(api.workbench, controller, copies, error => backupError.value = error !== null)
   const autoSave = new WorkingCopyAutoSave(copies, controller.configuration)
-  const pool = new TaskWorkspacePool({
+  const pool: TaskWorkspacePool = new TaskWorkspacePool({
     buddyCatalog: options.buddyCatalog,
     api,
     index: options.taskIndex,
@@ -83,7 +83,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     modelProviders: stores.modelProviders,
     runtimeSupervisor: stores.runtimeSupervisor,
     onDraftCommitted: (draftId, id) => options.resources().adoptDraft(draftId, id),
-    openBranch: async (id, branchId, target) => {
+    openBranch: async (id, branchId, target): Promise<boolean> => {
       const views = Object.values(controller.layout.views).filter(view => view.location === 'main' && view.resource.scheme === 'task' && view.resource.id === id)
       const source = views.find(view => view.resource.data.branchId === target.sourceBranchId)
         ?? views.find(view => pool.peek(view.resource)?.workspace.session.activeBranchId.value === target.sourceBranchId)

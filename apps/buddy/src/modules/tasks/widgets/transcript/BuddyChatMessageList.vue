@@ -59,7 +59,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retryQuestion: [requestId: string]
-  activateBranch: [branchId: string]
+  activateBranch: [branchId: string, beside?: boolean]
   editUserMessage: [messageId: string]
   openArtifact: [artifact: LocalArtifact]
   openChanges: [changeSetId: string]
@@ -273,7 +273,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :turn-changes="item.turnChanges"
           :turn-result="item.turnResult"
           :turn-usage="item.turnResult ? executionTree?.groups.value.byRoot.get(item.turnResult.runId)?.usage ?? undefined : item.ownsResultActions && item.resultRunId ? executionTree?.groups.value.byRoot.get(item.resultRunId)?.usage ?? undefined : undefined"
-          @activate-branch="emit('activateBranch', $event)"
+          @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @open-artifact="emit('openArtifact', $event)"
           @open-changes="emit('openChanges', $event)"
           @regenerate="emit('regenerateAssistant', $event)"
@@ -322,7 +322,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :following-up="item.turn.finalMessageId !== null && item.turn.finalMessageId === followupMessageId"
           :can-followup="item.turn.finalMessageId !== null && followupMessageIds?.has(item.turn.finalMessageId)"
           :usage="executionTree?.groups.value.byRoot.get(item.turn.runId)?.usage ?? null"
-          @activate-branch="emit('activateBranch', $event)"
+          @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @regenerate="emit('regenerateAssistant', item.turn.runId)"
           @followup="item.turn.finalMessageId && emit('followupAssistant', item.turn.finalMessageId, item.turn.branchId)"
         />
@@ -344,7 +344,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :show-identity="item.showIdentity"
           :show-outcome="item.showOutcome"
           :turn="item.turn"
-          @activate-branch="emit('activateBranch', $event)"
+          @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @regenerate="emit('regenerateAssistant', item.turn.runId)"
           @followup="item.turn.finalMessageId && emit('followupAssistant', item.turn.finalMessageId, item.turn.branchId)"
         >

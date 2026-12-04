@@ -218,7 +218,7 @@ export interface TaskTranscript {
   runOutputs: State<readonly LocalRunOutput[]>
   runs: State<readonly LocalRun[]>
   timelineItems: State<readonly LocalConversationTimelineItem[]>
-  activateBranch: (branchId: string) => Promise<boolean>
+  activateBranch: (branchId: string, beside?: boolean) => Promise<boolean>
   loadOlderMessages: () => Promise<boolean>
 }
 

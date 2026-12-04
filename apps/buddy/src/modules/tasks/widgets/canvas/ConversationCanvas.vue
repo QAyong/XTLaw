@@ -57,6 +57,7 @@ provide(conversationCanvasRendering, {
 })
 
 provide(conversationCanvasActions, {
+  canBeginFollowup: computed(() => props.canActivate),
   language: computed(() => props.language),
   active: computed(() => props.active),
   selectedNodeId: computed(() => props.selectedNodeId),

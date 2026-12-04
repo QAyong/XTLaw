@@ -101,6 +101,7 @@ useProvideChatContent({
     <DesktopMcpDialog v-if="mcpPanelOpen" @close="mcpPanelOpen = false" />
     <DesktopChatWorkspaceHeader
       :task-id="activeTaskId"
+      :can-toggle-canvas="activeTaskId !== null"
       :view-mode="viewMode"
       :language="language"
       :title="currentTitle"

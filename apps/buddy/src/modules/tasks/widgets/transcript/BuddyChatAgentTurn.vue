@@ -37,7 +37,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  activateBranch: [branchId: string]
+  activateBranch: [branchId: string, beside?: boolean]
   regenerate: []
   followup: []
 }>()
@@ -182,7 +182,7 @@ const actionCopyText = computed(() => resultNoticeText.value ?? statusLabel.valu
       :target-key="`run-${turn.runId}`"
       :usage="ownsResultActions ? resultUsage ?? turn.usage : null"
       :following-up="followingUp"
-      @activate-branch="emit('activateBranch', $event)"
+      @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
       @regenerate="emit('regenerate')"
       @followup="emit('followup')"
     />

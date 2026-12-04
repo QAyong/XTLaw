@@ -11,6 +11,7 @@ import { readonly, shallowRef } from 'vue'
 interface TaskLifecycleOptions {
   api: LocalChatApi
   activeConversation: Readonly<Ref<LocalConversation | null>>
+  pinnedBranchId?: Readonly<Ref<string | null>>
   clearError: () => void
   onError: (error: unknown) => void
   refreshBranches: () => Promise<void>
@@ -107,7 +108,9 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
   async function refreshConversationContent(navigation: number) {
     if (isDisposed || !options.session.isCurrent(navigation) || !options.session.activeConversationId.value)
       return
-    options.session.setActiveBranch(options.activeConversation.value?.activeBranchId ?? null)
+    const pinned = options.pinnedBranchId?.value
+    if (!pinned)
+      options.session.setActiveBranch(options.activeConversation.value?.activeBranchId ?? null)
     await Promise.all([
       options.refreshBranches(),
       options.runSync.refreshActiveConversation({ waitForEvents: false }),

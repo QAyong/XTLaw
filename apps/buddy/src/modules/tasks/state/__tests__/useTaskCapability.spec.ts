@@ -938,6 +938,34 @@ describe('useTaskCapability', () => {
     expect(chat.workspace.composer.draftId.value).toBe('saved-fork-draft')
     expect(chat.workspace.composer.draft.value).toBe('saved input on the fork')
   })
+
+  it('keeps a resource-pinned branch after the conversation default changes, including when they start equal', async () => {
+    const api = createBranchingDesktopApi()
+    const listeners = new Set<(conversation: ReturnType<typeof conversationSummary>) => void>()
+    api.localChat.conversations.onChanged = vi.fn((listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    })
+    vi.mocked(api.localChat.conversations.listBranches).mockResolvedValue([
+      branch('branch-root', null, null, '2026-08-14T00:00:00.000Z'),
+      branch('branch-fork', 'branch-root', 'assistant-1', '2026-08-15T00:00:00.000Z'),
+    ])
+    vi.mocked(api.localChat.conversations.listTimeline).mockImplementation(async ({ branchId }) => (
+      { changeSets: [], items: branchTimeline(branchId ?? 'branch-root'), nextCursor: null, outputs: [], runEvents: [], runs: [] }
+    ))
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const chat = createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', pinnedBranchId: 'branch-root', spaceId: null })
+    await chat.initialize()
+    expect(chat.workspace.session.activeBranchId.value).toBe('branch-root')
+
+    for (const listener of listeners)
+      listener({ ...conversationSummary('idle'), id: 'conversation-1', activeBranchId: 'branch-fork', spaceId: null, title: 'Conversation 1', updatedAt: '2026-08-16T00:00:00.000Z' })
+    await chat.refreshRuntimeDependentState()
+
+    expect(chat.workspace.session.activeBranchId.value).toBe('branch-root')
+    expect(vi.mocked(api.localChat.conversations.listTimeline).mock.calls.at(-1)?.[0]).toMatchObject({ branchId: 'branch-root' })
+    expect(api.localChat.conversations.activateBranch).not.toHaveBeenCalled()
+  })
 })
 
 function createTestTask(api: ReturnType<typeof createDesktopApi>, initialTarget?: UseTaskCapabilityOptions['initialTarget']) {

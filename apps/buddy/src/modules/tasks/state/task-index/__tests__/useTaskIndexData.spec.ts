@@ -1,5 +1,6 @@
+import type { LocalConversationSummary } from '@buddy-shared/conversation/conversationApi'
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { deferred } from '../../../../../../__tests__/deferred'
 import { useTaskIndexData } from '../useTaskIndexData'
@@ -14,7 +15,7 @@ function fixture() {
   const scope = effectScope()
   scopes.push(scope)
   const index = scope.run(() => useTaskIndexData({ api: {
-    conversations: { list: async () => [] },
+    conversations: { list: async () => [], getHistoryEntries: async () => [] },
     spaces: { list: () => {
       const request = deferred<readonly LocalSpace[]>()
       pending.push(request)
@@ -25,6 +26,51 @@ function fixture() {
 }
 
 describe('task index refresh', () => {
+  it('retains previously loaded history beyond the recent page and removes missing entries', async () => {
+    const tasks = Array.from({ length: 102 }, (_, index): LocalConversationSummary => {
+      const timestamp = new Date(Date.UTC(2026, 8, 18) - index * 60_000).toISOString()
+      return {
+        id: `task-${index}`,
+        title: `Task ${index}`,
+        buddyId: 'default',
+        activity: 'idle',
+        activeBranchId: 'branch',
+        spaceId: 'space',
+        archivedAt: null,
+        deletedAt: null,
+        metadataRevision: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastActivityAt: timestamp,
+        approvalPolicy: 'policy',
+        executionProfile: 'workspace_write',
+        modelSelection: null,
+        automationOccurrence: null,
+      }
+    })
+    const scope = effectScope()
+    scopes.push(scope)
+    const retained = tasks[101]!
+    const list = vi.fn().mockResolvedValueOnce(tasks.slice(2)).mockResolvedValue(tasks.slice(0, 100))
+    const getHistoryEntries = vi.fn().mockResolvedValueOnce([{
+      conversation: retained,
+      markState: { conversationId: retained.id, markId: null, unread: false, resultRunId: null, readRevision: 0 },
+    }]).mockResolvedValue([])
+    const index = scope.run(() => useTaskIndexData({ api: {
+      conversations: { list, getHistoryEntries },
+      spaces: { list: async () => [] },
+    } }))!
+
+    await index.initialize()
+    expect(index.conversations.value).toHaveLength(100)
+    await index.refreshConversations()
+    expect(getHistoryEntries).toHaveBeenNthCalledWith(1, ['task-100', 'task-101'])
+    expect(index.conversations.value.map(task => task.id)).toEqual([...tasks.slice(0, 100), retained].map(task => task.id))
+    await index.refreshConversations()
+    expect(getHistoryEntries).toHaveBeenNthCalledWith(2, ['task-101'])
+    expect(index.conversations.value).toHaveLength(100)
+  })
+
   it('shares an initialized index across concurrent task consumers and retries failed initialization', async () => {
     const f = fixture()
     const failed = f.index.initialize()

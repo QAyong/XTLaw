@@ -5,6 +5,7 @@ import { idSchema, timestampSchema, validationRequestSchemas, validationResponse
 
 export const TASK_MARK_NAME_LIMIT = 20
 export const TASK_MARK_DESCRIPTION_LIMIT = 200
+export const TASK_MARK_STATES_LOOKUP_LIMIT = 500
 export const SYSTEM_UNREAD_MARK_ID = 'system:unread'
 export const TASK_MARK_COLORS = ['#3979d6', '#25a18e', '#d49326', '#d85a68', '#9362c6', '#74808b'] as const
 
@@ -53,7 +54,7 @@ export const taskMarksRpc = {
   create: { method: 'taskMarks.create', input: taskMarkInputSchema, response: taskMarkSchema },
   update: { method: 'taskMarks.update', input: taskMarkInputSchema.extend({ id: idSchema }).strict(), response: taskMarkSchema },
   delete: { method: 'taskMarks.delete', input: z.object({ id: idSchema }).strict(), response: validationResponseSchemas.mutation },
-  states: { method: 'taskMarks.states', input: z.object({ conversationIds: z.array(idSchema).max(500) }).strict(), response: z.array(taskMarkStateSchema) },
+  states: { method: 'taskMarks.states', input: z.object({ conversationIds: z.array(idSchema).max(TASK_MARK_STATES_LOOKUP_LIMIT) }).strict(), response: z.array(taskMarkStateSchema) },
   assign: { method: 'taskMarks.assign', input: z.object({ conversationId: idSchema, markId: idSchema.nullable() }).strict(), response: taskMarkStateSchema },
   setRead: { method: 'taskMarks.setRead', input: taskMarkReadSchema, response: taskMarkStateSchema },
   clear: { method: 'taskMarks.clear', input: taskMarkClearSchema, response: taskMarkStateSchema },

@@ -1324,6 +1324,7 @@ function createDesktopApi() {
         activateBranch: vi.fn(),
         delete: vi.fn(),
         list: conversationsList,
+        getHistoryEntries: vi.fn(async () => []),
         listBranches: vi.fn(async () => []),
         listMessages: vi.fn(async () => ({ items: [], nextCursor: null })),
         listTimeline: vi.fn(async () => ({ changeSets: [], items: [], nextCursor: null, outputs: [], runEvents: [], runs: [] })),

@@ -2,11 +2,14 @@ import type { LexoraDesktopApi } from '@buddy-electron/shared/desktopApi'
 import type { LocalConversation, LocalConversationSummary } from '@buddy-shared/conversation/conversationApi'
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 
+import { CONVERSATION_HISTORY_LOOKUP_LIMIT } from '@buddy-shared/conversation/conversationHistoryApi'
 import { onScopeDispose, readonly, shallowRef } from 'vue'
+
+const RECENT_TASK_LIMIT = 100
 
 interface UseTaskIndexDataOptions {
   api: {
-    conversations: Pick<LexoraDesktopApi['localChat']['conversations'], 'list'>
+    conversations: Pick<LexoraDesktopApi['localChat']['conversations'], 'list' | 'getHistoryEntries'>
     spaces: Pick<LexoraDesktopApi['localChat']['spaces'], 'list'>
   }
 }
@@ -58,9 +61,36 @@ export function useTaskIndexData(options: UseTaskIndexDataOptions) {
       return
     const generation = ++conversationListGeneration
     try {
-      const nextConversations = await options.api.conversations.list()
-      if (!disposed && generation === conversationListGeneration)
-        conversations.value = nextConversations
+      const recent = await options.api.conversations.list(RECENT_TASK_LIMIT)
+      if (disposed || generation !== conversationListGeneration)
+        return
+      if (recent.length < RECENT_TASK_LIMIT) {
+        conversations.value = recent
+        return
+      }
+
+      // A full recent page can omit tasks that were already shown in expanded history.
+      const recentIds = new Set(recent.map(task => task.id))
+      const missingIds = conversations.value
+        .filter(task => !task.archivedAt && !task.deletedAt && !recentIds.has(task.id))
+        .map(task => task.id)
+      if (!missingIds.length) {
+        conversations.value = recent
+        return
+      }
+
+      const retained: LocalConversationSummary[] = []
+      for (let offset = 0; offset < missingIds.length; offset += CONVERSATION_HISTORY_LOOKUP_LIMIT) {
+        const entries = await options.api.conversations.getHistoryEntries(missingIds.slice(offset, offset + CONVERSATION_HISTORY_LOOKUP_LIMIT))
+        if (disposed || generation !== conversationListGeneration)
+          return
+        retained.push(...entries.map(entry => entry.conversation))
+      }
+      conversations.value = [...recent, ...retained].sort((left, right) =>
+        (right.lastActivityAt ?? right.updatedAt).localeCompare(left.lastActivityAt ?? left.updatedAt)
+        || right.createdAt.localeCompare(left.createdAt)
+        || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0),
+      )
     }
     catch (error) {
       if (!disposed && generation === conversationListGeneration)

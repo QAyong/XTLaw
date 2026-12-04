@@ -4,6 +4,7 @@ import type { LocalTaskMark, LocalTaskMarkState, TaskMarkInput } from '@buddy-sh
 import type { Ref } from 'vue'
 import type { TaskMarks } from '../../contracts'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
+import { TASK_MARK_STATES_LOOKUP_LIMIT } from '@buddy-shared/conversation/taskMarkApi'
 import { onScopeDispose, readonly, shallowRef, watch } from 'vue'
 import { resolveLocalChatErrorMessage } from '@/shared/lib/localChatError'
 
@@ -51,13 +52,16 @@ export function useTaskMarks(options: TaskMarksOptions): TaskMarks & { dispose: 
       ...options.conversations.value.map(item => item.id),
       ...(options.activeConversationId?.value ? [options.activeConversationId?.value] : []),
     ])]
+    const batches: string[][] = [ids.slice(0, TASK_MARK_STATES_LOOKUP_LIMIT)]
+    for (let offset = TASK_MARK_STATES_LOOKUP_LIMIT; offset < ids.length; offset += TASK_MARK_STATES_LOOKUP_LIMIT)
+      batches.push(ids.slice(offset, offset + TASK_MARK_STATES_LOOKUP_LIMIT))
     loading.value = true
-    refreshPromise = Promise.all([options.api.list(), options.api.states(ids)])
+    refreshPromise = Promise.all([options.api.list(), Promise.all(batches.map(batch => options.api.states(batch)))])
       .then(([marks, result]) => {
         if (stopped || current !== generation)
           return
         items.value = marks
-        states.value = new Map(result.map(state => [state.conversationId, state]))
+        states.value = new Map(result.flat().map(state => [state.conversationId, state]))
         error.value = null
       })
       .catch(setError)

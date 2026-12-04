@@ -59,4 +59,5 @@
 - WSL 集成改动的 61 个测试文件共 910 项通过，画布修复后的定向验证另有 86 项通过。Windows 上通过 6 项端到端验证和 4 项原生终端测试，并实测从资源面板打开终端执行命令。历史消息的系统剪贴板流程仍以组件测试为依据。
 - [草稿 PR #94](https://github.com/QAyong/XTLaw/pull/94) 的工作区、仓库、Windows 和 Linux 检查通过。[CI 的两轮运行](https://github.com/QAyong/XTLaw/actions/runs/47356891366) 均因 GitHub 未给 macOS ARM64 分配 runner 而取消该项，总门禁失败，macOS 原生验证待补。
 - 经维护者确认，本地 `master` 从 `1921faf0d3059b5cedcf1b486d82759e9a011aac` 快进至集成代码 `86c295ca7f9294aa668243799a1e13f8fcbd00e3`，随后在本地 `master` 更新本记录。远端 `master` 仍是 `ae3eb566b894a1a63b914656e560e4608628d13e`，草稿 PR 和远端集成分支保留。
-- 本次试用包沿用版本 `0.6.11`，从包含本记录的干净本地 `master` 在 Windows 独立克隆打包。使用 `pnpm --filter @uselexora/lexora-buddy package:windows` 生成 x64 NSIS 安装包，包名附源提交以便与后续正式发布区分。
+- Windows 独立克隆从干净的本地 `master` 提交 `58ba7fe5b737ef8fd944e25c384e6eb691335e65` 检出，使用 `pnpm --filter @uselexora/lexora-buddy package:windows` 生成未签名的 `XTLaw-0.6.11-windows-x64-trial-58ba7fe5.exe`。包结构校验通过。交付文件为 159,551,912 字节，SHA-256 为 `6d191756d5c2a5390e185f068b56417bd6053683d223a608ad15136161061892`。
+- 解包后的应用以隔离数据启动，日志记录 `runtime.ready`，SQLite `quick_check` 返回 `ok`，架构版本为 44。解包版 Playwright 在等待窗口就绪时超时。原生冒烟检查报告 Windows 沙箱 `needs_repair`，用本机此前安装的 `0.6.11` 同样复现。NSIS 安装流程留待试用，正式发布安排在试用之后。

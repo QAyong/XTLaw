@@ -14,6 +14,7 @@
 
 2026-11-25 及之后的记录留在本目录：
 
+- [2026-12-04 上游桌面修复集成](upstream-20261204-integration.md)
 - [2026-11-30 上游 MCP、图片滚动、自动保存和 Gemini 修复](upstream-20261130-integration.md)
 - [2026-11-27 上游 Pi、桌面首屏与 MCP 修复](upstream-20261127-integration.md)
 - [2026-11-25 上游桌面修复](upstream-20261125-integration.md)（流式文本、草稿冲突、任务活动排序、取消提示和文件引擎）

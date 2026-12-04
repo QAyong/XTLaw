@@ -1,10 +1,14 @@
+<script lang="ts">
+let closeActiveMenu: (() => void) | undefined
+</script>
+
 <script setup lang="ts">
-import type { BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
+import type { BuddyResourceQuote, BuddySelectionQuote } from '@buddy-shared/conversation/buddyUserContent'
 import type { DropdownOption } from 'naive-ui'
 import type { MonacoResourceQuoteMenu } from './useMonacoResourceQuote'
-import type { SelectionReferenceRequest } from './workbenchSelectionReferences'
+import type { SelectionReferenceRequest, SelectionReferenceResult } from './workbenchSelectionReferences'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
-import { buddyResourceQuoteSchema } from '@buddy-shared/conversation/buddyUserContent'
+import { buddyMessageQuoteSchema, buddyResourceQuoteSchema, isBuddyMessageQuote } from '@buddy-shared/conversation/buddyUserContent'
 import { Copy20Regular, TextQuote20Regular } from '@vicons/fluent'
 import { useEventListener } from '@vueuse/core'
 import { useMessage } from 'naive-ui'
@@ -15,7 +19,16 @@ import SelectionQuoteDropdown from './SelectionQuoteDropdown.vue'
 import { showSelectionReferenceResult, useSelectionReferences } from './workbenchSelectionReferences'
 
 // `writeClipboardText` adds Copy for selected text (the markdown preview replaces the native menu, which would have offered it); without it only quote actions show.
-const props = defineProps<{ viewId: string, ownerKey: string, language: BuddyLocale, visible: boolean, writeClipboardText?: (text: string) => Promise<void> }>()
+const props = defineProps<{
+  viewId: string
+  ownerKey: string
+  language: BuddyLocale
+  visible: boolean
+  writeClipboardText?: (text: string) => Promise<void>
+  deliver?: (request: SelectionReferenceRequest, targetId: string) => SelectionReferenceResult | undefined
+  notifyAdded?: (targetId: string) => boolean
+}>()
+const emit = defineEmits<{ accepted: [targetId: string] }>()
 const copyKey = 'copy-selection'
 const references = useSelectionReferences()
 const { t } = useBuddyI18n(() => props.language)
@@ -52,6 +65,15 @@ const menu = computed<{ options: DropdownOption[], compact: boolean }>((previous
 function close() {
   pending.value = null
   copyText.value = null
+  if (closeActiveMenu === close)
+    closeActiveMenu = undefined
+}
+function showRequest(request: SelectionReferenceRequest, x: number, y: number, text: string | null) {
+  closeActiveMenu?.()
+  position.value = { x, y }
+  copyText.value = text
+  pending.value = request
+  closeActiveMenu = close
 }
 onBeforeUnmount(() => {
   mounted = false
@@ -64,7 +86,7 @@ useEventListener(document, 'keydown', (event) => {
   if (event.key === 'Escape' || event.key === 'Tab')
     close()
 })
-function prepare(quote: BuddyResourceQuote, x: number, y: number): (() => void) | null {
+function prepare(quote: BuddySelectionQuote, x: number, y: number): (() => void) | null {
   if (!mounted || !props.visible || !references)
     return null
   const request = references.capture(props.viewId, quote)
@@ -76,15 +98,14 @@ function prepare(quote: BuddyResourceQuote, x: number, y: number): (() => void) 
       return
     }
     if (!request) {
-      message.warning(t(buddyResourceQuoteSchema.safeParse(quote).success ? 'desktop.chat.quoteTargetChanged' : 'desktop.chat.quoteLimit'))
+      const schema = isBuddyMessageQuote(quote) ? buddyMessageQuoteSchema : buddyResourceQuoteSchema
+      message.warning(t(schema.safeParse(quote).success ? 'desktop.chat.quoteTargetChanged' : 'desktop.chat.quoteLimit'))
       return
     }
-    position.value = { x, y }
-    copyText.value = props.writeClipboardText ? quote.text : null
-    pending.value = request
+    showRequest(request, x, y, props.writeClipboardText ? quote.text : null)
   }
 }
-function open(quote: BuddyResourceQuote, x: number, y: number): boolean {
+function open(quote: BuddySelectionQuote, x: number, y: number): boolean {
   const show = prepare(quote, x, y)
   show?.()
   return Boolean(show)
@@ -109,8 +130,11 @@ function select(targetId: string | number) {
   }
   if (typeof targetId !== 'string' || !request || !references || !props.visible)
     return
-  const result = references.add(request, targetId)
-  showSelectionReferenceResult(message, t, result, request.targets.find(target => target.id === targetId)?.label ?? '')
+  const result = props.deliver?.(request, targetId) ?? references.add(request, targetId)
+  if (result !== 'added' || (props.notifyAdded?.(targetId) ?? true))
+    showSelectionReferenceResult(message, t, result, request.targets.find(target => target.id === targetId)?.label ?? '')
+  if (result === 'added' || result === 'duplicate')
+    emit('accepted', targetId)
 }
 function openRequest(request: SelectionReferenceRequest, x: number, y: number) {
   close()
@@ -118,8 +142,7 @@ function openRequest(request: SelectionReferenceRequest, x: number, y: number) {
     message.warning(t('desktop.chat.quoteTargetChanged'))
     return
   }
-  position.value = { x, y }
-  pending.value = request
+  showRequest(request, x, y, null)
 }
 function captureMonaco(quote: BuddyResourceQuote): MonacoResourceQuoteMenu | null {
   if (!mounted || !props.visible || !references)

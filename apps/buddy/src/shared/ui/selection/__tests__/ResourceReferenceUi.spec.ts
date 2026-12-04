@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import type { BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
-import { createBuddyUserContent } from '@buddy-shared/conversation/buddyUserContent'
+import type { BuddyMessageQuote, BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
+import { BUDDY_QUOTE_TEXT_LIMIT, createBuddyUserContent } from '@buddy-shared/conversation/buddyUserContent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, provide, shallowRef } from 'vue'
 import ChatInputMaterialStrip from '@/modules/tasks/widgets/materials/ChatInputMaterialStrip.vue'
@@ -35,7 +35,7 @@ const cleanups: (() => void)[] = []
 afterEach(() => {
   cleanups.splice(0).forEach(cleanup => cleanup())
 })
-async function mount(kind: 'menu' | 'strip', removable = true, multiple = false, writeClipboardText?: (text: string) => Promise<void>) {
+async function mount(kind: 'menu' | 'strip', removable = true, multiple = false, writeClipboardText?: (text: string) => Promise<void>, viewId = 'file') {
   const root = document.createElement('div')
   document.body.append(root)
   let menu!: InstanceType<typeof ResourceSelectionQuoteMenu>
@@ -49,7 +49,7 @@ async function mount(kind: 'menu' | 'strip', removable = true, multiple = false,
   const app = createApp(defineComponent({ setup() {
     provide(workbenchSelectionReferencesKey, host)
     return () => kind === 'menu'
-      ? h(ResourceSelectionQuoteMenu, { ref: value => menu = value as InstanceType<typeof ResourceSelectionQuoteMenu>, viewId: 'file', ownerKey: ownerKey.value, language: 'zh-CN', visible: true, writeClipboardText })
+      ? h(ResourceSelectionQuoteMenu, { ref: value => menu = value as InstanceType<typeof ResourceSelectionQuoteMenu>, viewId, ownerKey: ownerKey.value, language: 'zh-CN', visible: true, writeClipboardText })
       : h(ChatInputMaterialStrip, { materials: [{ kind: 'resource_quote', id: quote.id, quote }], language: 'zh-CN', removable, onRemove: material => remove(material.id) })
   } }))
   app.mount(root)
@@ -214,5 +214,32 @@ describe('resource reference UI', () => {
     const f = await mount('strip', false)
     expect(f.root.querySelector('[aria-label="移除引用"]')).toBeNull()
     expect(f.root.querySelector('pre')!.textContent).toBe(quote.text)
+  })
+
+  it('routes message quotes across split targets and closes any previously open selection menu', async () => {
+    feedback.success.mockClear()
+    feedback.warning.mockClear()
+    const messageQuote: BuddyMessageQuote = {
+      id: 'mq-1',
+      text: 'Selected reply snippet',
+      source: { conversationId: 'a', branchId: 'branch-a', messageId: 'msg-1', role: 'assistant', runId: 'run-1' },
+    }
+    const f1 = await mount('menu', true, true, undefined, 'a')
+    const f2 = await mount('menu', true, true, undefined, 'a')
+    f1.menu.open(messageQuote, 10, 20)
+    await nextTick()
+    expect(f1.root.querySelector('[role="menu"]')).not.toBeNull()
+    f2.menu.open(messageQuote, 30, 40)
+    await nextTick()
+    expect(f1.root.querySelector('[role="menu"]')).toBeNull()
+    const buttons = [...f2.root.querySelectorAll('button')]
+    expect(buttons.map(button => button.textContent)).toEqual(['引用到「Pane 1 · Task A」', '引用到其他对话', 'Pane 2 · Task B'])
+    buttons[2]!.click()
+    await nextTick()
+    expect(f2.extraContent.value.quotes).toEqual([messageQuote])
+    expect(f2.content.value.quotes).toBeUndefined()
+    expect(feedback.success).toHaveBeenCalledTimes(1)
+    f2.menu.open({ ...messageQuote, text: 'x'.repeat(BUDDY_QUOTE_TEXT_LIMIT + 1) }, 10, 20)
+    expect(feedback.warning).toHaveBeenCalledTimes(1)
   })
 })

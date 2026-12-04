@@ -11,6 +11,15 @@ import { createChatRunTranscriptProjector } from '../chatRunTranscriptProjector'
 import { describeChatTool } from '../chatToolDisplay'
 
 describe('chat run transcript projector', () => {
+  it('updates a cached queued turn on assistant message activity and keeps an authoritative terminal status', () => {
+    const projector = createChatRunTranscriptProjector()
+    const queued = { ...run('run-a'), status: 'queued' as const }
+    const initial = replaceChatRunEventBuckets([])
+    expect(projector.project(initial, [queued])[0]!.turn.status).toBe('queued')
+    const active = mergeChatRunEventBuckets(initial, [messageEvent('run-a', 1, 'message.delta', { messageId: 'reply', delta: 'Hi', phase: 'final' })])
+    expect(projector.project(active, [queued])[0]!.turn.status).toBe('running')
+    expect(projector.project(active, [{ ...queued, status: 'completed' }])[0]!.turn.status).toBe('completed')
+  })
   it('replays resource owners, clears them on dispatch and exposes a queue timeout as failure', () => {
     const projector = createChatRunTranscriptProjector()
     const identity = { toolCallId: 'waiting-shell', toolName: 'bash' }

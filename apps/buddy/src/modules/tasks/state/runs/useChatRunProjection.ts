@@ -10,6 +10,7 @@ import {
   mergeChatRunEventBuckets,
   mergeChatRunEvents,
 } from '../../model/runs/chatRunEventBuckets'
+import { isChatRunStartEvidence } from '../../model/runs/chatRunStartEvidence'
 import {
   isRunSignalEvent,
   mergeChangeSets,
@@ -57,7 +58,18 @@ export function useChatRunProjection() {
   let hasLoadedTimelinePage = false
   let snapshotBoundaryKey: string | null = null
 
-  const presentedRuns = computed(() => runs.value.map(run => cancelledPresentations.get(run.id)?.run ?? run))
+  const presentedRuns = computed(() => runs.value.map((run) => {
+    const cancelled = cancelledPresentations.get(run.id)
+    if (cancelled)
+      return cancelled.run
+    if (run.status !== 'queued')
+      return run
+    const events = runEventBuckets.value.get(run.id)?.events
+    if (!events?.some(isChatRunStartEvidence))
+      return run
+    const started = events.find(event => event.type === 'run.started')
+    return { ...run, status: 'running' as const, startedAt: started?.createdAt ?? run.startedAt }
+  }))
   const presentedBuckets = computed<ChatRunEventBuckets>(() => {
     if (!cancelledPresentations.size)
       return runEventBuckets.value

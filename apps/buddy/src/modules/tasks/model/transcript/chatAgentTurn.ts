@@ -14,6 +14,7 @@ import { approvalReviewPayloadSchema } from '@buddy-shared/permissions/approvalR
 import { buddyRunProgressSchema } from '@buddy-shared/runs/runProgress'
 import { toolExecutionTimingSchema } from '@buddy-shared/runs/toolExecutionPhase'
 import { isToolFailureCode } from '@buddy-shared/runs/toolFailure'
+import { isChatRunStartEvidence } from '../runs/chatRunStartEvidence'
 import { createChatRunCompactionReducer } from './chatRunCompaction'
 import { readAssistantTextPhase, readNonnegativeInteger, readPayload, readString } from './chatRunEventProjection'
 import { createChatRunTokenUsageReducer } from './chatRunTokenUsage'
@@ -135,10 +136,15 @@ export function createChatAgentTurnReducer(
   let finalMessageId: string | null = null
   let progress: BuddyRunProgress | null = null
   let projection: ChatAgentTurn | null = null
+  let started = run.status !== 'queued'
 
   function append(events: ReadonlyArray<LocalRunEvent>) {
     usage.append(events)
     for (const event of events) {
+      if (!started && event.runId === run.id && isChatRunStartEvidence(event)) {
+        started = true
+        projection = null
+      }
       if (canAffectChatAgentTurn(event))
         projection = null
       apply(event)
@@ -509,7 +515,8 @@ export function createChatAgentTurnReducer(
   function project(): ChatAgentTurn {
     if (projection)
       return projection
-    const terminal = run.status !== 'queued' && run.status !== 'running'
+    const status = run.status === 'queued' && started ? 'running' : run.status
+    const terminal = status !== 'queued' && status !== 'running'
     const reasoningNodes = [...reasoning.values()].filter(node => node.text.trim() || (!terminal && node.status === 'running'))
     const narrationNodes = [...text.values()].filter(node => node.text.trim())
     const awaitingApproval = [...tools.values()]
@@ -551,7 +558,7 @@ export function createChatAgentTurnReducer(
       reasoningLevel: run.reasoningLevel,
       runId: run.id,
       startedAt: run.startedAt,
-      status: run.status,
+      status,
       triggeringMessageId: run.triggeringMessageId,
       usage: usage.project(),
     }

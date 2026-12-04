@@ -8,9 +8,31 @@ import { effectScope, ref } from 'vue'
 
 import { projectPersistedChatTranscriptRows } from '../../../model/transcript/chatPersistedTranscriptRows'
 import { projectChatTranscript } from '../../../model/transcript/chatTranscriptProjection'
+import { useChatRunProjection } from '../useChatRunProjection'
 import { useChatRunSync } from '../useChatRunSync'
 
 describe('useChatRunSync', () => {
+  it('presents a queued run as running from activity even if a queued snapshot arrives later', () => {
+    const projection = useChatRunProjection()
+    const queued = { ...run('queued-run', 'conversation-a'), status: 'queued' as const }
+    const other = { ...run('other-run', 'conversation-a'), status: 'queued' as const }
+    const createdAt = '2026-09-03T00:00:01.000Z'
+    projection.upsertRuns([queued, other])
+    projection.appendEvents([{ createdAt, runId: queued.id, sequence: 1, type: 'run.progress', payload: { phase: 'idle' } }])
+    expect(projection.state.runs.value.find(item => item.id === queued.id)?.status).toBe('queued')
+
+    projection.appendEvents([{ createdAt, runId: queued.id, sequence: 2, type: 'run.started', payload: {} }])
+    projection.applySnapshot({ ...timelinePage([], null), runs: [queued, other] }, [])
+    expect(projection.state.runs.value.find(item => item.id === queued.id)).toMatchObject({ status: 'running', startedAt: createdAt })
+    expect(projection.state.runs.value.find(item => item.id === other.id)?.status).toBe('queued')
+    expect(projection.executionRuns.value.find(item => item.id === queued.id)?.status).toBe('queued')
+
+    projection.cancelRunPresentation(queued.id)
+    projection.appendEvents([{ createdAt, runId: queued.id, sequence: 3, type: 'message.started', payload: { messageId: 'late' } }])
+    expect(projection.state.runs.value.find(item => item.id === queued.id)?.status).toBe('cancelled')
+    projection.upsertRuns([{ ...queued, completedAt: createdAt, status: 'failed' }])
+    expect(projection.state.runs.value.find(item => item.id === queued.id)?.status).toBe('failed')
+  })
   it('publishes the committed input immediately and reconciles it without duplicates or lost attachments', async () => {
     stubAnimationFrameWindow()
     const message = {

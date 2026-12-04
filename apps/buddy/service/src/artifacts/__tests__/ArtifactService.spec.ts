@@ -25,6 +25,8 @@ import { openBuddyDatabase } from '../../storage/database'
 import { createSpaceRepository } from '../../storage/spaceRepository'
 import { ArtifactFileAccess } from '../ArtifactFileAccess'
 import { ArtifactService } from '../ArtifactService'
+import { classifyOutputPresentTool, isOutputPresentToolInput, outputPresentParameters } from '../artifactToolContract'
+import { createOutputPresentationExtension } from '../outputPresentationExtension'
 
 const databases: DatabaseSync[] = []
 const directories: string[] = []
@@ -501,6 +503,34 @@ describe('artifactService', () => {
     await expect(readFile(join(fixture.workspace, 'images', 'avatar.png')))
       .resolves
       .toEqual(Buffer.from([7, 8, 9]))
+  })
+
+  it('accepts multi-character output paths without schema patterns and rejects whitespace-only paths at runtime', async () => {
+    expect((outputPresentParameters.properties.paths.items as { pattern?: string }).pattern).toBeUndefined()
+    expect(isOutputPresentToolInput({ paths: ['D:\\my outputs\\frame 1.png', '/tmp/frame 2.png'] })).toBe(true)
+    expect(isOutputPresentToolInput({ paths: ['   '] })).toBe(false)
+    expect(classifyOutputPresentTool({ input: { paths: ['   '] }, toolName: 'lexora_output_present' })).toEqual({ blocked: true, reason: 'VALIDATION_FAILED' })
+
+    let tool: { execute: (id: string, params: unknown) => Promise<{ details: unknown }> } | undefined
+    const presentOutputs = async () => {
+      throw new Error('should not be called')
+    }
+    createOutputPresentationExtension({
+      artifactService: { presentOutputs },
+      conversationId: 'conversation-1',
+      cwd: '/workspace',
+      getRunId: () => 'run-1',
+      grants: [],
+    }).factory({
+      on() {},
+      registerTool(registered: typeof tool) {
+        tool = registered
+      },
+    } as never)
+
+    await expect(tool!.execute('call-1', { paths: ['   '] })).resolves.toMatchObject({
+      details: { artifactIds: [], code: 'VALIDATION_FAILED' },
+    })
   })
 })
 

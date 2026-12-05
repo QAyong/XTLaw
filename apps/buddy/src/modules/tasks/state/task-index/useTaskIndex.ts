@@ -21,7 +21,7 @@ interface TaskIndexOptions {
   ready: Readonly<Ref<boolean>>
   beforeTaskDelete?: (id: string) => Promise<boolean>
   beforeTaskMove?: (id: string) => Promise<boolean>
-  onTaskDeleted?: (id: string) => void | Promise<void>
+  onTaskRemoved?: (id: string, source: 'history' | 'archive') => void | Promise<void>
   onSpaceCreated?: (id: string) => Promise<void>
 }
 
@@ -73,7 +73,7 @@ export function useTaskIndex(options: TaskIndexOptions) {
       api: api.conversations,
       ready: options.ready,
       beforeClose: options.beforeTaskDelete,
-      onClosed: id => !disposed && options.onTaskDeleted?.(id),
+      onClosed: id => disposed ? undefined : options.onTaskRemoved?.(id, 'archive'),
       refresh: refreshAfterMutation,
     }),
     activities: activity.activities,
@@ -127,7 +127,7 @@ export function useTaskIndex(options: TaskIndexOptions) {
         if (!options.ready.value || !await api.conversations.deletePermanently(id, expectedRevision))
           return
         if (!disposed)
-          await options.onTaskDeleted?.(id)
+          await options.onTaskRemoved?.(id, 'history')
         await refreshAfterMutation()
       }
       catch (error) {

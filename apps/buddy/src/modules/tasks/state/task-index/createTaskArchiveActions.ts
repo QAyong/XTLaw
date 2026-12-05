@@ -5,7 +5,7 @@ export function createTaskArchiveActions(options: {
   api: LocalChatApi['conversations']
   ready: TaskArchiveActions['ready']
   beforeClose?: (id: string) => Promise<boolean>
-  onClosed?: (id: string) => void
+  onClosed?: (id: string) => void | Promise<void>
   refresh: () => Promise<void>
 }): TaskArchiveActions {
   async function mutate(kind: 'archive' | 'restoreArchive' | 'deleteArchived', id: string, revision?: number) {
@@ -19,7 +19,7 @@ export function createTaskArchiveActions(options: {
     if (!changed)
       return false
     if (kind === 'deleteArchived')
-      options.onClosed?.(id)
+      await options.onClosed?.(id)
     await options.refresh()
     return true
   }

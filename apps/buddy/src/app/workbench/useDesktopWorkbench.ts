@@ -659,13 +659,17 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     return (await controller.closeMany(contextViews(options.resources().allTabs.value.filter(tab => tab.scope === `task:${id}`).map(tab => tab.id)))).status === 'closed'
   }
 
-  function discardTask(id: string) {
+  async function discardTask(id: string, { openDraftIfEmpty = false } = {}): Promise<void> {
     deletedTasks.add(id)
     options.resources().discardConversation(id)
-    for (const view of Object.values(controller.layout.views)) {
-      if (view.resource.scheme === 'task' && view.resource.id === id)
-        void controller.close(view.id).catch(options.onError)
-    }
+    const removed = Object.values(controller.layout.views).filter(view => view.resource.scheme === 'task' && view.resource.id === id).map(view => view.id)
+    if (!removed.length)
+      return
+    if (openDraftIfEmpty && router.currentRoute.value.path === '/tasks' && panes(controller.layout.root).every(pane => pane.view && removed.includes(pane.view)))
+      await newTask().catch(options.onError)
+    const remainingViews = removed.filter(viewId => controller.layout.views[viewId])
+    if (remainingViews.length)
+      await controller.closeMany(remainingViews).catch(options.onError)
   }
 
   function closingFileResources(closing?: ReadonlySet<string>): ResourceRef[] {

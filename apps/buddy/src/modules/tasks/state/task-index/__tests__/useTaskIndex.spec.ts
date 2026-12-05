@@ -112,14 +112,15 @@ function fixture() {
     taskMarks: { list: async () => [], states: async () => [] },
     workspaceState: { read: async () => null },
   } as unknown as LexoraDesktopApi['localChat']
+  const onTaskRemoved = vi.fn((id: string, _source: 'history' | 'archive') => {
+    deleted.push(id)
+  })
   const index = scope.run(() => useTaskIndex({
     api,
     applicationSettings: { config: shallowRef(null), language: shallowRef('zh-CN') } as unknown as ApplicationSettings,
     ready: shallowRef(true),
     beforeTaskDelete: beforeDelete,
-    onTaskDeleted: (id) => {
-      deleted.push(id)
-    },
+    onTaskRemoved,
   }))!
   const owner = paneScope.run(() => useTaskSpaces({
     index,
@@ -146,7 +147,7 @@ function fixture() {
   }, changeSpace(value: LocalSpace, revision: number) {
     savedSpaces = [value]
     for (const listener of spaceListeners) listener({ sourceId: 'source', spaceId: value.id, kind: 'updated', revision })
-  }, creation, draftId, errors, owner, persistWorkspaceState, listSpaces, scope, paneScope, spaceId, beforeDelete, deleted, activity(value: LocalConversationSummary['activity']) {
+  }, creation, draftId, errors, owner, persistWorkspaceState, listSpaces, scope, paneScope, spaceId, beforeDelete, deleted, onTaskRemoved, activity(value: LocalConversationSummary['activity']) {
     savedTasks = savedTasks.map(task => ({ ...task, activity: value }))
     for (const listener of listeners) listener({ type: 'approval.requested', runId: 'run', sequence: 1, payload: {}, createdAt: '2026-09-18T00:00:00Z' })
   } }
@@ -258,6 +259,7 @@ describe('shared task index ownership', () => {
     await f.index.index.deleteTask('task', 4)
     expect(f.index.index.tasks.value).toEqual([])
     expect(f.deleted).toEqual(['task'])
+    expect(f.onTaskRemoved).toHaveBeenCalledExactlyOnceWith('task', 'history')
   })
   it('keeps the confirmed revision when closing working copies changes the task', async () => {
     const f = fixture()

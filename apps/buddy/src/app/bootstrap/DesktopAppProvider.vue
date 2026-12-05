@@ -83,7 +83,7 @@ const taskIndex = useTaskIndex({
   api: api.localChat,
   applicationSettings: stores.applicationSettings,
   ready: computed(() => stores.runtimeSupervisor.runtimeState.value.status === 'ready'),
-  onTaskDeleted,
+  onTaskRemoved,
   beforeTaskDelete,
   beforeTaskMove,
   onSpaceCreated,
@@ -282,8 +282,8 @@ async function beforeTaskMove(id: string) {
 function beforeTaskDelete(id: string) {
   return workbench.prepareTaskDeletion(id)
 }
-function onTaskDeleted(id: string) {
-  workbench.discardTask(id)
+function onTaskRemoved(id: string, source?: 'history' | 'archive') {
+  return workbench.discardTask(id, { openDraftIfEmpty: source === 'history' })
 }
 watch(taskIndex.errorMessage, (error) => {
   if (error) {
@@ -479,7 +479,7 @@ useProvideSkillsContext({
   ready,
 })
 useProvideAutomationContext({
-  onTaskDeleted,
+  onTaskDeleted: onTaskRemoved,
   beforeTaskDelete,
   automations: capabilities.automations,
   openTask: navigation.openTask,

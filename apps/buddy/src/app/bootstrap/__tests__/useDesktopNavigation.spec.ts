@@ -96,16 +96,25 @@ describe('desktop navigation intent', () => {
     expect(f.errors).toEqual([])
   })
 
-  it('opens the latest notification without waiting for mark-seen persistence', async () => {
+  it('marks an automation notification seen only after reveal completes without waiting for mark-seen persistence', async () => {
     const f = await fixture()
     const marking = deferred<boolean>()
     f.markSeen.mockReturnValueOnce(marking.promise)
-    await f.navigation.openNotification(notification('a'))
-    await f.navigation.openNotification(notification('b'))
+    const first = f.navigation.openNotification(notification('a'))
+    await vi.waitFor(() => expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'a', messageId: 'message-a' }))
+    expect(f.markSeen).not.toHaveBeenCalled()
+    const second = f.navigation.openNotification(notification('b'))
+    await expect(first).resolves.toBe('cancelled')
+    await vi.waitFor(() => expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'b', messageId: 'message-b' }))
+    expect(f.markSeen).not.toHaveBeenCalled()
+    f.navigation.completeNotificationReveal('b', 'message-b')
+    await expect(second).resolves.toBe('opened')
+    expect(f.markSeen).toHaveBeenCalledTimes(1)
+    expect(f.markSeen).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }))
     marking.resolve(true)
     await nextTick()
     expect(f.activeTaskId.value).toBe('b')
-    expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'b', messageId: 'message-b' })
+    expect(f.navigation.notificationTarget.value).toBeNull()
   })
 
   it('keeps only the latest target queued during initialization and activates its branch', async () => {
@@ -224,19 +233,33 @@ describe('desktop navigation intent', () => {
     const opening = f.navigation.openNotification(notification('a'))
     await vi.waitFor(() => expect(f.activeTaskId.value).toBe('a'))
     expect(f.navigation.notificationTarget.value).toBeNull()
+    expect(f.markSeen).not.toHaveBeenCalled()
     loading.resolve(true)
-    await opening
+    await vi.waitFor(() => expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'a', messageId: 'message-a' }))
     expect(f.activeBranchId.value).toBe('branch-a')
-    expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'a', messageId: 'message-a' })
+    expect(f.markSeen).not.toHaveBeenCalled()
+    f.navigation.completeNotificationReveal('a', 'message-a')
+    await expect(opening).resolves.toBe('opened')
+    expect(f.markSeen).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }))
   })
 
-  it('does not highlight a message when branch activation is unavailable', async () => {
+  it('does not highlight or mark seen when branch activation is unavailable', async () => {
     const f = await fixture()
     f.activeBranchId.value = 'running-branch'
     f.activateRunBranch.mockResolvedValueOnce(false)
-    await f.navigation.openNotification(notification('a'))
+    await expect(f.navigation.openNotification(notification('a'))).resolves.toBe('failed')
     expect(f.activeBranchId.value).toBe('running-branch')
     expect(f.navigation.notificationTarget.value).toBeNull()
+    expect(f.markSeen).not.toHaveBeenCalled()
+  })
+
+  it('does not mark seen when notification reveal is cancelled', async () => {
+    const f = await fixture()
+    const opening = f.navigation.openNotification(notification('a'))
+    await vi.waitFor(() => expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'a', messageId: 'message-a' }))
+    f.navigation.completeNotificationReveal('a', 'message-a', 'cancelled')
+    await expect(opening).resolves.toBe('cancelled')
+    expect(f.markSeen).not.toHaveBeenCalled()
   })
 
   it('does not highlight an old branch after a newer navigation', async () => {
@@ -247,9 +270,10 @@ describe('desktop navigation intent', () => {
     await vi.waitFor(() => expect(f.activateRunBranch).toHaveBeenCalled())
     await f.navigation.openTask('b')
     loading.resolve(true)
-    await opening
+    await expect(opening).resolves.toBe('cancelled')
     expect(f.activeTaskId.value).toBe('b')
     expect(f.navigation.notificationTarget.value).toBeNull()
+    expect(f.markSeen).not.toHaveBeenCalled()
   })
 
   it('aborts a pending task lookup when the user leaves the task route', async () => {

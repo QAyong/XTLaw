@@ -148,10 +148,14 @@ export function useDesktopNavigation(options: DesktopNavigationOptions) {
       options.showSiteNotice(notification)
       return
     }
-    void options.notifications.markSeen(notification)
-    return notification.action.type === 'open-model-settings'
-      ? navigate(desktopRouteLocations.settings('models'))
-      : openTask(notification.action.conversationId, notification.action.runId)
+    if (notification.action.type === 'open-model-settings') {
+      void options.notifications.markSeen(notification)
+      return navigate(desktopRouteLocations.settings('models'))
+    }
+    const result = await openTaskTarget(notification.action.conversationId, notification.action.runId, true)
+    if (result === 'opened')
+      void options.notifications.markSeen(notification)
+    return result
   }
 
   function openTarget(target: DesktopOpenTarget) {

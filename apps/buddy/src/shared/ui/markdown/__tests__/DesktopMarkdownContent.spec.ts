@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { FileLinkMenuAction, FileLinkMenuProvider } from '../fileLinkMenu'
+import { NMessageProvider } from 'naive-ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, shallowRef } from 'vue'
 import DesktopDocumentContent from '@/shared/ui/files/DesktopDocumentContent.vue'
@@ -8,7 +9,7 @@ import DesktopMarkdownContent from '../DesktopMarkdownContent.vue'
 vi.mock('naive-ui', () => vi.importActual('naive-ui/es/index.mjs'))
 vi.mock('@/shared/ui/files/DesktopMonacoFile.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/shared/ui/desktopUiContext', () => ({
-  useDesktopUi: () => ({ isDark: shallowRef(false) }),
+  useDesktopUi: () => ({ isDark: shallowRef(false), language: shallowRef('en-US') }),
 }))
 
 beforeEach(() => {
@@ -156,6 +157,59 @@ it('opens the preview quote menu for a selection crossing from text into a rende
   expect(contextMenu(cellText).defaultPrevented).toBe(true)
   expect(prepareQuote).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/Summary\s*Month\s*Count\s*Janu/) }), 40, 60)
   expect(show).toHaveBeenCalledOnce()
+})
+
+it('collapses fenced Markdown and switches between source and preview with the keyboard', async () => {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const writeClipboardText = vi.fn(async (_text: string) => {})
+  const app = createApp(() => h(NMessageProvider, null, {
+    default: () => h(DesktopMarkdownContent, {
+      content: '```md\n## Preview heading\n\n**Nested content**\n```',
+      language: 'en-US',
+      writeClipboardText,
+    }),
+  }))
+  app.mount(root)
+  cleanups.push(() => {
+    app.unmount()
+    root.remove()
+  })
+
+  const block = await vi.waitFor(() => {
+    const rendered = root.querySelector('.buddy-markdown-code-block')
+    expect(rendered).not.toBeNull()
+    return rendered!
+  })
+  const toggle = block.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+  const source = () => block.querySelector<HTMLButtonElement>('[data-testid="document-mode-source"]')!
+  const preview = () => block.querySelector<HTMLButtonElement>('[data-testid="document-mode-preview"]')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(source().getAttribute('aria-selected')).toBe('true')
+  expect(block.querySelector('pre')?.textContent).toContain('## Preview heading')
+
+  block.querySelector<HTMLButtonElement>('button[aria-label="Copy"]')!.click()
+  await settle()
+  expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('## Preview heading'))
+
+  source().focus()
+  key(source(), 'ArrowLeft')
+  await settle()
+  expect(preview().getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(preview())
+  expect(block.querySelector('h2')?.textContent).toBe('Preview heading')
+  expect(block.querySelector('strong')?.textContent).toBe('Nested content')
+
+  toggle.click()
+  await settle()
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(document.getElementById(toggle.getAttribute('aria-controls')!)?.hidden).toBe(true)
+  expect(block.querySelector('h2')).toBeNull()
+
+  toggle.click()
+  await settle()
+  expect(preview().getAttribute('aria-selected')).toBe('true')
+  expect(block.querySelector('h2')?.textContent).toBe('Preview heading')
 })
 
 describe('markdown local file menus', () => {

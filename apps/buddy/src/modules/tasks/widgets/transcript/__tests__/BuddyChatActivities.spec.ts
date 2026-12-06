@@ -414,8 +414,9 @@ describe('activity disclosure', () => {
     expect(body.querySelector(':not(pre) > code')?.textContent).toBe('inline code')
     expect([...body.querySelectorAll('li')].map(item => item.textContent)).toEqual(['First finding', 'Second finding'])
     expect(body.querySelector('pre code')?.textContent).toContain('const healthy = true')
-    await vi.waitFor(() => expect(body.querySelector('img')?.getAttribute('src')).toBe('https://example.test/diagram.png'))
-    expect(body.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer')
+    const diagram = () => body.querySelector('img[src="https://example.test/diagram.png"]')
+    await vi.waitFor(() => expect(diagram()).not.toBeNull())
+    expect(diagram()?.getAttribute('referrerpolicy')).toBe('no-referrer')
   })
 
   it('shows a single finished tool directly and retains its open output when a group forms', async () => {

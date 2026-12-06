@@ -19,6 +19,7 @@ const semanticColorTokens = {
   'body': '--buddy-bg-body',
   'surface': '--buddy-bg-surface',
   'surface-raised': '--buddy-bg-surface-raised',
+  'reading': '--buddy-reading',
   'fg': '--buddy-text-primary',
   'strong': '--buddy-text-strong',
   'muted': '--buddy-text-secondary',

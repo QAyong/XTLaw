@@ -255,6 +255,17 @@ async function copyContent() {
   padding-inline-start: 0.75rem;
 }
 
+@container (max-width: 20rem) {
+  .buddy-chat-action-toolbar {
+    column-gap: 0;
+  }
+
+  .buddy-chat-action-toolbar :deep(.buddy-chat-action-toolbar__usage) {
+    gap: 0.375rem;
+    padding-inline-start: 0.375rem;
+  }
+}
+
 .buddy-chat-action-toolbar__branch {
   display: inline-flex;
   align-items: center;

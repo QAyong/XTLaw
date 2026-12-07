@@ -217,7 +217,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     return directory ? { target: { ...target, revision: directory.revision }, directory } : null
   }
 
-  // Opens a file the caller already has a target for (a quote's source) the way a card does, in the file manager tab.
+  // Opens a file the caller already has a target for (a quote's source) the way a card does.
   function openSpaceFile(target: FileTarget, treeVisible: boolean): { target: SpaceFileTarget, tabId: string } | null {
     const resolved = resolveSpaceFile(target)
     if (!resolved)
@@ -235,23 +235,12 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     showFile(target, rootNameOf(directory.root), source, treeVisible)
   }
 
-  // Shows a file in the file manager tab of its root: the tab already showing exactly this file, else the root's tab, else a new one.
-  // The run a card came from is not part of that identity, so opening the same file again never adds a tab.
+  // Reuse a tab showing the same file across runs, or open the file in its own tab.
   function showFile(target: FileTarget, rootName: string, source: ContextPanelSource | undefined, treeVisible: boolean | undefined) {
     const tree = treeVisible === undefined ? undefined : { visible: treeVisible, token: crypto.randomUUID() }
     const exactTab = findFilesTab(target, source, true)
     if (exactTab) {
       activateFilesTab(exactTab, tree ? { tree } : {}, source)
-      return
-    }
-
-    const directoryTab = findFilesTab(target, source)
-    if (directoryTab) {
-      activateFilesTab(directoryTab, {
-        target: { ...directoryTab.target, path: target.path },
-        treeTarget: undefined,
-        ...(tree ? { tree } : {}),
-      }, source)
       return
     }
 
@@ -287,24 +276,22 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     return scopes
   }
 
-  function findFilesTab(target: FileTarget, source: ContextPanelSource | undefined, exact = false) {
+  function findFilesTab(target: FileTarget, source: ContextPanelSource | undefined, exact = false, { preferEmpty = false } = {}) {
     const scopes = fileTabScopes(target, source, exact)
-    const matches = (tab: TaskContextTab): tab is TaskFilesContextTab =>
+    const found = store.tabs.value.filter((tab): tab is TaskFilesContextTab =>
       tab.kind === 'files'
       && scopes.has(tab.scope)
       && sameFileDirectory(tab.target, target)
-      && (!exact || tab.target.path === target.path)
-    const active = store.activeTab.value
-    if (active && matches(active))
-      return active
-    const found = store.tabs.value.filter(matches)
-    return found.find(tab => tab.scope !== 'independent') ?? found[0]
+      && (!exact || tab.target.path === target.path))
+    const empty = preferEmpty ? found.filter(tab => tab.target.path === '') : []
+    const candidates = empty.length ? empty : found
+    const activeId = store.activeTab.value?.id
+    return candidates.find(tab => tab.id === activeId) ?? candidates.find(tab => tab.scope !== 'independent') ?? candidates[0]
   }
 
   function newFilesTab(rootName: string, target: FileTarget, source?: ContextPanelSource): TaskFilesContextTab {
-    const root = isGrantFileTarget(target) ? `grant:${target.conversationId}:${target.root}` : `${target.spaceId}:${target.directoryId}`
     return {
-      id: `files:${source ? taskContextPanelScope(source.conversationId) : store.scope.value}:${root}:${source?.runId ?? 'preview'}`,
+      id: `files:${crypto.randomUUID()}`,
       scope: source ? taskContextPanelScope(source.conversationId) : store.scope.value,
       kind: 'files',
       rootName,
@@ -326,7 +313,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
       return
     const expand = target.path ? { path: target.path, token: crypto.randomUUID() } : undefined
     const tree = { visible: true, token: crypto.randomUUID() }
-    const spaceTab = findFilesTab(target, source)
+    const spaceTab = findFilesTab(target, source, false, { preferEmpty: true })
     if (spaceTab) {
       // A folder shown by "locate" gives way to this one, so only one row stays highlighted.
       activateFilesTab(spaceTab, { expand, tree, treeTarget: undefined }, source)
@@ -345,7 +332,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     const root = { ...target, path: '' }
     const expand = target.path ? { path: target.path, token: crypto.randomUUID() } : undefined
     const tree = { visible: true, token: crypto.randomUUID() }
-    const existing = findFilesTab(root, source)
+    const existing = findFilesTab(root, source, false, { preferEmpty: true })
     if (existing) {
       activateFilesTab(existing, { expand, tree, treeTarget: undefined }, source)
       return
@@ -353,7 +340,7 @@ export function useTaskContextPanel(options: UseTaskContextPanelOptions) {
     openTab({ ...newFilesTab(rootNameOf(target.root), root, source), expand, tree })
   }
 
-  // Opens a quote's source file in the tab of its granted directory and returns the target that tab shows, so a caller can share its view.
+  // Opens a quote's source file and returns the target that tab shows, so a caller can share its view.
   function openGrantedSourceFile(target: GrantFileTarget, treeVisible: boolean): { target: GrantFileTarget, tabId: string } | null {
     if (!target.path)
       return null

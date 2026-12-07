@@ -167,15 +167,24 @@ describe('revealing an open Office document from an artifact card', () => {
     expect(f.panel.activeTab.value).toMatchObject({ kind: 'view', viewId: id })
   })
 
-  it('keeps the original file-manager path when the plugin editor has been closed', async () => {
+  it('returns to the Office file tab after the editor closes, preserving another file preview', async () => {
     const f = fixture()
+    await f.panel.openArtifact(artifact('notes.md', { artifactId: 'notes' }))
+    const notes = f.panel.activeTab.value!
     await f.panel.openArtifact(artifact())
-    const filesId = f.panel.activeTab.value!.id
+    const files = f.panel.activeTab.value!
+    expect(files.id).not.toBe(notes.id)
     const id = await f.openEditor()
+    f.panel.selectTab(notes.id)
+    await f.panel.openArtifact(artifact())
+    expect(f.panel.activeTab.value).toMatchObject({ kind: 'view', viewId: id })
     await f.controller.close(id)
     await f.panel.openArtifact(artifact())
-    expect(f.panel.activeTab.value).toMatchObject({ kind: 'files', id: filesId })
-    expect(f.panel.allTabs.value).toHaveLength(1)
+    expect(f.panel.activeTab.value).toMatchObject({ kind: 'files', id: files.id })
+    expect(f.panel.allTabs.value).toMatchObject([
+      { id: notes.id, target: { path: 'notes.md' } },
+      { id: files.id, target: { path: 'report.docx' } },
+    ])
   })
 
   it.each([

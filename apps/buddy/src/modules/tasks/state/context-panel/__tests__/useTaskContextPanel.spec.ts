@@ -26,7 +26,8 @@ describe('useTaskContextPanel', () => {
     expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: '' }, treeTarget: { path: 'src', kind: 'directory' } })
     expect(readContextTab(panel.activeTab.value)).toEqual(panel.activeTab.value)
     panel.selectFile(tab.id, 'src/manual.md')
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'src/manual.md' }, treeTarget: undefined })
+    expect(panel.allTabs.value).toHaveLength(1)
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'src/manual.md' }, treeTarget: undefined })
     expect(readContextTab(tab)).toEqual(tab)
   })
 
@@ -49,7 +50,7 @@ describe('useTaskContextPanel', () => {
     expect(panel.allTabs.value).toEqual([])
   })
 
-  it('drops the located path when a card opens another file, and hands the highlight to a card folder', () => {
+  it('preserves the located file when another file opens and prefers its tab when locating it again', () => {
     const space = fileSpace()
     const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space) })
     panel.openFiles(space.id)
@@ -58,9 +59,17 @@ describe('useTaskContextPanel', () => {
       throw new Error('Expected files tab')
     panel.locateFile({ ...(tab.target as SpaceFileTarget), path: 'src/a.md' }, 'file')
     panel.previewFile('/workspace/b.md', undefined, false)
-    expect(panel.allTabs.value).toHaveLength(1)
-    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'b.md' }, tree: { visible: false } })
-    expect(panel.activeTab.value).toHaveProperty('treeTarget', undefined)
+    const second = panel.activeTab.value!
+    expect(second).toMatchObject({ target: { path: 'b.md' }, tree: { visible: false } })
+    expect(second).not.toHaveProperty('treeTarget')
+    expect(panel.allTabs.value).toMatchObject([
+      { id: tab.id, target: { path: 'src/a.md' }, treeTarget: { path: 'src/a.md', kind: 'file' } },
+      { id: second.id, target: { path: 'b.md' } },
+    ])
+
+    panel.locateFile({ ...(tab.target as SpaceFileTarget), path: 'src/a.md' }, 'file')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, tree: { visible: true } })
+    expect(panel.allTabs.value).toHaveLength(2)
 
     panel.locateFile({ ...(tab.target as SpaceFileTarget), path: 'src' }, 'directory')
     expect(panel.activeTab.value).toMatchObject({ treeTarget: { path: 'src', kind: 'directory' } })
@@ -308,7 +317,7 @@ describe('useTaskContextPanel', () => {
     expect(panel.activeTab.value).toMatchObject({ target: { path: 'other.txt' } })
   })
 
-  it('switches to an existing exact file tab or reuses an existing space file tab', () => {
+  it('focuses an existing file tab or opens a new tab for a different file', () => {
     const space = fileSpace()
     const panel = createTaskPanel({ activeSpace: shallowRef(space), spaces: shallowRef([space]) })
 
@@ -327,9 +336,10 @@ describe('useTaskContextPanel', () => {
     expect(panel.tabs.value).toHaveLength(2)
 
     panel.previewFile('/workspace/hello1.md')
-    expect(panel.activeTab.value?.id).toBe(firstTab.id)
+    expect(panel.activeTab.value?.id).not.toBe(firstTab.id)
     expect(panel.activeTab.value).toMatchObject({ target: { path: 'hello1.md' } })
-    expect(panel.tabs.value).toHaveLength(2)
+    expect(panel.tabs.value).toHaveLength(3)
+    expect(panel.tabs.value.find(tab => tab.id === firstTab.id)).toEqual(firstTab)
   })
 
   it('reuses the open file tab when the same file is opened from another run', () => {
@@ -341,11 +351,7 @@ describe('useTaskContextPanel', () => {
     panel.previewFile('/workspace/README.md', { conversationId: 'conversation', runId: 'run-b' })
     expect(panel.tabs.value).toHaveLength(2)
     expect(panel.activeTab.value?.id).toBe(firstTab.id)
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'README.md' } })
-    panel.previewFile('/workspace/hello1.md', { conversationId: 'conversation', runId: 'run-c' })
-    expect(panel.tabs.value).toHaveLength(2)
-    expect(panel.activeTab.value?.id).toBe(firstTab.id)
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'hello1.md' } })
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'README.md' }, source: { runId: 'run-b' } })
   })
 
   it('isolates draft resources and carries them into the task created from that draft', () => {
@@ -689,13 +695,15 @@ describe('useTaskContextPanel', () => {
     await panel.closePanel()
     panel.previewFile('/workspace/b.md', sourceC, false)
     await nextTick()
-    expect(panel.activeTab.value).toMatchObject({ id: tabId, source: sourceC, target: { path: 'b.md' } })
+    const secondId = panel.activeTab.value!.id
+    expect(secondId).not.toBe(tabId)
+    expect(panel.activeTab.value).toMatchObject({ source: sourceC, target: { path: 'b.md' } })
     expect(opens().at(-1)).toEqual(sourceC)
 
     await panel.closePanel()
     panel.openDirectory('/workspace/docs', sourceD)
     await nextTick()
-    expect(panel.activeTab.value).toMatchObject({ id: tabId, source: sourceD, expand: { path: 'docs' } })
+    expect(panel.activeTab.value).toMatchObject({ id: secondId, source: sourceD, expand: { path: 'docs' } })
     expect(opens().at(-1)).toEqual(sourceD)
 
     await panel.closePanel()

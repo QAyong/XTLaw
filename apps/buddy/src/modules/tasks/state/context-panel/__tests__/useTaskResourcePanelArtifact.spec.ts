@@ -204,27 +204,57 @@ describe('opening task outputs', () => {
     expect(panel.activeTab.value).toMatchObject({ kind: 'files', target: { path: 'docs/report.md' } })
   })
 
-  it('folds the tree again for the next file card after a file was located', async () => {
+  it('folds the tree again when reopening the same file card after locating its file', async () => {
     const { panel } = fixture()
     await panel.openArtifact(artifact())
     panel.locateFile({ spaceId: 'space', directoryId: 'directory', revision: 1, path: 'docs/report.md' }, 'file')
     expect(panel.activeTab.value).toMatchObject({ treeTarget: { path: 'docs/report.md', kind: 'file' } })
-    await panel.openArtifact(artifact({ artifactId: 'next', name: 'next.md', path: '/workspace/docs/next.md' }))
+    await panel.openArtifact(artifact({ artifactId: 'later', runId: 'later' }))
     expect(panel.allTabs.value).toHaveLength(1)
-    expect(panel.activeTab.value).toMatchObject({ kind: 'files', target: { path: 'docs/next.md' }, tree: { visible: false } })
-    expect(panel.activeTab.value).toHaveProperty('treeTarget', undefined)
+    expect(panel.activeTab.value).toMatchObject({ kind: 'files', target: { path: 'docs/report.md' }, tree: { visible: false } })
   })
 
   it('focuses a file already open from another run instead of opening another tab', async () => {
     const { panel } = fixture()
     await panel.openArtifact(artifact())
     const tabId = panel.activeTab.value!.id
+    await panel.openArtifact(artifact({ artifactId: 'sibling', name: 'next.md', path: '/workspace/docs/next.md' }))
+    const siblingId = panel.activeTab.value!.id
+    expect(siblingId).not.toBe(tabId)
     await panel.openArtifact(artifact({ artifactId: 'later', runId: 'later' }))
-    expect(panel.allTabs.value).toHaveLength(1)
-    expect(panel.activeTab.value).toMatchObject({ id: tabId, kind: 'files', target: { path: 'docs/report.md' } })
-    await panel.openArtifact(artifact({ artifactId: 'sibling', runId: 'later-still', name: 'next.md', path: '/workspace/docs/next.md' }))
-    expect(panel.allTabs.value).toHaveLength(1)
-    expect(panel.activeTab.value).toMatchObject({ id: tabId, target: { path: 'docs/next.md' } })
+    expect(panel.activeTab.value).toMatchObject({ id: tabId, kind: 'files', target: { path: 'docs/report.md' }, source: { runId: 'later' } })
+    expect(panel.allTabs.value).toMatchObject([
+      { id: tabId, target: { path: 'docs/report.md' } },
+      { id: siblingId, target: { path: 'docs/next.md' } },
+    ])
+  })
+
+  it('opens an image from the same run alongside the Markdown preview', async () => {
+    const { panel } = fixture()
+    await panel.openArtifact(artifact())
+    const markdown = panel.activeTab.value!
+    await panel.openArtifact(artifact({ artifactId: 'image', mimeType: 'image/png', name: 'chart.png', path: '/workspace/docs/chart.png' }))
+    expect(panel.activeTab.value).toMatchObject({ kind: 'files', target: { path: 'docs/chart.png' } })
+    expect(panel.activeTab.value?.id).not.toBe(markdown.id)
+    expect(panel.allTabs.value).toEqual([markdown, panel.activeTab.value])
+  })
+
+  it.each(['/workspace/docs', '/elsewhere'])('preserves and reuses the empty folder tab at %s', async (root) => {
+    const { panel } = fixture()
+    const folderCard = folder({ path: root })
+    await panel.openArtifact(folderCard)
+    const folderTab = panel.activeTab.value!
+    expect(folderTab).toMatchObject({ target: { path: '' } })
+
+    await panel.openArtifact(artifact({ path: `${root}/report.md` }))
+    const fileTab = panel.activeTab.value!
+    expect(fileTab).toMatchObject({ target: { path: root === '/workspace/docs' ? 'docs/report.md' : 'report.md' } })
+    expect(fileTab.id).not.toBe(folderTab.id)
+    expect(panel.allTabs.value).toEqual([folderTab, fileTab])
+
+    await panel.openArtifact(folderCard)
+    expect(panel.activeTab.value).toMatchObject({ id: folderTab.id, target: { path: '' }, tree: { visible: true } })
+    expect(panel.allTabs.value).toEqual([panel.activeTab.value, fileTab])
   })
 
   it('opens an output of a task without a space in the folder it was written to', async () => {
@@ -311,16 +341,18 @@ describe('opening task outputs', () => {
       expect(panel.allTabs.value).toEqual([])
     })
 
-    it('reuses the tab of the same directory for the next output, and keeps different directories apart', async () => {
+    it('opens each file from a granted root in its own tab', async () => {
       const roots: Record<string, ArtifactFileRoot> = { a: located('/work/out', 'a.md'), b: located('/work/out', 'sub/b.md'), c: located('/work/other', 'c.md') }
       const { panel } = fixture(space(), { artifactFileRoot: async id => roots[id]! })
       await panel.openArtifact(artifact({ artifactId: 'a', path: '/work/out/a.md' }))
       await panel.openArtifact(artifact({ artifactId: 'b', path: '/work/out/sub/b.md' }))
-      expect(panel.allTabs.value).toHaveLength(1)
-      expect(panel.activeTab.value).toMatchObject({ target: { root: '/work/out', path: 'sub/b.md' } })
       await panel.openArtifact(artifact({ artifactId: 'c', path: '/work/other/c.md' }))
-      expect(panel.allTabs.value).toHaveLength(2)
       expect(panel.activeTab.value).toMatchObject({ target: { root: '/work/other', path: 'c.md' } })
+      expect(panel.allTabs.value).toMatchObject([
+        { target: { root: '/work/out', path: 'a.md' } },
+        { target: { root: '/work/out', path: 'sub/b.md' } },
+        { target: { root: '/work/other', path: 'c.md' } },
+      ])
     })
 
     it('opens a folder with the tree expanded to it, and the directory root itself without expanding anything', async () => {
@@ -353,7 +385,7 @@ describe('opening task outputs', () => {
       expect(panel.activeTab.value).toMatchObject({ kind: 'files', target, tree: { visible: false } })
       expect(opened).toMatchObject({ target, tabId: panel.activeTab.value!.id })
       const office = panel.openQuoteSourceFile({ ...target, path: 'brief.docx' })
-      expect(panel.allTabs.value).toHaveLength(1)
+      expect(panel.allTabs.value).toMatchObject([{ target }, { target: { path: 'brief.docx' } }])
       expect(panel.activeTab.value).toMatchObject({ target: { path: 'brief.docx' }, tree: { visible: true } })
       expect(office?.target).toMatchObject({ path: 'brief.docx' })
       expect(panel.openQuoteSourceFile({ ...target, path: '' })).toBeNull()
@@ -445,13 +477,15 @@ describe('opening the source file of a quote (Spec-043)', () => {
     expect(opened?.target).toMatchObject({ revision: 1 })
   })
 
-  it('reuses the tab for the next quote of a file in the same directory', () => {
+  it('opens different quote sources in separate tabs and reuses the same source', () => {
     const { panel } = fixture()
-    panel.openQuoteSourceFile(quoted('a.md'))
+    const first = panel.openQuoteSourceFile(quoted('a.md'))
     const second = panel.openQuoteSourceFile(quoted('b.md'))
-    expect(panel.allTabs.value).toHaveLength(1)
+    expect(second?.tabId).not.toBe(first?.tabId)
     expect(second?.tabId).toBe(panel.activeTab.value?.id)
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'b.md' } })
+    expect(panel.openQuoteSourceFile(quoted('a.md'))?.tabId).toBe(first?.tabId)
+    expect(panel.activeTab.value?.id).toBe(first?.tabId)
+    expect(panel.allTabs.value).toMatchObject([{ target: { path: 'a.md' } }, { target: { path: 'b.md' } }])
   })
 
   it('focuses an Office editor that is already open and hands back its view', () => {

@@ -18,6 +18,7 @@ import DesktopFilesContextSurface from './DesktopFilesContextSurface.vue'
 import DesktopFileSpacePicker from './DesktopFileSpacePicker.vue'
 import DesktopResourceOpenMenu from './DesktopResourceOpenMenu.vue'
 import DesktopTaskContextPanel from './DesktopTaskContextPanel.vue'
+import { filesTabPresentation } from './filesTabPresentation'
 
 const props = withDefaults(defineProps<{
   panel: TaskResourcePanel
@@ -45,7 +46,7 @@ const tabs = computed<ContextPanelTab[]>(() => props.panel.tabs.value.map((tab) 
   if (tab.kind === 'terminal')
     return { id: tab.id, pinned: tab.pinned, title: t('desktop.context.terminal'), tooltip: tab.cwd ? t('desktop.terminal.startDirectory', { path: tab.cwd }) : undefined, icon: 'terminal' }
   if (tab.kind === 'files')
-    return { id: tab.id, pinned: tab.pinned, title: t('desktop.context.files'), icon: 'folder' }
+    return filesTabPresentation(tab, t('desktop.context.files'))
   if (tab.kind === 'changes')
     return { id: tab.id, pinned: tab.pinned, title: t('desktop.context.changes'), icon: 'changes' }
   const state = props.panel.browserStates.value[tab.id]

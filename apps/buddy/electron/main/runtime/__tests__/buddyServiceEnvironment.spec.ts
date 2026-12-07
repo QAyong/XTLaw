@@ -83,11 +83,11 @@ describe('buddyServiceEnvironment', () => {
 
   it('passes Windows host directories to the utility service as private handoff variables', () => {
     const service = createBuddyServiceEnvironment({
-      WinDir: 'C:\\Windows',
+      'WinDir': 'C:\\Windows',
       'ProgramFiles(x86)': 'C:\\Program Files (x86)',
-      ProgramW6432: 'C:\\Program Files',
-      ProgramData: 'C:\\ProgramData',
-      LEXORA_BUDDY_HOST_SHELL_DIR_UNRELATED: 'untrusted',
+      'ProgramW6432': 'C:\\Program Files',
+      'ProgramData': 'C:\\ProgramData',
+      'LEXORA_BUDDY_HOST_SHELL_DIR_UNRELATED': 'untrusted',
     }, 'D:\\buddy', 'win32')
 
     expect(Object.fromEntries(Object.entries(service).filter(([name]) => name.startsWith('LEXORA_BUDDY_HOST_SHELL_DIR_')))).toEqual({

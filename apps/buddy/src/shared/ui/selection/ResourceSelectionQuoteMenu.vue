@@ -1,7 +1,3 @@
-<script lang="ts">
-let closeActiveMenu: (() => void) | undefined
-</script>
-
 <script setup lang="ts">
 import type { BuddyResourceQuote, BuddySelectionQuote } from '@buddy-shared/conversation/buddyUserContent'
 import type { DropdownOption } from 'naive-ui'
@@ -168,6 +164,10 @@ function captureMonaco(quote: BuddyResourceQuote): MonacoResourceQuoteMenu | nul
   }
 }
 defineExpose({ open, prepare, close, openRequest, captureMonaco })
+</script>
+
+<script lang="ts">
+let closeActiveMenu: (() => void) | undefined
 </script>
 
 <template>

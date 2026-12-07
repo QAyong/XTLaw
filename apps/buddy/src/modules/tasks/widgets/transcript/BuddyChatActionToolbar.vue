@@ -13,7 +13,7 @@ import { SpeechReadAloud } from '@/modules/speech/ui'
 import WorkbenchMenu from '@/shared/ui/contributions/WorkbenchMenu.vue'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { formatChatMessageTimeLabel } from '../../model/transcript/chatMessageTime'
-import BuddyChatTokenUsage from './BuddyChatTokenUsage.vue'
+import BuddyChatToolbarDetails from './BuddyChatToolbarDetails.vue'
 import { useChatContent } from './chatContentContext'
 
 const props = defineProps<{
@@ -62,8 +62,7 @@ async function copyContent() {
 </script>
 
 <template>
-  <div class="buddy-chat-action-toolbar">
-    <WorkbenchMenu v-if="actions.showCopy" target="message.actions" :values="{ 'message.role': role }" :capture="() => ({ content: copyText })" />
+  <div class="buddy-chat-action-toolbar" :class="{ 'buddy-chat-action-toolbar--with-usage': usage && role === 'assistant' }">
     <time
       v-if="actions.showTime && role === 'user'"
       class="buddy-chat-action-toolbar__time"
@@ -228,12 +227,17 @@ async function copyContent() {
     >
       {{ formatChatMessageTimeLabel(createdAt) }}
     </time>
-    <BuddyChatTokenUsage
-      v-if="usage && role === 'assistant'"
-      class="buddy-chat-action-toolbar__usage"
-      :language="language"
-      :usage="usage"
-    />
+    <WorkbenchMenu v-slot="{ menu }" :enabled="actions.showCopy" target="message.actions" :values="{ 'message.role': role }" :capture="() => ({ content: copyText })">
+      <BuddyChatToolbarDetails
+        v-if="branchNavigator?.branchIds?.length || (role === 'assistant' && usage) || menu?.items.length"
+        :branch-navigator="branchNavigator"
+        :branch-navigation-disabled="branchActionsDisabled ?? actions.disabled"
+        :menu="menu"
+        :language="language"
+        :usage="role === 'assistant' ? usage : null"
+        @activate-branch="emit('activateBranch', $event)"
+      />
+    </WorkbenchMenu>
   </div>
 </template>
 
@@ -251,19 +255,20 @@ async function copyContent() {
   }
 }
 
-.buddy-chat-action-toolbar :deep(.buddy-chat-action-toolbar__usage) {
-  padding-inline-start: 0.75rem;
+.buddy-chat-action-toolbar--with-usage {
+  width: 100%;
+  min-width: 0;
 }
 
 @container (max-width: 20rem) {
   .buddy-chat-action-toolbar {
     column-gap: 0;
   }
+}
 
-  .buddy-chat-action-toolbar :deep(.buddy-chat-action-toolbar__usage) {
-    gap: 0.375rem;
-    padding-inline-start: 0.375rem;
-  }
+.buddy-chat-action-toolbar:has([aria-haspopup='dialog'][aria-expanded='true']) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .buddy-chat-action-toolbar__branch {

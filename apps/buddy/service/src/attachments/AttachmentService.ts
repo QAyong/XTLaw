@@ -14,8 +14,8 @@ import type { PreparedAttachmentImage } from './AttachmentImageStore'
 import type { AttachmentToolWorkspace } from './AttachmentToolWorkspace'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { chmod, copyFile, mkdir, open, readdir, readFile, realpath, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, normalize } from 'node:path'
+import { chmod, copyFile, lstat, mkdir, open, readdir, readFile, realpath, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, normalize, relative, sep } from 'node:path'
 import { readBoundedFile } from '../../../platform/filesystem/boundedFile'
 import { fileStorage } from '../../../platform/filesystem/fileStorage'
 import { BUDDY_MEDIA_EXTENSIONS, BUDDY_MEDIA_FILE_BYTES_LIMIT, isDocumentMimeType } from '../../../shared/conversation/attachmentFormats'
@@ -554,11 +554,41 @@ export class AttachmentService {
       }
     }
 
+    await this.#pruneEmptyDraftDirectories(records)
+
     this.#publish('reconciled', 'recovery', [...invalidAttachmentIds, ...missingAttachmentIds], randomUUID(), removedOrphanFiles)
     return {
       invalidAttachmentIds: invalidAttachmentIds.sort(),
       missingAttachmentIds: missingAttachmentIds.sort(),
       removedOrphanFiles,
+    }
+  }
+
+  async #pruneEmptyDraftDirectories(records: readonly AttachmentRecord[]): Promise<void> {
+    const root = this.#paths.draftsDirectory
+    const directories = await listDirectories(root)
+    if (!directories.length)
+      return
+    const retained = new Set(this.#repository.listComposerDraftIds().map(id => id.toLowerCase()))
+    const keepPath = (path: string) => retained.add(relative(root, path).split(sep)[0]!.toLowerCase())
+    for (const record of records) {
+      if (record.draftId)
+        retained.add(record.draftId.toLowerCase())
+      keepPath(record.storedPath)
+    }
+    for (const directory of directories) {
+      if (retained.has(basename(directory).toLowerCase()))
+        continue
+      const children = await readdir(directory, { withFileTypes: true }).catch(() => null)
+      if (!children)
+        continue
+      if (children.length) {
+        if (children.length !== 1 || !children[0]!.isDirectory() || children[0]!.name !== 'attachments')
+          continue
+        if (!await rmdir(join(directory, 'attachments')).then(() => true, () => false))
+          continue
+      }
+      await rmdir(directory).catch(() => {})
     }
   }
 
@@ -1042,6 +1072,8 @@ async function publishFile(sourcePath: string, storedPath: string): Promise<void
 
 async function listDirectories(root: string): Promise<string[]> {
   try {
+    if (!(await lstat(root)).isDirectory())
+      return []
     return (await readdir(root, { withFileTypes: true }))
       .filter(entry => entry.isDirectory())
       .map(entry => join(root, entry.name))
@@ -1056,6 +1088,8 @@ async function listDirectories(root: string): Promise<string[]> {
 async function listFilesRecursively(root: string): Promise<string[]> {
   let entries
   try {
+    if (!(await lstat(root)).isDirectory())
+      return []
     entries = await readdir(root, { withFileTypes: true })
   }
   catch (error) {

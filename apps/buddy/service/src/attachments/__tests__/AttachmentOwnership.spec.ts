@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { createBuddyUserContent } from '../../../../shared/conversation/buddyUserContent'
 import { createAttachmentRepository } from '../../storage/attachmentRepository'
 import { BuddyDataPaths } from '../../storage/BuddyDataPaths'
+import { createComposerDraftRepository } from '../../storage/composerDraftRepository'
 import { openBuddyDatabase } from '../../storage/database'
 import { AttachmentService } from '../AttachmentService'
 
@@ -61,6 +63,27 @@ describe('attachment ownership', () => {
     await expect(readFile(attachment!.storedPath)).resolves.toEqual(Buffer.from([1, 2, 3]))
   })
 
+  it('preserves empty directories owned by a composer draft or an attachment path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'xtlaw-buddy-draft-ownership-'))
+    directories.push(root)
+    const database = openBuddyDatabase({ databasePath: ':memory:' })
+    databases.push(database)
+    const paths = new BuddyDataPaths(root)
+    const service = new AttachmentService({ paths, repository: createAttachmentRepository(database) })
+    const [record] = await service.registerUploads('source', [{ bytes: Uint8Array.of(1), mimeType: 'text/plain', name: 'source.txt' }])
+    const drafts = createComposerDraftRepository(database)
+    drafts.open({ draftId: 'saved-draft', scope: { kind: 'task', draftId: 'saved-draft', spaceId: null }, initialContent: createBuddyUserContent('Draft without attachments'), initialExecutionConfig: { approvalPolicy: 'policy', executionProfile: 'workspace_write' }, initialModelSelection: null, now: new Date().toISOString() })
+    await mkdir(paths.draftAttachments('saved-draft'), { recursive: true })
+    await mkdir(paths.draftAttachments('orphan-draft'), { recursive: true })
+    await unlink(record!.storedPath)
+    database.prepare('UPDATE attachments SET draft_id = ? WHERE id = ?').run('queue-id', record!.id)
+
+    await service.reconcileStorage()
+    expect(await readdir(paths.draftAttachments('source'))).toEqual([])
+    expect(await readdir(paths.draftAttachments('saved-draft'))).toEqual([])
+    await expect(readdir(paths.draftAttachments('orphan-draft'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('removes unpublished files while preserving and reporting database-owned files', async () => {
     const root = await mkdtemp(join(tmpdir(), 'lexora-buddy-reconcile-'))
     directories.push(root)
@@ -93,6 +116,6 @@ describe('attachment ownership', () => {
       removedOrphanFiles: 2,
     })
     await expect(readFile(available!.storedPath)).resolves.toEqual(Buffer.from([1]))
-    await expect(readdir(orphanDirectory)).resolves.toEqual([])
+    await expect(readdir(orphanDirectory)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })

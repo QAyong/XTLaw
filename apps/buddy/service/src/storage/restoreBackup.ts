@@ -1,10 +1,10 @@
 import type { StorageReporter } from '../../../platform/storage/storageTree'
 import type { StorageOperation } from '../../../shared/storage/storageApi'
 import { createHash } from 'node:crypto'
-import { lstat, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { restoreExtensionBackup } from '../../../platform/extensions/restoreExtensionBackup'
 import { extractSnapshotFiles } from '../../../platform/storage/extractSnapshotFiles'
+import { rawFsPromises } from '../../../platform/storage/rawFs'
 import { isMissing, readStorageJson, storageError, syncStorageFile, writeStorageJson } from '../../../platform/storage/storageFiles'
 import { restoreCredentialStage } from '../../../platform/storage/storageOperationFiles'
 import { copyStorageTree, syncStorageDirectories } from '../../../platform/storage/storageTree'
@@ -17,6 +17,8 @@ import { restoreNotificationSoundBackup } from './notificationSoundBackup'
 import { relocateDatabaseReferences, relocateProfileJournals, verifyProfileReferences } from './relocateProfileReferences'
 import { sanitizeRestoredDatabase } from './restorePolicy'
 import { snapshotDirectory, verifyStorageSnapshot } from './StorageSnapshots'
+
+const { lstat, readFile, rm, writeFile } = rawFsPromises
 
 export async function prepareBackupRestore(operation: StorageOperation, stage: string, locationPath: string, signal: AbortSignal, report: StorageReporter, privateDirectoriesExecutable?: string): Promise<void> {
   if (!operation.snapshotId)

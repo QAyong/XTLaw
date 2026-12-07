@@ -12,6 +12,7 @@ import { networkStartupFailureSchema } from './networkStartupFailure'
 import { cpuProfileSummarySchema, performanceSampleSchema } from './performanceDiagnostic'
 import { privateDirectoryFailureSchema } from './privateDirectoryFailure'
 import { providerRequestDiagnosticSchema } from './providerRequestDiagnostic'
+import { storageBackupFailureSchema } from './storageBackupFailure'
 
 export const APPLICATION_DIAGNOSTIC_METHOD = 'application.diagnostic'
 export const diagnosticIdentitySchema = z.string().regex(/^\w[\w:.-]{0,191}$/)
@@ -55,7 +56,7 @@ export const applicationDiagnosticSchema = z.object({
   durationMs: z.number().finite().nonnegative().optional(),
   errorCode: diagnosticCodeSchema.optional(),
   errorType: z.string().regex(/^[a-z]\w{0,95}$/i).optional(),
-  failure: z.union([privateDirectoryFailureSchema, desktopBootstrapFailureSchema, networkStartupFailureSchema, credentialVaultFailureSchema, mcpRequestFailureSchema]).optional(),
+  failure: z.union([privateDirectoryFailureSchema, desktopBootstrapFailureSchema, networkStartupFailureSchema, credentialVaultFailureSchema, storageBackupFailureSchema, mcpRequestFailureSchema]).optional(),
   providerRequest: providerRequestDiagnosticSchema.optional(),
   imageGeneration: imageGenerationDiagnosticSchema.optional(),
   extensionRequest: extensionDiagnosticSchema.optional(),

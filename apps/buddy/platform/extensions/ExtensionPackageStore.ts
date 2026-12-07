@@ -7,8 +7,8 @@ import type { ExtensionCompiler } from './compileExtensionSource'
 import type { ExtensionPackage, extensionIndexSchema as indexSchema, InstalledExtension, ReviewedFileOpening, extensionSourceSchema as sourceSchema, storedPackageSchema, storedRecordSchema } from './extensionState'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { gt, satisfies } from 'semver'
 import { z } from 'zod'
@@ -36,13 +36,17 @@ const grantSchema = z.union([
 export type { ExtensionPackage, InstalledExtension } from './extensionState'
 export interface ExtensionCandidate { token: string, package: ExtensionPackage, files: Map<string, Uint8Array>, development: boolean, expires: number, fileAssociations: ReviewedFileOpening[] }
 
+function packageHashes(files: ReadonlyMap<string, Uint8Array>): Record<string, string> {
+  return Object.fromEntries([...files].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => [name, sha256(bytes)]))
+}
+
 async function verifyExistingPackage(root: string, pkg: ExtensionPackage, renameError: unknown): Promise<void> {
   const files = await readExtensionDirectory(root).catch((error) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
       throw renameError
     throw error
   })
-  const hashes = Object.fromEntries([...files].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => [name, sha256(bytes)]))
+  const hashes = packageHashes(files)
   if (!isDeepStrictEqual(hashes, pkg.hashes) || sha256(JSON.stringify(hashes)) !== pkg.revision)
     throw new Error('EXTENSION_PACKAGE_CHANGED')
 }
@@ -58,6 +62,7 @@ export class ExtensionPackageStore {
   readonly #unavailablePending = new Map<string, { package: z.infer<typeof storedPackageSchema>, error: ExtensionCompatibilityError }>()
   #tail = Promise.resolve()
   readonly #dataWrites = new Map<string, Promise<unknown>>()
+  readonly #prunedRegistry = new Map<string, string>()
   #loaded = false
 
   constructor(root: string, appVersion: string) {
@@ -165,7 +170,7 @@ export class ExtensionPackageStore {
       throw unavailable.error
     if (current && !development && !gt(manifest.version, current.current.manifest.version))
       throw new Error('EXTENSION_VERSION_NOT_NEWER')
-    const hashes = Object.fromEntries([...files].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => [name, sha256(bytes)]))
+    const hashes = packageHashes(files)
     const revision = sha256(JSON.stringify(hashes))
     const iconUrl = extensionIconUrl(manifest.icon, manifest.icon ? files.get(manifest.icon) : undefined)
     const token = randomUUID()
@@ -227,7 +232,7 @@ export class ExtensionPackageStore {
     }
     if (this.#candidates.get(token) !== candidate)
       throw new Error('EXTENSION_INSTALL_CANCELLED')
-    const hashes = Object.fromEntries([...files].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => [name, sha256(bytes)]))
+    const hashes = packageHashes(files)
     this.#checkReviewBytes(files, token)
     this.#candidates.set(token, { ...candidate, files: new Map(files), package: { manifest, hashes, revision: sha256(JSON.stringify(hashes)), source: candidate.package.source } })
     return true
@@ -385,6 +390,46 @@ export class ExtensionPackageStore {
     if (this.installed[id]?.enabled)
       throw new Error('EXTENSION_STILL_ENABLED')
     await rm(join(this.root, 'packages', extensionIdSchema.parse(id)), { recursive: true, force: true })
+  }
+
+  async pruneUnusedPackages(): Promise<string[]> {
+    const root = join(await realpath(dirname(this.root)), basename(this.root), 'packages')
+    if (!await physicalDirectory(root))
+      return []
+    const removed: string[] = []
+    for (const [id, record] of Object.entries(this.installed)) {
+      const retained = [record.current.revision, record.pending?.revision, this.#unavailablePending.get(id)?.package.revision].filter((revision): revision is string => !!revision)
+      const registry = retained.join(':')
+      if (this.#prunedRegistry.get(id) === registry)
+        continue
+      const parent = join(root, id)
+      if (!await physicalDirectory(parent) || (await Promise.all(retained.map(revision => physicalDirectory(join(parent, revision))))).some(info => !info))
+        continue
+      const entries = await readdir(parent, { withFileTypes: true }).catch(() => null)
+      if (!entries)
+        continue
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name) || retained.includes(entry.name))
+          continue
+        const path = join(parent, entry.name)
+        const before = await physicalDirectory(path)
+        if (!before || !(await lstat(join(path, 'extension.json')).catch(() => null))?.isFile())
+          continue
+        const revision = await readExtensionDirectory(path).then((files) => {
+          const manifest = extensionManifestSchema.parse(JSON.parse(Buffer.from(files.get('extension.json') ?? []).toString('utf8')))
+          return manifest.id === id ? sha256(JSON.stringify(packageHashes(files))) : null
+        }).catch(() => null)
+        if (revision !== entry.name)
+          continue
+        const after = await physicalDirectory(path)
+        if (!after || before.dev !== after.dev || before.ino !== after.ino)
+          continue
+        if (await rm(path, { recursive: true }).then(() => true, () => false))
+          removed.push(`${id}/${entry.name}`)
+      }
+      this.#prunedRegistry.set(id, registry)
+    }
+    return removed
   }
 
   async removeData(id: string): Promise<void> {
@@ -574,4 +619,9 @@ export function extensionActivationOrder(installed: Readonly<Record<string, Inst
   }
   visit(id)
   return order
+}
+
+async function physicalDirectory(path: string) {
+  const info = await lstat(path, { bigint: true }).catch(() => null)
+  return info?.isDirectory() && info.ino !== 0n && await realpath(path).then(actual => !relative(path, actual), () => false) ? info : null
 }

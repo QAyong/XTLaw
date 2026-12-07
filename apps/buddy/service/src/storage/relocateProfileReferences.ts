@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { createReadStream } from 'node:fs'
-import { lstat, open, readFile, rename, writeFile } from 'node:fs/promises'
 import { join, posix, relative, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
+import { rawFs, rawFsPromises } from '../../../platform/storage/rawFs'
 import { containsStoragePath, storageError } from '../../../platform/storage/storageFiles'
 import { walkStorage } from '../../../platform/storage/storageTree'
+
+const { createReadStream } = rawFs
+const { lstat, open, readFile, rename, writeFile } = rawFsPromises
 
 const pathColumns: Record<string, string[]> = {
   attachments: ['stored_path', 'source_path'],

@@ -101,7 +101,10 @@ export default defineConfig({
       outDir: join(electronOutputRoot, 'renderer'),
       target: 'esnext',
       rollupOptions: {
-        input: fileURLToPath(new URL('./index.html', import.meta.url)),
+        input: {
+          main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          imagePreview: fileURLToPath(new URL('./image-preview.html', import.meta.url)),
+        },
       },
     },
   },

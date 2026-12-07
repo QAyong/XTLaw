@@ -42,6 +42,7 @@ import { readAuthorizedFileResource, readSpaceFileResource } from '../extensions
 import { registerExtensionIpc } from '../extensions/registerExtensionIpc'
 import { createFeedbackIssueUrl } from '../feedbackIssue'
 import { registerImageIpc } from '../images/registerImageIpc'
+import { registerImagePreviewIpc } from '../images/registerImagePreviewIpc'
 import { registerOcrIpc } from '../images/registerOcrIpc'
 import { registerDesktopIpc } from '../ipc'
 import { registerLocalChatIpc } from '../localChatIpc'
@@ -202,6 +203,7 @@ export class DesktopIntegrations {
       readBytes: async (input, signal) => spaceFilesRpc.readBytes.response.parse(await service.request(spaceFilesRpc.readBytes.method, input, { signal })),
       saveBytes: async (input, signal) => spaceFilesRpc.saveBytes.response.parse(await service.request(spaceFilesRpc.saveBytes.method, input, { signal, timeoutMs: 60000 })),
     })
+    this.#subscriptions.push(registerImagePreviewIpc(() => windows.window))
     this.#subscriptions.push(registerImageIpc({ getWindow: () => windows.window, config: runtime.configStore, applyConfig: config => this.applyConfig(config), request: (method, input) => service.request(method, input) }))
     this.#subscriptions.push(registerOcrIpc(() => windows.window, runtime.ocr))
     runtime.speechModels = () => extensions.speech?.list() ?? Promise.resolve([])

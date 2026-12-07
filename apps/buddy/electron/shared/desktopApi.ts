@@ -98,8 +98,10 @@ export const DESKTOP_IPC_CHANNELS = {
   settingsGet: 'lexora:settings:get',
   settingsUpdate: 'lexora:settings:update',
   settingsChanged: 'lexora:settings:changed',
+  windowCloseImagePreview: 'lexora:window:close-image-preview',
   windowGetState: 'lexora:window:get-state',
   windowMinimize: 'lexora:window:minimize',
+  windowOpenImagePreview: 'lexora:window:open-image-preview',
   windowStateChanged: 'lexora:window:state-changed',
   windowToggleMaximize: 'lexora:window:toggle-maximize',
 } as const
@@ -320,9 +322,12 @@ export interface LexoraDesktopApi {
     update: (patch: LexoraConfigPatch) => Promise<LexoraConfig>
   }
   window: {
+    readonly supportsNativeImagePreview: boolean
+    closeImagePreview: (sessionId: string) => Promise<void>
     getState: () => Promise<DesktopWindowState>
     minimize: () => Promise<void>
     onStateChanged: (listener: (state: DesktopWindowState) => void) => () => void
+    openImagePreview: (sessionId: string) => Promise<void>
     toggleMaximize: () => Promise<DesktopWindowState>
   }
   localChat: LocalChatApi

@@ -18,6 +18,7 @@ import { DiagnosticForwarder } from './diagnostics/DiagnosticForwarder'
 import { createRunEventLog } from './events/createRunEventLog'
 import { RunEventLogFatalError } from './events/RunEventFailure'
 import { startRuntimeNetwork } from './network/runtimeNetwork'
+import { captureHostShellDirectories } from './platform/hostShellDirectories'
 import {
   createBuddyService,
   notifyBuddyServiceFailure,
@@ -44,6 +45,7 @@ else {
 }
 
 async function runBuddyService(): Promise<void> {
+  captureHostShellDirectories()
   if (!parentPort)
     return
 

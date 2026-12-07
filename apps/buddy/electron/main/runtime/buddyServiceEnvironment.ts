@@ -6,6 +6,7 @@ import searchTools from '../../../platform/native/searchTools.json'
 import { createChildProcessEnvironment } from '../../../platform/process/childProcessEnvironment'
 import { createProxyEnvironment } from '../../../platform/process/proxyEnvironment'
 import { createToolchainEnvironment } from '../../../platform/process/toolchainEnvironment'
+import { createWindowsHostShellDirectoryHandoff } from '../../../platform/process/windowsHostShellDirectories'
 import { resolveBuddyTarget } from '../../../platform/target'
 import { resolveBuddyPlatform } from '../../../shared/platform'
 import { isWindows } from '../../../shared/platform/identifiers'
@@ -61,6 +62,7 @@ export function createBuddyServiceEnvironment(
     platform: targetPlatform,
     additions: {
       ...createToolchainEnvironment(environmentSource, targetPlatform.id),
+      ...createWindowsHostShellDirectoryHandoff(environmentSource, targetPlatform.id),
       LEXORA_BUDDY_HOME: buddyHome,
       LEXORA_BUDDY_STORAGE_PROTECTION: storageProtection ? JSON.stringify(storageProtection.sensitiveRoots) : undefined,
       LEXORA_BUDDY_EVENT_RECOVERY: recoveryMode === 'full' ? 'full' : undefined,

@@ -3,13 +3,15 @@ import type { LocalMessage } from '@buddy-shared/conversation/conversationApi'
 import type { TaskFile, TaskFileLink } from '@buddy-shared/files/taskFileApi'
 import { taskFileMediaUrl } from '@buddy-shared/files/mediaPreview'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createApp, h, shallowRef } from 'vue'
+import { createApp, h, nextTick, shallowRef } from 'vue'
 import { createChatImageResolver } from '@/modules/tasks/state/artifacts/createChatImageResolver'
 import BuddyChatMessageContent from '../BuddyChatMessageContent.vue'
+import BuddyChatMessageList from '../BuddyChatMessageList.vue'
 import BuddyChatNarrationBody from '../BuddyChatNarrationBody.vue'
 import { useProvideChatContent } from '../chatContentContext'
 
 vi.mock('naive-ui', () => vi.importActual('naive-ui/es/index.mjs'))
+vi.mock('../BuddyChatTranscriptViewport.vue', () => ({ default: { inheritAttrs: false, template: '<slot name="tail" />' } }))
 vi.mock('@/modules/buddies', () => ({ useBuddyIdentity: () => shallowRef(null) }))
 vi.mock('@/shared/ui/desktopUiContext', () => ({ useDesktopUi: () => ({ isDark: shallowRef(false) }) }))
 
@@ -154,6 +156,52 @@ it('preserves encoded local paths and loads HTTPS images in chat without a refer
   expect(remote?.getAttribute('referrerpolicy')).toBe('no-referrer')
   expect(html?.getAttribute('src')).toBe('https://example.test/html.png')
   expect(html?.getAttribute('referrerpolicy')).toBe('no-referrer')
+})
+
+it('handles a chat thumbnail load event in the same millisecond the image is remounted', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  const attempt = shallowRef(0)
+  const onLoad = vi.fn()
+  const root = document.createElement('div')
+  const app = createApp(() => h(BuddyChatMessageList, {
+    activeBranchId: 'branch',
+    branchNavigators: new Map(),
+    conversationId: 'task',
+    displayRows: [],
+    language: 'zh-CN',
+    outlineItems: [],
+    outlineLoading: false,
+    outlinePosition: 'top-right',
+  }, {
+    tail: () => h('img', {
+      key: attempt.value,
+      class: 'desktop-markdown-image',
+      src: 'lexora-attachment://preview/photo',
+      alt: 'photo.jpg',
+      onLoad,
+    }),
+  }))
+  try {
+    app.mount(root)
+    await nextTick()
+    const img = root.querySelector('img')!
+    clock.mockReturnValue(Date.now() + 1)
+    attempt.value++
+    await nextTick()
+    const retried = root.querySelector('img')!
+    expect(retried).not.toBe(img)
+    Object.defineProperties(retried, {
+      naturalWidth: { value: 100 },
+      currentSrc: { value: retried.src },
+    })
+    retried.dispatchEvent(new Event('load'))
+    expect(retried.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(onLoad).toHaveBeenCalledOnce()
+  }
+  finally {
+    app.unmount()
+    clock.mockRestore()
+  }
 })
 
 it('does not turn missing task ownership, directories or non-images into media URLs', async () => {

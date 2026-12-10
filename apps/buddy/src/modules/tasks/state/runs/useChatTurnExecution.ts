@@ -120,12 +120,15 @@ export function useChatTurnExecution(options: UseChatTurnExecutionOptions) {
       : []
     const currentContent = userContent ?? options.drafts.snapshot(options.draftScopeKey.value).content
     const hasQuotes = Boolean(currentContent.quotes?.length || currentContent.resourceQuotes?.length)
+    // Action commands replace the draft with a bare directive, so any material the run cannot use
+    // has to be refused instead of silently dropped on the way to the server-side validation.
+    const hasMaterials = Boolean(resourceIds.length || hasQuotes || currentContent.sessionReferences?.length)
     if ((!content.trim() && !resourceIds.length && !hasQuotes) || !canSend.value)
       return false
     const isFollowup = options.composerTarget.current.value.kind === 'message_followup'
     const command = parseBuddyChatCommand(content)
     const isRunCommand = Boolean(command && isBuddyRunChatCommand(command.name))
-    if (isRunCommand && (resourceIds.length || hasQuotes || isFollowup)) {
+    if (isRunCommand && (hasMaterials || isFollowup)) {
       options.setErrorMessage(options.unavailableCommandMessage())
       return false
     }

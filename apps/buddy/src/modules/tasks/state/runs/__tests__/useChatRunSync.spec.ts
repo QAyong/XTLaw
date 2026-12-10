@@ -981,6 +981,7 @@ describe('useChatRunSync', () => {
       { ...timelineMessage('public-child-answer', 'conversation-a', 'branch-a', 2, 'assistant'), runId: 'child-run' },
       compaction('compact-before', 'conversation-a', 'branch-a', 2),
     ]
+    const trailingTool = { ...timelineMessage('trailing-tool', 'conversation-a', 'branch-a', 2, 'tool'), runId: ancestorRun.id }
     const originalInput = timelineMessage('message-2', 'conversation-a', 'branch-a', 3)
     const editedInput = timelineMessage('message-edited', 'conversation-a', 'branch-replacement', 6)
     const api = createApi({
@@ -988,6 +989,7 @@ describe('useChatRunSync', () => {
         ? {
             ...timelinePage([
               ...retained,
+              trailingTool,
               originalInput,
               compaction('compact-after', 'conversation-a', 'branch-a', 4),
               { ...timelineMessage('assistant-1', 'conversation-a', 'branch-a', 5, 'assistant'), runId: sourceRun.id },
@@ -1021,7 +1023,7 @@ describe('useChatRunSync', () => {
         sync.applyEditedTurn(turn, originalInput.id)
       else
         sync.applyRegeneratedTurn(turn)
-      const expected = [...retained, mutation === 'edit' ? editedInput : originalInput]
+      const expected = mutation === 'edit' ? [...retained, editedInput] : [...retained, trailingTool, originalInput]
       expect(sync.timelineItems.value).toEqual(expected)
       expect(sync.runs.value).toEqual([ancestorRun, turn.run])
       expect(sync.runEventBuckets.value.get(ancestorRun.id)).toBe(ancestorBucket)

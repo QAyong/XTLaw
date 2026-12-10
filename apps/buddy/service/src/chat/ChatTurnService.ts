@@ -489,7 +489,7 @@ export class ChatTurnService {
     )) {
       throw new BuddyServiceError('VALIDATION_FAILED')
     }
-    const forkedFromMessageId = sourceIndex > 0 ? history[sourceIndex - 1]?.id ?? null : null
+    const forkedFromMessageId = history.slice(0, sourceIndex).findLast(message => message.role !== 'tool')?.id ?? null
     const space = this.#resolveConversationSpace(conversation)
     const sessionReferences = draft
       ? resolveAuthorizedSessionReferences(draft.content.sessionReferences ?? [], this.#options.conversations)

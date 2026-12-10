@@ -23,3 +23,4 @@
 - WSL 下 `pnpm --dir apps/buddy exec electron-vite build` 通过。构建产物包含单独的 `image-preview.html`、预览脚本及 UnoCSS 样式。产物保留 macOS 顶部避让选择器，Windows 独立页没有标题栏节点，预览主题令牌复用现有解析结果。
 - `.github/workflows/`、Rust 源码及 Cargo 清单与锁文件、`apps/mobile/`、`src/mobile-reader/`、`pnpm-lock.yaml`、`docs/upstream-baseline.json` 均为零差异。新增行无面向用户的上游品牌文案。
 - 未在 WSL 运行 Windows 桌面开发预览、Playwright E2E、Windows 打包及安装包验证。
+- 云端 CI 与合入：[草稿 PR #97](https://github.com/QAyong/XTLaw/pull/97)（`4c539e4441f0c18f6cd3a50b2d71006ba2bcbe68`）对应的 [XTLaw CI #48483477864](https://github.com/QAyong/XTLaw/actions/runs/48483477864) 全部通过（含 `CI Gate`、`Scope`、`Repository checks`、`Workspace checks`、`Windows platform checks` `win32-x64`/`win32-arm64`、`Native test runtime` 及 `Native checks` `linux-x64`/`linux-arm64`/`win32-x64`/`win32-arm64`/`darwin-arm64`；`Website quality`、`Workspace dependency cache` 按范围跳过）。经维护者确认合并到本地 `master` 并关闭草稿 PR #97。

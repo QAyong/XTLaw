@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowClockwise20Regular, ErrorCircle20Regular } from '@vicons/fluent'
 import { NButton } from 'naive-ui'
+import { vContentWindowDrop } from '@/platform/desktop/contentWindowDrag'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { useDelayedLoading } from '@/shared/ui/loading/useDelayedLoading'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
@@ -17,7 +18,7 @@ const showLoading = useDelayedLoading(() => !props.failed, 180)
     :aria-busy="!failed"
     data-testid="task-loading"
   >
-    <header class="desktop-task-loading__header">
+    <header v-content-window-drop="{ kind: 'task' }" data-content-tab-strip="task" class="desktop-task-loading__header">
       <div class="desktop-task-loading__copy">
         <slot name="title" />
       </div>

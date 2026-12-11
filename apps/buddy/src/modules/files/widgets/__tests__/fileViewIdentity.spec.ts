@@ -8,7 +8,6 @@ import type { WorkingCopyProvider } from '@/workbench/services/WorkingCopyServic
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, provide, shallowRef } from 'vue'
 import { WorkingCopyAutoSave } from '@/app/workbench/WorkingCopyAutoSave'
-import DesktopFileLoading from '@/shared/ui/loading/DesktopFileLoading.vue'
 import { WorkbenchSelectionReferences, workbenchSelectionReferencesKey } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { TextEditorPool } from '@/workbench/browser/TextEditorPool'
 import { workbenchKey } from '@/workbench/browser/workbenchContext'
@@ -20,9 +19,11 @@ import { WorkingCopyService } from '@/workbench/services/WorkingCopyService'
 import DesktopFileEditor from '../DesktopFileEditor.vue'
 import DesktopFilePreview from '../DesktopFilePreview.vue'
 
-vi.mock('naive-ui', async () => {
+vi.mock('naive-ui', async (importOriginal) => {
   const { defineComponent, h } = await import('vue')
   return {
+    ...await importOriginal<typeof import('naive-ui')>(),
+    NTooltip: defineComponent({ setup: (_, { slots }) => () => h('div', [slots.trigger?.(), slots.default?.()]) }),
     useMessage: () => ({ success() {}, info() {}, warning() {}, error() {} }),
     useDialog: () => ({ create: () => ({ destroy() {} }) }),
     NButton: defineComponent({ props: ['disabled', 'loading'], setup: (props, { slots, attrs }) => () => h('button', { ...attrs, 'data-loading': props.loading ? 'true' : undefined, 'disabled': props.disabled || props.loading }, slots.default?.()) }),
@@ -336,7 +337,7 @@ describe('file editor auto-save controls', () => {
     const save = vi.fn<WorkingCopyProvider['save']>(async (_, value) => ({ status: 'saved', document: value }))
     const f = await mount({ autoSave: true, visible: true, save })
     await vi.waitFor(() => expect(f.editors).toHaveLength(1))
-    const manualSave = () => [...f.element.querySelectorAll<HTMLButtonElement>('header button')].find(value => value.textContent === 'Save')!
+    const manualSave = () => f.element.querySelector<HTMLButtonElement>('header button[aria-label="Save"]')!
     expect(manualSave().disabled).toBe(true)
     vi.useFakeTimers()
     try {
@@ -376,7 +377,7 @@ describe('file editor auto-save controls', () => {
     const f = await mount({ autoSave: true, readDocument, save })
     await vi.waitFor(() => expect(f.editors).toHaveLength(1))
     const toggle = f.element.querySelector<HTMLButtonElement>('[role="switch"]')!
-    const manualSave = [...f.element.querySelectorAll<HTMLButtonElement>('header button')].find(button => button.textContent === 'Save')!
+    const manualSave = [...f.element.querySelectorAll<HTMLButtonElement>('header button')].find(button => button.getAttribute('aria-label') === 'Save')!
     const status = () => f.element.querySelector('footer [role="status"]')?.textContent
 
     vi.useFakeTimers()
@@ -448,32 +449,4 @@ describe('file editor auto-save controls', () => {
     await vi.waitFor(() => expect(f.element.textContent).toContain('first'))
     expect(document.querySelector('[role="switch"]')).toBeNull()
   })
-})
-
-it('keeps quick file reads quiet and shows local feedback only while a slower read is pending', async () => {
-  vi.useFakeTimers()
-  const loading = shallowRef(true)
-  const element = document.createElement('div')
-  const app = createApp({ render: () => h(DesktopFileLoading, { loading: loading.value, label: 'Loading file' }) })
-  app.mount(element)
-  try {
-    expect(element.querySelector('[aria-busy="true"]')).not.toBeNull()
-    await vi.advanceTimersByTimeAsync(100)
-    expect(element.querySelector('[role="status"]')).toBeNull()
-    loading.value = false
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(300)
-    expect(element.querySelector('[role="status"]')).toBeNull()
-    loading.value = true
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(200)
-    expect(element.querySelector('[role="status"]')?.textContent).toContain('Loading file')
-    loading.value = false
-    await nextTick()
-    expect(element.querySelector('[role="status"]')).toBeNull()
-  }
-  finally {
-    app.unmount()
-    vi.useRealTimers()
-  }
 })

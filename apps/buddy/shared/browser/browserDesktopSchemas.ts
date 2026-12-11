@@ -1,4 +1,4 @@
-import type { DesktopBrowserAttachGuestInput, DesktopBrowserEnsureSessionInput, DesktopBrowserGuestDescriptor, DesktopBrowserNavigateInput, DesktopBrowserOpenArtifactInput, DesktopBrowserSecurityState, DesktopBrowserSessionInput, DesktopBrowserSetProfileModeInput, DesktopBrowserSetSurfaceInput, DesktopBrowserState } from './browserDesktopApi'
+import type { DesktopBrowserAttachGuestInput, DesktopBrowserEnsureSessionInput, DesktopBrowserGuestDescriptor, DesktopBrowserMovePresentationInput, DesktopBrowserNavigateInput, DesktopBrowserOpenArtifactInput, DesktopBrowserSecurityState, DesktopBrowserSessionInput, DesktopBrowserSetProfileModeInput, DesktopBrowserSetSurfaceInput, DesktopBrowserState } from './browserDesktopApi'
 import { z } from 'zod'
 import { taskFileTargetSchema } from '../files/taskFileApi'
 import { DESKTOP_BROWSER_BLOCKED_ACTIONS, DESKTOP_BROWSER_ERROR_CODES, DESKTOP_BROWSER_PROFILE_MODES, DESKTOP_BROWSER_SECURITY_KINDS } from './browserDesktopApi'
@@ -161,3 +161,29 @@ export const desktopBrowserStateSchema: z.ZodType<DesktopBrowserState> = z.objec
   url: z.union([z.literal('about:blank'), browserPageUrlSchema]),
   visible: z.boolean(),
 }).strict()
+
+const browserPresentationRectSchema = z.object({
+  x: z.number().finite().min(-100_000).max(100_000),
+  y: z.number().finite().min(-100_000).max(100_000),
+  width: z.number().finite().nonnegative().max(100_000),
+  height: z.number().finite().nonnegative().max(100_000),
+}).strict()
+
+export const browserMovePresentationInputSchema: z.ZodType<DesktopBrowserMovePresentationInput> = z.object({
+  sessionId: browserSessionIdSchema,
+  pageId: z.uuid(),
+  destination: z.enum(['window', 'main', 'focus']),
+}).strict()
+
+export const browserPresentationInputSchema = z.object({
+  presentationId: z.uuid(),
+  nativeName: z.string().min(1).max(160).optional(),
+  revision: z.number().int().nonnegative().optional(),
+  sessionId: browserSessionIdSchema,
+  pageId: z.uuid(),
+  visible: z.boolean(),
+  previewOnly: z.boolean().optional(),
+  occluded: z.boolean().optional(),
+  bounds: browserPresentationRectSchema,
+  clip: browserPresentationRectSchema,
+}).strict().refine(input => !(input.visible && input.occluded))

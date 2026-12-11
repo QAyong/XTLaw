@@ -57,12 +57,6 @@ async function fixture() {
     conversations: { get: async (id: string) => ({ id, activeBranchId: `${id}-branch`, spaceId: null, deletedAt: null }) },
     composerDrafts: {},
   } } as unknown as LexoraDesktopApi
-  const index = { data: {
-    conversations: shallowRef(['a', 'b', 'c'].map(id => ({ id }))),
-    applyConversation: () => {},
-    refreshConversations: async () => {},
-  } }
-  const pool = new TaskWorkspacePool({ api, index } as unknown as Omit<UseTaskCapabilityOptions, 'initialTarget'>, () => {}, async () => {})
   let inputs: ReturnType<typeof useTaskInputLifecycle>
   const controller = new WorkbenchController(new ContributionRegistry(), async (view) => {
     try {
@@ -73,6 +67,15 @@ async function fixture() {
       return false
     }
   })
+  const pool = new TaskWorkspacePool({
+    conversations: api.localChat.conversations,
+    index: { ensureConversation: async () => {}, applyConversation: () => {} },
+    createTask: options => factory.create(options) as TaskCapability,
+  }, (previous, _task, resource) => {
+    const view = Object.values(controller.layout.views).find(view => view.resource.scheme === previous.scheme && view.resource.id === previous.id)
+    if (view)
+      controller.adoptMainResource(view.id, resource, view.title)
+  }, async () => {})
   registerDesktopContributions(controller, new ViewRendererRegistry(), {} as WorkingCopyService, () => 'en-US')
   inputs = useTaskInputLifecycle({ api, controller, pool, persistence: {} as WorkbenchPersistence, resources: () => ({}) as TaskResourcePanel, onError: error => errors.push(error) })
   const projection = new ActiveTaskProjection(controller, pool)
@@ -162,6 +165,8 @@ describe('instant task switching', () => {
     const navigation = scope.run(() => useDesktopNavigation({
       router,
       ready: Promise.resolve(),
+      activeBranchId: branch,
+      activeViewId: f.projection.viewId,
       notifications: { markSeen: async () => true },
       openUpdate: async () => {},
       showSiteNotice: () => {},

@@ -19,7 +19,8 @@ export interface WorkbenchContext {
   registerMountPoint: (target: WorkbenchMountTarget, element: HTMLElement, instanceId?: string) => () => void
   viewTarget: (id: string) => HTMLElement | null
   labels: Readonly<Ref<ReturnType<typeof workbenchLabels>>>
-  dropPosition: Ref<{ paneId: string, position: DropPosition } | null>
+  dropPosition: Ref<{ paneId: string, position: DropPosition, ratio?: number } | null>
+  onTaskDragActive?: (active: boolean) => void
   viewVisible: (id: string) => boolean
   mountView: (id: string, element: HTMLElement) => () => void
 }

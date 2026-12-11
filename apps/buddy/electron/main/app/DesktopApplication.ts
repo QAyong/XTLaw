@@ -49,6 +49,7 @@ class DesktopApplication {
     ]
     this.#windows = new DesktopWindowHost(environment)
     this.#browser = new BrowserIntegration({
+      getAppName: () => environment.paths.appName,
       getLanguage: () => this.#runtime.language,
       report: event => environment.events.publish(event),
       isTaskLinked: () => this.#runtime.config?.desktop.contextPanelMode === 'task',

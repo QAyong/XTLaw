@@ -28,4 +28,27 @@ describe('instant task view switching', () => {
       controller.registry.dispose()
     }
   })
+
+  it('cycles focus and moves to the next pane inside the invoking window', async () => {
+    const controller = new WorkbenchController(new ContributionRegistry())
+    registerDesktopContributions(controller, new ViewRendererRegistry(), {} as WorkingCopyService, () => 'en-US')
+    try {
+      const first = await controller.open({ scheme: 'task', id: 'a', data: {} }, 'A')
+      const second = controller.detachToWindow('secondary', { scheme: 'task', id: 'b', data: {} }, 'B')!
+      const main = controller.layout.root
+      const third = (await controller.open({ scheme: 'task', id: 'c', data: {} }, 'C', { paneId: controller.owner(second)!.id, direction: 'down' }))!
+      await controller.commands.execute('view.focusNext')
+      expect(controller.context.view?.id).toBe(second)
+      expect(controller.commands.isEnabled('view.close', { viewId: first! })).toBe(false)
+      await controller.commands.execute('view.moveNext')
+      expect(controller.layout.root).toBe(main)
+      expect(controller.layout.views[third]).toBeUndefined()
+      expect(controller.windowRoot('secondary')).toEqual(controller.owner(second))
+      expect(controller.commands.isEnabled('view.close', { viewId: second })).toBe(true)
+    }
+    finally {
+      await controller.dispose()
+      controller.registry.dispose()
+    }
+  })
 })

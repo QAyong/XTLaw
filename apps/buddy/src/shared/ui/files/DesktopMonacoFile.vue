@@ -9,8 +9,8 @@ import { registerMonacoResourceQuote } from '@/shared/ui/selection/useMonacoReso
 import { renderMonacoFind } from './monacoDocumentFind'
 import './documentFind.css'
 
-const props = withDefaults(defineProps<{ text: string, path: string, wrap: boolean, language: 'zh-CN' | 'en-US', quoteSource?: BuddyTextQuote['source'], captureMonacoQuote?: CaptureMonacoResourceQuote, findOpen?: boolean, findQuery?: string, findIndex?: number }>(), { findOpen: false, findQuery: '', findIndex: 0 })
-const emit = defineEmits<{ findResult: [result: { count: number, capped: boolean }] }>()
+const props = withDefaults(defineProps<{ text: string, path: string, wrap: boolean, viewState?: Monaco.editor.ICodeEditorViewState | null, language: 'zh-CN' | 'en-US', quoteSource?: BuddyTextQuote['source'], captureMonacoQuote?: CaptureMonacoResourceQuote, findOpen?: boolean, findQuery?: string, findIndex?: number }>(), { findOpen: false, findQuery: '', findIndex: 0 })
+const emit = defineEmits<{ viewState: [state: Monaco.editor.ICodeEditorViewState | null], findResult: [result: { count: number, capped: boolean }] }>()
 const activeEditor = shallowRef<Monaco.editor.IStandaloneCodeEditor>()
 let findDecorations: Monaco.editor.IEditorDecorationsCollection | null = null
 function applyMonacoFind() {
@@ -69,6 +69,8 @@ watch(container, async (element, _previous, onCleanup) => {
   }
   onCleanup(() => {
     active = false
+    if (editor)
+      emit('viewState', editor.saveViewState())
     dispose()
   })
   if (!element)
@@ -110,6 +112,8 @@ watch(container, async (element, _previous, onCleanup) => {
       if (!previous || text !== previous[0] || path !== previous[1])
         applyMonacoFind()
     }, { immediate: true })
+    if (props.viewState)
+      editor.restoreViewState(props.viewState)
   }
   catch {
     dispose()

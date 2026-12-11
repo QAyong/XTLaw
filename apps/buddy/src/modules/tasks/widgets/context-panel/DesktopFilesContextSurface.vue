@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TaskFilesContextTab } from '../../model/context-panel/taskContextPanel'
-import type { WorkspaceFilesApi } from './useWorkspaceFilePreview'
+import type { useWorkspaceFilePreview, WorkspaceFilesApi } from './useWorkspaceFilePreview'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { isSpaceWorkspaceDirectoryId } from '@buddy-shared/spaces/spaceApi'
 import { fileTargetKey, isGrantFileTarget } from '@buddy-shared/spaces/spaceFileApi'
@@ -10,19 +10,17 @@ import { WorkspaceExplorer } from '@/modules/files/ui'
 import DesktopContextSplit from '@/shared/ui/files/DesktopContextSplit.vue'
 import DesktopFileToolbar from '@/shared/ui/files/DesktopFileToolbar.vue'
 import WorkbenchPanelContent from '@/workbench/browser/WorkbenchPanelContent.vue'
-import { useWorkspaceFilePreview } from './useWorkspaceFilePreview'
 
 const props = defineProps<{
   tab: TaskFilesContextTab | null
   files: WorkspaceFilesApi
-  hasTab: (id: string) => boolean
+  filePreview: ReturnType<typeof useWorkspaceFilePreview>
   language: BuddyLocale
 }>()
 const emit = defineEmits<{ select: [id: string, path: string] }>()
 const { t } = useBuddyI18n(() => props.language)
 const fileTab = toRef(() => props.tab)
-const filePreview = useWorkspaceFilePreview(fileTab, props.files, id => props.hasTab(id))
-const fileView = filePreview.current
+const fileView = props.filePreview.current
 const treeTarget = computed(() => fileTab.value ? { ...fileTab.value.target, path: fileTab.value.treeTarget?.path ?? fileTab.value.target.path } : null)
 const rootName = computed(() => {
   const target = fileTab.value?.target

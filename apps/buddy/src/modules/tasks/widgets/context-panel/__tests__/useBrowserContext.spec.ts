@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/shared/desktopApi'
+import type { BrowserGuestSurface } from '@/platform/browser/browserGuestSurface'
 import { browserAgentTabId } from '@buddy-shared/browser/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, effectScope, h, nextTick, shallowRef } from 'vue'
@@ -23,7 +24,6 @@ function mountBrowser(ensureSession: DesktopBrowserApi['ensureSession'] = async 
     navigate: vi.fn(),
     takeControl: vi.fn(),
     setProfileMode: vi.fn(),
-    setSurface: vi.fn().mockResolvedValue(undefined),
   }
   const app = createApp({ setup() {
     hook = useBrowserContextSurface({
@@ -162,32 +162,26 @@ describe('browser context ownership', () => {
     expect(address.address.value).toBe('a.example')
   })
 
-  it('does not hide a new binding when an earlier presentation fails', async () => {
+  it('ignores presentation callbacks for a stale binding', () => {
     const scope = effectScope()
     cleanups.push(() => scope.stop())
-    const sessionId = shallowRef<string | null>('session')
-    const element = shallowRef<HTMLElement | null>(document.createElement('div'))
-    const pending = deferred<void>()
-    const shown = new Map<string, HTMLElement>()
+    const sessionId = shallowRef('session')
+    const pageId = shallowRef('page')
+    const element = shallowRef(document.createElement('div'))
+    const surfaces: BrowserGuestSurface[] = []
     const host = {
-      show: (id: string, target: HTMLElement) => {
-        shown.set(id, target)
-      },
-      hide: (id: string, target?: HTMLElement) => {
-        if (shown.get(id) === target)
-          shown.delete(id)
-      },
+      show: (_id: string, surface: BrowserGuestSurface) => { surfaces.push(surface) },
+      hide: vi.fn(),
     }
-    const api = { setSurface: vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined) }
-    scope.run(() => useBrowserSurface({ api, guestHost: host, sessionId, element }))
-    await nextTick()
+    const presented = scope.run(() => useBrowserSurface({ guestHost: host, sessionId, pageId, element }))!
     element.value = document.createElement('div')
-    await nextTick()
-    pending.reject(new Error('old surface failed'))
-    await nextTick()
-    expect(shown.get('session')).toBe(element.value)
+    surfaces[0]!.onPresented()
+    expect(presented.value).toBe(false)
+    surfaces[1]!.onPresented()
+    expect(presented.value).toBe(true)
+    expect(host.hide).toHaveBeenCalledExactlyOnceWith('session', surfaces[0])
     scope.stop()
-    expect(shown.size).toBe(0)
+    expect(presented.value).toBe(false)
   })
 
   it('hides and restores the same guest without changing the session or address draft', async () => {
@@ -198,41 +192,30 @@ describe('browser context ownership', () => {
     const visible = shallowRef(false)
     const state = shallowRef<DesktopBrowserState | null>(browserState())
     let shown: HTMLElement | null = null
-    let hostVisible = false
     const host = {
-      show: (_id: string, target: HTMLElement) => { shown = target },
+      show: (_id: string, surface: BrowserGuestSurface) => { shown = surface.element },
       hide: () => { shown = null },
     }
-    const api = {
-      setSurface: async (input: { sessionId: string, visible: boolean }) => {
-        hostVisible = input.visible
-      },
-    }
     const address = scope.run(() => {
-      useBrowserSurface({ api, guestHost: host, sessionId, element, visible })
+      useBrowserSurface({ guestHost: host, sessionId, pageId: shallowRef('page'), element, visible })
       return useBrowserAddress(state, async () => true)
     })!
     address.updateAddress('unfinished.example')
     await nextTick()
     expect(shown).toBeNull()
-    expect(hostVisible).toBe(false)
     visible.value = true
     await nextTick()
     expect(shown).toBe(element.value)
-    expect(hostVisible).toBe(true)
     visible.value = false
     await nextTick()
     expect(shown).toBeNull()
-    expect(hostVisible).toBe(false)
     visible.value = true
     await nextTick()
     expect(shown).toBe(element.value)
-    expect(hostVisible).toBe(true)
     expect(state.value?.sessionId).toBe('session')
     expect(state.value?.url).toBe('https://example.com/')
     expect(address.address.value).toBe('unfinished.example')
     scope.stop()
     expect(shown).toBeNull()
-    expect(hostVisible).toBe(false)
   })
 })

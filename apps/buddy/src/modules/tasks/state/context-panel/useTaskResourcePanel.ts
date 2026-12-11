@@ -1,15 +1,17 @@
 import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/shared/desktopApi'
 import type { ArtifactFileRoot, LocalArtifact } from '@buddy-shared/artifacts/artifactApi'
 import type { BrowserPreferences } from '@buddy-shared/browser/browserPreferences'
+import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
 import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
 import type { ExtensionFileOpeningSource } from '@buddy-shared/extensions/extensionFileOpening'
 import type { FileOpeningProvider } from '@buddy-shared/files/fileOpening'
 import type { TaskFile, TaskFileLink } from '@buddy-shared/files/taskFileApi'
 import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { Ref } from 'vue'
+import type { TaskContextTab } from '../../model/context-panel/taskContextPanel'
 import type { UseTaskContextPanelOptions } from './typing'
 import type { TerminalPanelPort } from './useTaskTerminalSessions'
-import { browserAgentTabId } from '@buddy-shared/browser/session'
+import type { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
 import { localFileLinkPath } from '@buddy-shared/files/fileLink'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
@@ -17,8 +19,10 @@ import { isGrantFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, onScopeDispose, readonly, shallowRef, watch, watchEffect } from 'vue'
 import { fileOpeningHandler } from '@/modules/files'
 import { artifactFileTarget } from '../../model/artifacts/artifactFileTarget'
-import { browserTabId, contextTabSource, isAgentBrowserTab } from '../../model/context-panel/taskContextPanel'
+import { browserTabId, contextTabSource } from '../../model/context-panel/taskContextPanel'
 import { resolveChatArtifactTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
+import { useContextPanelWindows } from './useContextPanelWindows'
+import { useTaskBrowserSessions } from './useTaskBrowserSessions'
 import { useTaskContextPanel } from './useTaskContextPanel'
 import { useTaskTerminalSessions } from './useTaskTerminalSessions'
 
@@ -30,6 +34,7 @@ export interface FileOpeningResource {
 }
 
 interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
+  guestCatalog?: BrowserGuestCatalog
   terminal: TerminalPanelPort
   fileOpening?: {
     ensureReady: () => Promise<void>
@@ -45,75 +50,81 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   closeView?: (id: string) => Promise<boolean>
   closeFiles?: (tabId: string) => Promise<boolean>
   revealOpenOfficeDocument?: (target: FileTarget, source?: ContextPanelSource) => boolean
-  browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'navigate'>
+  closeContextViews?: (tabIds: readonly string[], signal?: AbortSignal, windowId?: string) => Promise<boolean>
+  browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'navigate'> & Partial<Pick<DesktopBrowserApi, 'onDetachedPageClosed' | 'listDetachedSessions'>>
 }
 
 // Office files open in a document plugin tab beside the file manager, so the file manager keeps its tree for browsing.
 const isOfficePath = (path: string) => /\.(?:docx|xlsx|pptx)$/i.test(path)
 
 export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
-  const taskContext = useTaskContextPanel(options)
+  let focusWindow: (id: string) => void = () => {}
+  let canOpenInGroup: (tab: TaskContextTab, groupId: string) => boolean = () => true
+  const taskContext = useTaskContextPanel({
+    ...options,
+    focusContextGroup: id => focusWindow(id),
+    canOpenInGroup: (tab, groupId) => canOpenInGroup(tab, groupId),
+  })
+  const groupWindows = useContextPanelWindows(taskContext, closeGroup, options.onError)
+  focusWindow = groupWindows.focusWindow
+  canOpenInGroup = groupWindows.canOpenInGroup
   const terminals = useTaskTerminalSessions(options.terminal, taskContext)
+  let activeTargetGroup = 'main'
+  const groupOperations = new Map<string, number>()
   const fileSpacePickerOpen = shallowRef(false)
+  const fileSpacePickerGroup = shallowRef('main')
   const filePickerSpaces = computed(() => {
     const entry = taskContext.fileEntry.value
     return entry?.kind === 'directory' ? taskContext.fileSpaces.value.filter(space => space.id === entry.spaceId) : taskContext.fileSpaces.value
   })
-  function requestFiles() {
-    const entry = taskContext.fileEntry.value
-    if (entry?.kind === 'space-picker' || (entry?.kind === 'directory' && getActiveSpaceDirectories(filePickerSpaces.value[0]).length > 1))
-      fileSpacePickerOpen.value = true
-    else if (entry?.kind === 'directory')
-      act(() => taskContext.openFiles(entry.spaceId))
+  watch(taskContext.groupIds, (ids) => {
+    const live = new Set(ids)
+    for (const id of groupOperations.keys()) {
+      if (!live.has(id))
+        groupOperations.delete(id)
+    }
+    if (fileSpacePickerOpen.value && fileSpacePickerGroup.value !== 'main' && !live.has(fileSpacePickerGroup.value)) {
+      fileSpacePickerOpen.value = false
+      fileSpacePickerGroup.value = 'main'
+    }
+  })
+  function resolveTargetGroup(groupId?: string) {
+    return groupId ?? activeTargetGroup
   }
-  const browserStates = shallowRef<Readonly<Record<string, DesktopBrowserState>>>({})
-  const pendingSessions = new Map<string, Promise<DesktopBrowserState>>()
+  function runInGroup<T>(groupId: string, action: () => T): T {
+    const previous = activeTargetGroup
+    activeTargetGroup = groupId
+    try {
+      return action()
+    }
+    finally {
+      activeTargetGroup = previous
+    }
+  }
+  function setFileSpacePickerOpen(open: boolean) {
+    fileSpacePickerOpen.value = open
+    if (!open)
+      fileSpacePickerGroup.value = 'main'
+  }
+  function requestFiles(groupId?: string) {
+    const targetGroup = resolveTargetGroup(groupId)
+    const entry = taskContext.fileEntry.value
+    if (entry?.kind === 'space-picker' || (entry?.kind === 'directory' && getActiveSpaceDirectories(filePickerSpaces.value[0]).length > 1)) {
+      fileSpacePickerGroup.value = targetGroup
+      fileSpacePickerOpen.value = true
+    }
+    else if (entry?.kind === 'directory') {
+      actInGroup(targetGroup, () => taskContext.openFiles(entry.spaceId, undefined, targetGroup))
+    }
+  }
   const closingTabs = new Map<string, Promise<boolean>>()
-  const pendingAgentStates = new Map<string, DesktopBrowserState>()
-  let guestRevision = 0
-  let refreshingGuests = false
   let disposed = false
+  const browserSessions = useTaskBrowserSessions({ ...options, context: taskContext, closingTabs })
+  const { browserStates, updateBrowserState, retainBrowserSession, ensureBrowserSession } = browserSessions
   const activeBrowserState = computed(() => {
     const tab = taskContext.activeTab.value
     return tab?.kind === 'browser' ? browserStates.value[tab.id] ?? null : null
   })
-  function updateBrowserState(state: DesktopBrowserState) {
-    const entry = Object.entries(browserStates.value).find(([, previous]) => previous.sessionId === state.sessionId)
-    if (entry)
-      browserStates.value = { ...browserStates.value, [entry[0]]: state }
-  }
-  const stopBrowserState = options.browser.onStateChanged((state) => {
-    if (disposed)
-      return
-    if (state.owner && state.conversationId) {
-      const id = browserTabId(state.conversationId, browserAgentTabId(state.owner.runId))
-      if (closingTabs.has(id))
-        return
-      if (browserStates.value[id]?.sessionId !== state.sessionId) {
-        pendingAgentStates.set(state.sessionId, state)
-        scheduleGuestRefresh()
-        return
-      }
-    }
-    const entry = Object.entries(browserStates.value).find(([, previous]) => previous.sessionId === state.sessionId)
-    if (entry) {
-      updateBrowserState(state)
-      return
-    }
-    if (!state.openedFrom)
-      return
-    const sourceEntry = Object.entries(browserStates.value).find(([, previous]) => previous.sessionId === state.openedFrom!.sessionId)
-    const source = taskContext.allTabs.value.find(tab => tab.id === sourceEntry?.[0])
-    if (!source || source.kind !== 'browser' || source.conversationId !== state.conversationId)
-      return
-    const id = browserTabId(state.conversationId, state.openedFrom.tabId)
-    const foreground = taskContext.activeTab.value?.id === source.id
-    taskContext.restoreTab({ id, kind: 'browser', scope: source.scope, conversationId: state.conversationId, browserKey: state.openedFrom.tabId, source: source.source })
-    browserStates.value = { ...browserStates.value, [id]: state }
-    if (foreground)
-      taskContext.selectTab(id)
-  })
-  const stopBrowserGuests = options.browser.onGuestsChanged(scheduleGuestRefresh)
   const operation = shallowRef(0)
   let interaction = 0
   watch(() => taskContext.activeTab.value?.id, (_, previous) => {
@@ -135,127 +146,21 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       operation.value += 1
   }, { flush: 'sync' })
   onScopeDispose(() => {
-    stopBrowserState()
-    stopBrowserGuests()
     disposed = true
-    pendingAgentStates.clear()
     operation.value += 1
     interaction += 1
-    for (const [id, state] of Object.entries(browserStates.value)) {
-      if (!state.owner && id !== browserTabId(state.conversationId) && !closingTabs.has(id))
-        void options.browser.close(state.sessionId).catch(() => {})
-    }
   })
-  scheduleGuestRefresh()
-
-  function scheduleGuestRefresh() {
-    guestRevision += 1
-    if (!disposed && !refreshingGuests)
-      void refreshAgentSessions()
-  }
-
-  async function refreshAgentSessions() {
-    refreshingGuests = true
-    try {
-      let revision: number
-      do {
-        revision = guestRevision
-        const observed = Object.entries(browserStates.value)
-        const guests = await options.browser.listGuests()
-        if (disposed)
-          return
-        if (revision !== guestRevision)
-          continue
-        const recovered = await Promise.all(guests.map(async (guest) => {
-          if (!guest.owner || !guest.conversationId || pendingAgentStates.has(guest.sessionId))
-            return null
-          const key = browserAgentTabId(guest.owner.runId)
-          const id = browserTabId(guest.conversationId, key)
-          if (closingTabs.has(id) || browserStates.value[id]?.sessionId === guest.sessionId)
-            return null
-          const state = await requestBrowserSession(guest.conversationId, key).catch(() => null)
-          return state?.sessionId === guest.sessionId && state.conversationId === guest.conversationId
-            && state.owner?.runId === guest.owner.runId && state.owner.buddyId === guest.owner.buddyId
-            ? state
-            : null
-        }))
-        if (disposed)
-          return
-        if (revision !== guestRevision)
-          continue
-        const live = new Set(guests.map(guest => guest.sessionId))
-        for (const state of [...recovered, ...pendingAgentStates.values()]) {
-          if (!state?.owner || !state.conversationId || !live.has(state.sessionId))
-            continue
-          const id = browserTabId(state.conversationId, browserAgentTabId(state.owner.runId))
-          if (closingTabs.has(id))
-            continue
-          taskContext.registerAgentBrowser({ conversationId: state.conversationId, runId: state.owner.runId })
-          if (taskContext.hasTab(id))
-            browserStates.value = { ...browserStates.value, [id]: state }
-        }
-        pendingAgentStates.clear()
-        for (const [id, state] of observed) {
-          if (!state.owner || live.has(state.sessionId) || browserStates.value[id]?.sessionId !== state.sessionId || closingTabs.has(id))
-            continue
-          browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([key]) => key !== id))
-          taskContext.closeTab(id)
-        }
-      } while (revision !== guestRevision)
-    }
-    catch {
-      pendingAgentStates.clear()
-    }
-    finally {
-      refreshingGuests = false
-    }
-  }
-
-  function retainBrowserSession(state: DesktopBrowserState, key?: string) {
-    const id = browserTabId(state.conversationId, state.owner ? browserAgentTabId(state.owner.runId) : key)
-    if (disposed || !taskContext.hasTab(id)) {
-      if (key && !state.owner && !closingTabs.has(id)) {
-        void options.browser.close(state.sessionId).catch(() => {
-          if (!disposed)
-            options.onError()
-        })
-      }
-      return
-    }
-    if (state.owner) {
-      if (browserStates.value[id]?.sessionId !== state.sessionId && !closingTabs.has(id)) {
-        pendingAgentStates.set(state.sessionId, state)
-        scheduleGuestRefresh()
-      }
-    }
-    else if (!browserStates.value[id] || browserStates.value[id].sessionId !== state.sessionId) {
-      browserStates.value = { ...browserStates.value, [id]: state }
-    }
-  }
-
-  function ensureBrowserSession(conversationId: string | null, key?: string): Promise<DesktopBrowserState> {
-    const id = browserTabId(conversationId, key)
-    if (disposed || !taskContext.hasTab(id))
-      return Promise.reject(new Error('BROWSER_TAB_CLOSED'))
-    return requestBrowserSession(conversationId, key)
-  }
-
-  function requestBrowserSession(conversationId: string | null, key?: string): Promise<DesktopBrowserState> {
-    const id = browserTabId(conversationId, key)
-    const pending = pendingSessions.get(id)
-    if (pending)
-      return pending
-    const request = options.browser.ensureSession(conversationId, key).finally(() => {
-      if (pendingSessions.get(id) === request)
-        pendingSessions.delete(id)
-    })
-    pendingSessions.set(id, request)
-    return request
-  }
 
   function act<T>(action: () => T): T {
     operation.value += 1
     interaction += 1
+    return action()
+  }
+
+  function actInGroup<T>(groupId: string, action: () => T): T {
+    if (groupId === 'main')
+      return act(action)
+    groupOperations.set(groupId, (groupOperations.get(groupId) ?? 0) + 1)
     return action()
   }
 
@@ -264,6 +169,16 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     const activeTabId = taskContext.activeTab.value?.id
     return () => !disposed && version === operation.value
       && taskContext.activeTab.value?.id === activeTabId
+  }
+
+  function currentOperationFor(groupId: string) {
+    if (groupId === 'main')
+      return currentOperation()
+    const version = groupOperations.get(groupId) ?? 0
+    const activeTabId = taskContext.groupActiveTab(groupId)?.id
+    return () => !disposed && taskContext.groupIds.value.includes(groupId)
+      && (groupOperations.get(groupId) ?? 0) === version
+      && taskContext.groupActiveTab(groupId)?.id === activeTabId
   }
 
   function closeTab(tabId: string): Promise<boolean> {
@@ -276,16 +191,16 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     return accepted.promise
   }
 
-  async function closeTabs(tabIds: readonly string[]): Promise<void> {
+  async function closeTabs(tabIds: readonly string[], groupId = 'main'): Promise<void> {
     const requested = new Set(tabIds)
-    const targets = taskContext.tabs.value.filter(tab => requested.has(tab.id) && !tab.pinned)
+    const targets = taskContext.groupTabs(groupId).filter(tab => requested.has(tab.id) && !tab.pinned)
     let cancelled = false
-    const stop = watch(taskContext.selectionScope, () => cancelled = true, { flush: 'sync' })
+    const stop = watch(taskContext.selectionScope, () => cancelled = groupId === 'main', { flush: 'sync' })
     try {
       for (const target of targets) {
         if (disposed || cancelled)
           break
-        const tab = taskContext.tabs.value.find(tab => tab.id === target.id)
+        const tab = taskContext.groupTabs(groupId).find(tab => tab.id === target.id)
         if (!tab || tab.pinned)
           continue
         if (!await closeTab(tab.id))
@@ -300,7 +215,66 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     }
   }
 
-  async function closeResource(tabId: string): Promise<boolean> {
+  async function closeGroup(groupId: string, signal: AbortSignal): Promise<boolean> {
+    const members = taskContext.groupTabs(groupId)
+    if (!members.length) {
+      if (!taskContext.groupIds.value.includes(groupId))
+        return false
+      taskContext.closeEmptyGroup(groupId)
+      return true
+    }
+    if (members.some(tab => closingTabs.has(tab.id)))
+      return false
+    const accepted = Promise.withResolvers<boolean>()
+    for (const tab of members) closingTabs.set(tab.id, accepted.promise)
+    const changed = new AbortController()
+    const guard = AbortSignal.any([signal, changed.signal])
+    const stop = watch(() => taskContext.groupTabs(groupId), (current) => {
+      if (current.length !== members.length || current.some((tab, i) => tab !== members[i]))
+        changed.abort()
+    }, { flush: 'sync' })
+    let closed = false
+    try {
+      if (!await terminals.confirmTabs(members, groupId) || disposed || guard.aborted)
+        return false
+      if (!await closeViews(members, guard, groupId) || signal.aborted)
+        return false
+      // Closing a workbench view also removes its projected tab during the commit.
+      stop()
+      const results = await Promise.all(members.filter(tab => taskContext.groupOf(tab.id) === groupId).map(tab => closeResource(tab.id, true)))
+      closed = results.every(Boolean) && !taskContext.groupTabs(groupId).length
+      if (!closed)
+        options.onError()
+      return closed
+    }
+    catch (error) {
+      options.onError(error)
+      return false
+    }
+    finally {
+      stop()
+      for (const tab of members) closingTabs.delete(tab.id)
+      accepted.resolve(closed)
+    }
+  }
+
+  async function closeViews(tabs: readonly TaskContextTab[], signal?: AbortSignal, windowId?: string) {
+    const views = tabs.filter(tab => tab.kind === 'files' || tab.kind === 'view')
+    if (!views.length)
+      return true
+    if (options.closeContextViews)
+      return options.closeContextViews(views.map(tab => tab.id), signal, windowId)
+    for (const tab of views) {
+      if (signal?.aborted)
+        return false
+      const closed = tab.kind === 'files' ? await options.closeFiles?.(tab.id) : await options.closeView?.(tab.viewId)
+      if (closed === false)
+        return false
+    }
+    return true
+  }
+
+  async function closeResource(tabId: string, prepared = false): Promise<boolean> {
     const tab = taskContext.allTabs.value.find(item => item.id === tabId)
     if (!tab)
       return false
@@ -309,50 +283,13 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     const wasVisible = taskContext.tabs.value.some(item => item.id === tabId)
     operation.value += 1
     const version = ++interaction
-    if (tab.kind === 'files' && options.closeFiles && !await options.closeFiles(tab.id))
+    const group = taskContext.groupOf(tabId)
+    const windowId = group === 'main' ? undefined : group
+    if (!prepared && !await closeViews([tab], undefined, windowId))
       return false
-    if (tab.kind === 'view' && options.closeView && !await options.closeView(tab.viewId))
+    if (tab.kind === 'browser' && !await browserSessions.close(tab))
       return false
-    if (tab.kind === 'browser') {
-      try {
-        const session = pendingSessions.get(tab.id) ?? browserStates.value[tab.id]
-          ?? (!tab.browserKey || isAgentBrowserTab(tab) ? ensureBrowserSession(tab.conversationId, tab.browserKey) : null)
-        if (session) {
-          const state = await session
-          const current = taskContext.allTabs.value.find(item => item.id === tabId)
-          if (current !== tab && (current || !tab.browserKey))
-            return false
-          if (current === tab)
-            retainBrowserSession(state, tab.browserKey)
-          await options.browser.close(state.sessionId)
-          if (browserStates.value[tab.id]?.sessionId === state.sessionId)
-            browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([id]) => id !== tab.id))
-        }
-      }
-      catch (error) {
-        if (!isAgentBrowserTab(tab) || !tab.source)
-          return false
-        const source = tab.source
-        const revision = guestRevision
-        try {
-          const guests = await options.browser.listGuests()
-          if (revision !== guestRevision || guests.some(guest => guest.conversationId === source.conversationId && guest.owner?.runId === source.runId)) {
-            options.onError(error)
-            return false
-          }
-        }
-        catch (inspectionError) {
-          options.onError(inspectionError)
-          return false
-        }
-        for (const [sessionId, state] of pendingAgentStates) {
-          if (state.conversationId === source.conversationId && state.owner?.runId === source.runId)
-            pendingAgentStates.delete(sessionId)
-        }
-        browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([id]) => id !== tab.id))
-      }
-    }
-    if (tab.kind === 'terminal' && !await terminals.close(tab))
+    if (tab.kind === 'terminal' && ((!prepared && !await terminals.confirmTabs([tab], windowId)) || !await terminals.release(tab)))
       return false
     const current = taskContext.allTabs.value.find(item => item.id === tabId)
     if (current && current !== tab && tab.kind !== 'terminal')
@@ -516,7 +453,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
 
   async function openResource(resource: FileOpeningResource, document: (provider: FileOpeningProvider | null, current: () => boolean, signal: AbortSignal) => void | Promise<void>, providerId?: string) {
     operation.value += 1
-    let isCurrent = currentOperation()
+    const isCurrent = currentOperation()
     const cancellation = new AbortController()
     const stop = watchEffect(() => {
       if (!isCurrent())
@@ -541,17 +478,11 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
           const conversationId = resource.source.kind === 'task' ? resource.source.target.conversationId : resource.context?.conversationId
           if (!conversationId)
             throw new Error('FILE_OPENER_UNAVAILABLE')
-          act(() => taskContext.openBrowser(resource.context))
-          isCurrent = currentOperation()
-          const state = await ensureBrowserSession(conversationId)
-          retainBrowserSession(state)
-          if (!isCurrent())
-            return
-          const next = resource.source.kind === 'artifact'
-            ? await options.browser.openArtifact(state.sessionId, resource.source.artifactId)
-            : resource.source.kind === 'task' ? await options.browser.openFile(state.sessionId, resource.source.target) : null
-          if (next && isCurrent())
-            updateBrowserState(next)
+          const source = resource.source
+          if (source.kind === 'artifact')
+            await openInTaskBrowser(conversationId, resource.context, id => options.browser.openArtifact(id, source.artifactId))
+          else if (source.kind === 'task')
+            await openInTaskBrowser(conversationId, resource.context, id => options.browser.openFile(id, source.target))
         },
         extension: async () => {
           if (!provider || !options.fileOpening)
@@ -573,6 +504,45 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     }
   }
 
+  async function openInTaskBrowser(conversationId: string, source: ContextPanelSource | undefined, navigate: (sessionId: string) => Promise<DesktopBrowserState>) {
+    operation.value += 1
+    let isCurrent = currentOperation()
+    function select(key?: string) {
+      act(() => taskContext.openBrowser(source, key))
+      isCurrent = currentOperation()
+    }
+    try {
+      const existing = taskContext.hasTab(browserTabId(conversationId))
+      if (!existing)
+        select()
+      let state = await ensureBrowserSession(conversationId)
+      retainBrowserSession(state)
+      if (!isCurrent())
+        return
+      const detached = await options.browser.listDetachedSessions?.() ?? []
+      if (!isCurrent())
+        return
+      if (detached.includes(state.sessionId) || taskContext.groupOf(browserTabId(conversationId)) !== 'main') {
+        const key = crypto.randomUUID()
+        select(key)
+        state = await ensureBrowserSession(conversationId, key)
+        retainBrowserSession(state, key)
+        if (!isCurrent())
+          return
+      }
+      else if (existing) {
+        select()
+      }
+      const next = await navigate(state.sessionId)
+      if (isCurrent())
+        updateBrowserState(next)
+    }
+    catch (error) {
+      if (isCurrent())
+        options.onError(error)
+    }
+  }
+
   async function openWebLink(url: string, source?: ContextPanelSource): Promise<void> {
     if (!/^https?:\/\//i.test(url))
       return
@@ -583,18 +553,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     const conversationId = source?.conversationId ?? options.activeConversationId.value
     if (!conversationId)
       return
-    act(() => taskContext.openBrowser(source))
-    const isCurrent = currentOperation()
-    try {
-      const state = await ensureBrowserSession(conversationId)
-      retainBrowserSession(state)
-      if (isCurrent())
-        updateBrowserState(await options.browser.navigate(state.sessionId, url))
-    }
-    catch {
-      if (isCurrent())
-        options.onError()
-    }
+    await openInTaskBrowser(conversationId, source, id => options.browser.navigate(id, url))
   }
 
   function fileArtifact(path: string, source?: ContextPanelSource) {
@@ -652,24 +611,36 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
 
   return {
     ...taskContext,
+    ...groupWindows,
     activeBrowserState,
-    browserStates: readonly(browserStates),
+    browserStates,
     fileSpacePickerOpen: readonly(fileSpacePickerOpen),
-    setFileSpacePickerOpen: (open: boolean) => fileSpacePickerOpen.value = open,
+    fileSpacePickerGroup: readonly(fileSpacePickerGroup),
+    setFileSpacePickerOpen,
     filePickerSpaces,
     requestFiles,
+    runInGroup,
     updateBrowserState,
     retainBrowserSession,
     ensureBrowserSession,
-    addBrowser: () => act(taskContext.addBrowser),
+    addBrowser: (groupId?: string) => {
+      const target = resolveTargetGroup(groupId)
+      return actInGroup(target, () => taskContext.addBrowser(target))
+    },
     terminalApi: options.terminal.api,
-    addTerminal: () => act(() => terminals.create(options.scopeSpaceIds.value.get(taskContext.scope.value) ?? null, currentOperation())),
+    addTerminal: (groupId?: string) => {
+      const target = resolveTargetGroup(groupId)
+      return actInGroup(target, () => terminals.create(options.scopeSpaceIds.value.get(taskContext.scope.value) ?? null, currentOperationFor(target), target))
+    },
     confirmTerminalDiscard: terminals.confirmDiscard,
     adoptDraft(id: string, conversationId: string) {
       terminals.adoptDraft(id, conversationId)
       taskContext.adoptDraft(id, conversationId)
     },
-    openFiles: (spaceId: string, directoryId?: string) => act(() => taskContext.openFiles(spaceId, directoryId)),
+    openFiles: (spaceId: string, directoryId?: string, groupId?: string) => {
+      const target = resolveTargetGroup(groupId)
+      return actInGroup(target, () => taskContext.openFiles(spaceId, directoryId, target))
+    },
     locateFile: (...args: Parameters<typeof taskContext.locateFile>) => act(() => taskContext.locateFile(...args)),
     openWebLink,
     canPreviewFile,
@@ -677,29 +648,23 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     openQuoteSourceFile,
     closeTab,
     closeTabs,
+    pendingTabClose: (tabId: string) => closingTabs.get(tabId),
     discardDraft: (id: string) => {
       operation.value += 1
       interaction += 1
       const removed = taskContext.discardDraft(id)
       const removedIds = new Set(removed.map(tab => tab.id))
       const releaseTerminals = terminals.discard(`draft:${id}`, removed)
-      const sessions = Object.entries(browserStates.value).filter(([tabId]) => removedIds.has(tabId))
-      browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([tabId]) => !removedIds.has(tabId)))
+      const releaseBrowsers = browserSessions.detachTabs(removedIds)
       return async () => {
-        await Promise.all([releaseTerminals(), ...sessions.map(([, state]) => options.browser.close(state.sessionId))])
+        await Promise.all([releaseTerminals(), releaseBrowsers()])
       }
     },
     discardConversation: (id: string) => act(() => {
       const removed = taskContext.discardConversation(id)
       const removedIds = new Set(removed.map(tab => tab.id))
       void terminals.discard(`task:${id}`, removed)().catch(options.terminal.onError)
-      browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([tabId, state]) => {
-        if (!removedIds.has(tabId) && state.conversationId !== id)
-          return true
-        if (state.conversationId === null)
-          void options.browser.close(state.sessionId).catch(options.onError)
-        return false
-      }))
+      browserSessions.discardConversation(id, removedIds)
     }),
     findArtifact,
     locateArtifact,
@@ -707,8 +672,18 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     onFileError: options.onError,
     openArtifact,
     openBrowser: () => act(taskContext.openBrowser),
-    openChanges: (...args: Parameters<typeof taskContext.openChanges>) => act(() => taskContext.openChanges(...args)),
-    selectTab: (id: string) => act(() => taskContext.selectTab(id)),
+    openChanges: (target?: string | LocalChangeSetSummary, source?: ContextPanelSource, branchId?: string | null, groupId?: string) => {
+      const destination = resolveTargetGroup(groupId)
+      return actInGroup(destination, () => taskContext.openChanges(target, source, branchId, destination))
+    },
+    openView: (viewId: string, label: string, source?: ContextPanelSource, dirty?: boolean, groupId?: string) => {
+      const destination = resolveTargetGroup(groupId)
+      return actInGroup(destination, () => taskContext.openView(viewId, label, source, dirty, destination))
+    },
+    selectTab: (id: string) => {
+      const group = taskContext.groupOf(id)
+      return actInGroup(group, () => taskContext.selectTab(id))
+    },
     toggle: () => act(taskContext.toggle),
   }
 }

@@ -1,13 +1,19 @@
 import type { BrowserWindowConstructorOptions } from 'electron'
-import type { DesktopWindowState } from '../shared/desktopApi'
+import type { DesktopWindowControls } from '../shared/desktopWindowControls'
 import type { DesktopWindowPlacement } from './desktopWindowState'
+import type { DesktopWindowColors } from './windowAppearance'
 import { join } from 'node:path'
 import process from 'node:process'
 import { BrowserWindow, Menu, shell } from 'electron'
-import { DESKTOP_IPC_CHANNELS } from '../shared/desktopApi'
+import { DESKTOP_IPC_CHANNELS, WORKBENCH_DOCUMENT_ARGUMENT } from '../shared/desktopApi'
+import { resolveDesktopWindowControls } from '../shared/desktopWindowControls'
+import { installContentWindows, updateContentWindowsAppearance } from './contentWindows'
 import { createDesktopContextMenuTemplate } from './desktopContextMenu'
 import { desktopRendererDocumentUrl, isAllowedExternalUrl, isAllowedRendererNavigation } from './security/navigationPolicy'
 import { microphoneAllowed } from './speech/microphonePermission'
+import { applyWindowFrameAppearance, desktopWindowFrame, electronThemeColor, readDesktopWindowState, windowsTitleBarOverlay } from './windowAppearance'
+
+export { readDesktopWindowState } from './windowAppearance'
 
 export interface CreateDesktopWindowOptions {
   appName: string
@@ -29,26 +35,24 @@ export interface DesktopWindowHandle {
   window: BrowserWindow
 }
 
-const DARK_WINDOW_BACKGROUND = '#171816'
 const LIGHT_WINDOW_BACKGROUND = '#f5f4f1'
 const DARK_TITLEBAR_SYMBOL_COLOR = '#aab1ab'
 const LIGHT_TITLEBAR_SYMBOL_COLOR = '#666e69'
-const TITLEBAR_OVERLAY_HEIGHT = 31
-const MACOS_TRAFFIC_LIGHT_POSITION = { x: 12, y: 10 } as const
-const windowsWithTitleBarOverlay = new WeakSet<BrowserWindow>()
+const windowControls = new WeakMap<BrowserWindow, DesktopWindowControls>()
 
 export function resolveDesktopTitleBarOverlay(dark: boolean) {
-  return {
-    color: '#00000000',
-    symbolColor: dark ? DARK_TITLEBAR_SYMBOL_COLOR : LIGHT_TITLEBAR_SYMBOL_COLOR,
-    height: TITLEBAR_OVERLAY_HEIGHT,
-  }
+  return windowsTitleBarOverlay(windowColors(dark))
+}
+
+function windowColors(dark: boolean, canvas = dark ? '#171816' : LIGHT_WINDOW_BACKGROUND): DesktopWindowColors {
+  return { canvas, muted: dark ? DARK_TITLEBAR_SYMBOL_COLOR : LIGHT_TITLEBAR_SYMBOL_COLOR }
 }
 
 export function createDesktopWindow(options: CreateDesktopWindowOptions): DesktopWindowHandle {
   const platform = options.platform ?? process.platform
-  const useWindowsTitleBarOverlay = platform === 'win32'
-  const useMacNativeTrafficLights = platform === 'darwin'
+  const rendererDocument = desktopRendererDocumentUrl(options.rendererUrl)
+  const controls = resolveDesktopWindowControls(platform)
+  const colors = windowColors(false, options.backgroundColor)
   const windowOptions: BrowserWindowConstructorOptions = {
     width: options.placement?.width ?? 1280,
     height: options.placement?.height ?? 820,
@@ -57,37 +61,25 @@ export function createDesktopWindow(options: CreateDesktopWindowOptions): Deskto
     minWidth: 980,
     minHeight: 640,
     autoHideMenuBar: true,
-    backgroundColor: options.backgroundColor ?? LIGHT_WINDOW_BACKGROUND,
-    ...(useWindowsTitleBarOverlay
-      ? {
-          titleBarStyle: 'hidden',
-          titleBarOverlay: resolveDesktopTitleBarOverlay(false),
-        }
-      : useMacNativeTrafficLights
-        ? {
-            titleBarStyle: 'hidden',
-            trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
-          }
-        : {
-            frame: false,
-          }),
+    backgroundColor: electronThemeColor(colors.canvas),
+    ...desktopWindowFrame(controls, colors),
     icon: options.iconPath,
     show: false,
     title: options.appName,
     webPreferences: {
       devTools: true,
       preload: join(__dirname, '../preload/index.cjs'),
+      additionalArguments: [`${WORKBENCH_DOCUMENT_ARGUMENT}${rendererDocument}`],
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
-      webviewTag: true,
+      webviewTag: false,
       allowRunningInsecureContent: false,
     },
   }
   const window = new BrowserWindow(windowOptions)
-  if (useWindowsTitleBarOverlay)
-    windowsWithTitleBarOverlay.add(window)
+  windowControls.set(window, controls)
   window.on('page-title-updated', (event) => {
     event.preventDefault()
     window.setTitle(options.appName)
@@ -165,12 +157,7 @@ export function createDesktopWindow(options: CreateDesktopWindowOptions): Deskto
       window.show()
   })
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternalUrl(url))
-      void shell.openExternal(url)
-
-    return { action: 'deny' }
-  })
+  installContentWindows(window, rendererDocument, options.isQuitting, { controls, colors, iconPath: options.iconPath })
 
   window.webContents.on('will-navigate', (event, url) => {
     if (isAllowedRendererNavigation(url, trustedRendererUrl))
@@ -199,21 +186,15 @@ export function createDesktopWindow(options: CreateDesktopWindowOptions): Deskto
   return {
     window,
     async load() {
-      trustedRendererUrl = desktopRendererDocumentUrl(options.rendererUrl)
+      trustedRendererUrl = rendererDocument
       await window.loadURL(`${trustedRendererUrl}#/tasks`)
     },
   }
 }
 
-export function applyDesktopWindowAppearance(window: BrowserWindow, dark: boolean): void {
-  const color = dark ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND
-  window.setBackgroundColor(color)
-  if (windowsWithTitleBarOverlay.has(window) && typeof window.setTitleBarOverlay === 'function')
-    window.setTitleBarOverlay(resolveDesktopTitleBarOverlay(dark))
-}
-
-export function readDesktopWindowState(window: BrowserWindow): DesktopWindowState {
-  return {
-    isMaximized: window.isMaximized(),
-  }
+export function applyDesktopWindowAppearance(window: BrowserWindow, dark: boolean, backgroundColor?: string): void {
+  const controls = windowControls.get(window) ?? 'custom'
+  const colors = windowColors(dark, backgroundColor)
+  applyWindowFrameAppearance(window, colors, controls)
+  updateContentWindowsAppearance(window, colors, controls)
 }

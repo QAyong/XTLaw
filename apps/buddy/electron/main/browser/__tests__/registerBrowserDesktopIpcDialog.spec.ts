@@ -64,7 +64,7 @@ describe('registerBrowserDesktopIpc page dialogs', () => {
   it.each([1, 0])('replies only once, after the guest confirm choice %s', (response) => {
     const mainFrame = {}
     const desktop = {}
-    const window = { webContents: desktop } as BrowserWindow
+    const window = { webContents: desktop, isDestroyed: () => false } as BrowserWindow
     const host = { handlePageDialog: vi.fn((_id, _request, show: (origin: string) => boolean) => show('https://example.com')) } as unknown as BrowserHost
     registerBrowserDesktopIpc({
       data: { getSummary: async () => ({ cacheBytes: 0, cookieSiteCount: 0 }), clear: async () => ({ ok: true }) },

@@ -57,7 +57,7 @@ describe('browser browsing completion safety', () => {
       : send(method, params))
     click(f)
     chooser(f)
-    await vi.waitFor(() => expect(selectFiles).toHaveBeenCalledWith({ multiple: false, filters: [{ name: '.pdf,image/png', extensions: ['pdf', 'png'] }, { name: '*', extensions: ['*'] }] }))
+    await vi.waitFor(() => expect(selectFiles).toHaveBeenCalledWith({ sessionId: f.state.sessionId, multiple: false, filters: [{ name: '.pdf,image/png', extensions: ['pdf', 'png'] }, { name: '*', extensions: ['*'] }] }))
     f.host.dispose()
   })
 
@@ -188,7 +188,7 @@ describe('browser browsing completion safety', () => {
     const f = await setup({ showDialog })
     dialog(f)
     await vi.waitFor(() => expect(f.webContents.debugger.sendCommand).toHaveBeenCalledWith('Page.handleJavaScriptDialog', { accept: false }))
-    expect(showDialog).toHaveBeenCalledWith({ type: 'confirm', message: 'Proceed?', origin: 'https://frame.example.com' })
+    expect(showDialog).toHaveBeenCalledWith({ sessionId: f.state.sessionId, type: 'confirm', message: 'Proceed?', origin: 'https://frame.example.com' })
     f.host.dispose()
   })
 

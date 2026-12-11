@@ -2,9 +2,10 @@
 import type { InputMaterialView } from '../../model/materials/inputMaterialView'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { Chat20Regular, Dismiss16Regular, Globe20Regular, TextQuote20Regular } from '@vicons/fluent'
-import { NButton, NPopover, NSpin } from 'naive-ui'
+import { NButton, NSpin } from 'naive-ui'
 import { computed, inject, shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { ContentWindowPopover } from '@/platform/desktop/contentWindowOverlays'
 import { formatFileSize } from '@/shared/lib/formatFileSize'
 import { FileIcon, FolderIcon } from '@/shared/ui/file-icon'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
@@ -26,6 +27,7 @@ const { t } = useBuddyI18n(() => props.language)
 const references = useSelectionReferences()
 const locateMessage = inject(chatQuoteNavigationKey, null)
 const locateSession = inject(sessionReferenceNavigationKey, null)
+const open = shallowRef(false)
 const locating = shallowRef(false)
 const unavailable = shallowRef(false)
 const openedOnly = shallowRef(false)
@@ -77,9 +79,9 @@ async function locate() {
 
 <template>
   <div class="chat-input-material-card flex flex-none items-start min-w-0 border-1 border-solid border-border rounded-micro bg-raised" :class="{ 'is-compact': compact, 'is-preview': expanded && !compact && material.kind === 'resource' && !!material.previewUrl, 'is-failed': material.kind === 'resource' && material.resource.state === 'failed' }">
-    <NPopover trigger="click" placement="top-start" :show-arrow="false" :disabled="material.kind === 'resource' && !!(material.previewUrl || material.textPreview)">
-      <template #trigger>
-        <button type="button" class="chat-input-material-card__trigger chat-reference-card__link flex flex-1 items-center gap-2 min-w-0 border-0 rounded-micro bg-transparent p-[0.4rem] text-fg text-left cursor-pointer hover:bg-hover ui-focus-ring" @click="material.kind === 'resource' && (material.previewUrl ? emit('preview') : material.textPreview && emit('previewText'))">
+    <ContentWindowPopover v-model:show="open" trigger="click" placement="top-start" :show-arrow="false" :disabled="material.kind === 'resource' && !!(material.previewUrl || material.textPreview)">
+      <template #trigger="triggerProps">
+        <button v-bind="triggerProps" type="button" class="chat-input-material-card__trigger chat-reference-card__link flex flex-1 items-center gap-2 min-w-0 border-0 rounded-micro bg-transparent p-[0.4rem] text-fg text-left cursor-pointer hover:bg-hover ui-focus-ring" @click="material.kind === 'resource' && (material.previewUrl ? emit('preview') : material.textPreview && emit('previewText'))">
           <NSpin v-if="material.kind === 'resource' && material.resource.state === 'importing'" :size="20" />
           <img v-else-if="material.kind === 'resource' && material.previewUrl" class="flex-none rounded-micro object-cover" :src="material.previewUrl" :alt="material.resource.name" :width="compact ? 20 : 36" :height="compact ? 20 : 36" @error="emit('previewFailed', material.previewUrl)">
           <FolderIcon v-else-if="material.kind === 'resource' && material.resource.kind === 'directory'" class="flex-none w-6 h-6" />
@@ -119,7 +121,7 @@ async function locate() {
           {{ t('desktop.chat.pastedTextPreview', { name: material.resource.name }) }}
         </NButton>
       </section>
-    </NPopover>
+    </ContentWindowPopover>
     <NButton v-if="material.kind === 'resource' && material.resource.state === 'failed' && material.canRetry" class="self-center" text :disabled="disabled" size="tiny" @click="emit('retry')">
       {{ t('desktop.chat.retryAttachment') }}
     </NButton>

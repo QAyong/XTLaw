@@ -10,6 +10,8 @@ import { useEventListener } from '@vueuse/core'
 import { useMessage } from 'naive-ui'
 import { computed, h, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { useContentWindowPopup } from '@/platform/desktop/useContentWindowPopup'
+import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import SelectionQuoteDropdown from './SelectionQuoteDropdown.vue'
 import { showSelectionReferenceResult, useSelectionReferences } from './workbenchSelectionReferences'
@@ -29,8 +31,10 @@ const copyKey = 'copy-selection'
 const references = useSelectionReferences()
 const { t } = useBuddyI18n(() => props.language)
 const message = useMessage()
+const { ownerDocument, ownerWindow } = useContentWindowScope()
 let mounted = true
 const pending = shallowRef<SelectionReferenceRequest | null>(null)
+const { overlayTarget, marker } = useContentWindowPopup(computed(() => pending.value !== null), close)
 const copyText = shallowRef<string | null>(null)
 const position = shallowRef({ x: 0, y: 0 })
 const quoteIcon = () => h(DesktopIcon, { component: TextQuote20Regular })
@@ -75,10 +79,10 @@ onBeforeUnmount(() => {
   mounted = false
   close()
 })
-watch([() => props.ownerKey, () => props.visible], close, { flush: 'sync' })
-useEventListener(window, 'resize', close)
-useEventListener(window, 'blur', close)
-useEventListener(document, 'keydown', (event) => {
+watch([() => props.ownerKey, () => props.visible, ownerDocument], close, { flush: 'sync' })
+useEventListener(ownerWindow, 'resize', close)
+useEventListener(ownerWindow, 'blur', close)
+useEventListener(ownerDocument, 'keydown', (event: KeyboardEvent) => {
   if (event.key === 'Escape' || event.key === 'Tab')
     close()
 })
@@ -172,6 +176,7 @@ let closeActiveMenu: (() => void) | undefined
 
 <template>
   <SelectionQuoteDropdown
+    :to="overlayTarget" :marker="marker"
     :show="pending !== null" :position="position" :options="menu.options" :compact="menu.compact"
     :label="t(menu.compact ? 'desktop.chat.quoteSelection' : 'desktop.chat.quoteChooseTarget')"
     @select="select" @clickoutside="event => event.button !== 2 && close()"

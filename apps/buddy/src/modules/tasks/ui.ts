@@ -6,3 +6,4 @@ export type { ChatReadingPositions } from './widgets/transcript/chatMessageViewp
 export { default as DesktopTaskEditor } from './widgets/workspace/DesktopTaskEditor.vue'
 export { default as DesktopTaskIndexView } from './widgets/workspace/DesktopTaskIndexView.vue'
 export { default as DesktopTaskViewProvider } from './widgets/workspace/DesktopTaskViewProvider.vue'
+export { registerTaskProjectionRenderer } from './widgets/workspace/registerTaskProjectionRenderer'

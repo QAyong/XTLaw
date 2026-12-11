@@ -7,6 +7,8 @@ import { computed, shallowRef } from 'vue'
 export class ActiveTaskProjection {
   readonly #active = shallowRef<TaskCapability | null>(null)
   readonly current = computed(() => this.#active.value)
+  readonly #viewId = shallowRef<string | null>(null)
+  readonly viewId = computed(() => this.#viewId.value)
   readonly resource = shallowRef<ResourceRef | null>(null)
   readonly taskId = computed(() => this.resource.value?.scheme === 'task' ? this.resource.value.id : null)
   readonly #subscriptions: (() => void)[]
@@ -25,7 +27,9 @@ export class ActiveTaskProjection {
 
   reconcile(): void {
     const pane = this.controller.pane(this.controller.layout.activePane)
-    const view = pane?.view ? this.controller.layout.views[pane.view] : null
+    const focused = this.controller.context.view
+    const view = focused?.location === 'main' ? focused : pane?.view ? this.controller.layout.views[pane.view] : null
+    this.#viewId.value = view?.id ?? null
     this.resource.value = view?.resource ?? null
     const task = view ? this.pool.peek(view.resource) : undefined
     this.#active.value = task?.workspace.restoration.state.value === 'ready' ? task : null

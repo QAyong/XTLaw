@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import type { LocalMessage } from '@buddy-shared/conversation/conversationApi'
 import type { LocalRunTokenUsage } from '@buddy-shared/usage/runTokenUsage'
-
 import type { ChatMessageActions } from '../../model/transcript/chatMessageActions'
+
 import type { ChatMessageBranchNavigator } from '../../model/transcript/chatMessageBranches'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { useTimeoutFn } from '@vueuse/core'
-import { NButton, NTooltip, useMessage } from 'naive-ui'
+import { NButton, useMessage } from 'naive-ui'
 import { shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { SpeechReadAloud } from '@/modules/speech/ui'
+import { ContentWindowTooltip } from '@/platform/desktop/contentWindowOverlays'
 import WorkbenchMenu from '@/shared/ui/contributions/WorkbenchMenu.vue'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { formatChatMessageTimeLabel } from '../../model/transcript/chatMessageTime'
@@ -39,8 +40,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useBuddyI18n(() => props.language)
-const { writeClipboardText } = useChatContent()
-const notification = useMessage()
+const { presentationOnly, writeClipboardText } = useChatContent()
+const notification = presentationOnly ? null : useMessage()
 const copied = shallowRef(false)
 const copyReset = useTimeoutFn(() => copied.value = false, 1_400, { immediate: false })
 
@@ -56,7 +57,7 @@ async function copyContent() {
     copyReset.start()
   }
   catch {
-    notification.error(t('desktop.chat.copyFailed'))
+    notification?.error(t('desktop.chat.copyFailed'))
   }
 }
 </script>
@@ -70,7 +71,7 @@ async function copyContent() {
     >
       {{ formatChatMessageTimeLabel(createdAt) }}
     </time>
-    <NTooltip v-if="actions.showCopy" placement="bottom">
+    <ContentWindowTooltip v-if="actions.showCopy" placement="bottom">
       <template #trigger>
         <NButton
           :data-testid="`copy-${targetKey}`"
@@ -87,9 +88,9 @@ async function copyContent() {
         </NButton>
       </template>
       {{ t(copied ? 'desktop.chat.copied' : 'desktop.chat.copy') }}
-    </NTooltip>
-    <SpeechReadAloud v-if="actions.showCopy && role === 'assistant' && copyText.trim()" :text="copyText" :owner="targetKey" :language="language" />
-    <NTooltip v-if="actions.showEdit" placement="bottom">
+    </ContentWindowTooltip>
+    <SpeechReadAloud v-if="!presentationOnly && actions.showCopy && role === 'assistant' && copyText.trim()" :text="copyText" :owner="targetKey" :language="language" />
+    <ContentWindowTooltip v-if="actions.showEdit" placement="bottom">
       <template #trigger>
         <NButton
           :data-testid="`edit-${targetKey}`"
@@ -106,8 +107,8 @@ async function copyContent() {
         </NButton>
       </template>
       {{ t('desktop.chat.editMessage') }}
-    </NTooltip>
-    <NTooltip v-if="actions.showRegenerate" placement="bottom">
+    </ContentWindowTooltip>
+    <ContentWindowTooltip v-if="actions.showRegenerate" placement="bottom">
       <template #trigger>
         <NButton
           :data-testid="`regenerate-${regenerateTargetKey ?? targetKey}`"
@@ -124,8 +125,8 @@ async function copyContent() {
         </NButton>
       </template>
       {{ t('desktop.chat.regenerate') }}
-    </NTooltip>
-    <NTooltip v-if="actions.showFollowup" placement="bottom">
+    </ContentWindowTooltip>
+    <ContentWindowTooltip v-if="actions.showFollowup" placement="bottom">
       <template #trigger>
         <NButton
           :data-testid="`followup-${regenerateTargetKey ?? targetKey}`"
@@ -144,10 +145,10 @@ async function copyContent() {
         </NButton>
       </template>
       {{ t('desktop.chat.followup') }}
-    </NTooltip>
+    </ContentWindowTooltip>
     <div v-if="branchNavigator" class="buddy-chat-action-toolbar__branch" role="group" :aria-label="t('desktop.chat.branchPosition', { index: branchNavigator.index, count: branchNavigator.count })">
       <span class="buddy-chat-action-toolbar__branch-step">
-        <NTooltip placement="bottom">
+        <ContentWindowTooltip placement="bottom">
           <template #trigger>
             <NButton
               :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.previousBranchId"
@@ -163,8 +164,8 @@ async function copyContent() {
             </NButton>
           </template>
           {{ t('desktop.chat.previousBranch') }}
-        </NTooltip>
-        <NTooltip v-if="branchNavigator.previousBranchId" placement="bottom">
+        </ContentWindowTooltip>
+        <ContentWindowTooltip v-if="branchNavigator.previousBranchId" placement="bottom">
           <template #trigger>
             <NButton
               :disabled="branchActionsDisabled ?? actions.disabled"
@@ -180,11 +181,11 @@ async function copyContent() {
             </NButton>
           </template>
           {{ t('desktop.chat.openBranchBeside') }}
-        </NTooltip>
+        </ContentWindowTooltip>
       </span>
       <span class="whitespace-nowrap">{{ branchNavigator.index }} / {{ branchNavigator.count }}</span>
       <span class="buddy-chat-action-toolbar__branch-step">
-        <NTooltip placement="bottom">
+        <ContentWindowTooltip placement="bottom">
           <template #trigger>
             <NButton
               :disabled="(branchActionsDisabled ?? actions.disabled) || !branchNavigator.nextBranchId"
@@ -200,8 +201,8 @@ async function copyContent() {
             </NButton>
           </template>
           {{ t('desktop.chat.nextBranch') }}
-        </NTooltip>
-        <NTooltip v-if="branchNavigator.nextBranchId" placement="bottom">
+        </ContentWindowTooltip>
+        <ContentWindowTooltip v-if="branchNavigator.nextBranchId" placement="bottom">
           <template #trigger>
             <NButton
               :disabled="branchActionsDisabled ?? actions.disabled"
@@ -217,7 +218,7 @@ async function copyContent() {
             </NButton>
           </template>
           {{ t('desktop.chat.openBranchBeside') }}
-        </NTooltip>
+        </ContentWindowTooltip>
       </span>
     </div>
     <time

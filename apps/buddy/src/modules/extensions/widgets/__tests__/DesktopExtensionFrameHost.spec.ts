@@ -87,7 +87,8 @@ it('allows clipboard writes only from a focused visible ready frame and preserve
   }
   let layoutChanged = () => {}
   const layout: SurfaceLayout = { attach: (_element, options) => {
-    layoutChanged = () => options.onLayout?.({ visible: true, width: 100, height: 100 })
+    const bounds = { x: 0, y: 0, width: 100, height: 100 }
+    layoutChanged = () => options.onLayout?.({ visible: true, width: 100, height: 100, bounds, clip: bounds })
     return { update: () => {}, dispose: () => {} }
   }, invalidate: () => {} }
   const controller = new WorkbenchController(new ContributionRegistry())

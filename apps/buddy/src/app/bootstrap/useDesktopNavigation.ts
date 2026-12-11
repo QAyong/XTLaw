@@ -1,6 +1,7 @@
 import type { DesktopOpenTarget, DesktopOpenTargetResult } from '@buddy-electron/shared/desktopApi'
 import type { DesktopSiteNotification } from '@buddy-electron/shared/siteFeed'
 import type { LocalRun } from '@buddy-shared/runs/runApi'
+import type { Ref } from 'vue'
 import type { RouteLocationRaw, Router } from 'vue-router'
 import type { NotificationCenterStore } from '@/modules/notifications'
 import type { DesktopNotification } from '@/modules/notifications/contracts'
@@ -12,7 +13,11 @@ interface DesktopNavigationOptions {
   router: Router
   ready: Promise<void>
   isReady?: () => boolean
-  session: Pick<TaskSession, 'activeTaskId' | 'spaceId' | 'navigationVersion' | 'openTask' | 'startTask'>
+  session: Pick<TaskSession, 'activeTaskId' | 'spaceId' | 'navigationVersion' | 'startTask'> & {
+    openTask: (conversationId: string, signal: AbortSignal, branchId?: string) => Promise<void>
+  }
+  activeViewId: Readonly<Ref<string | null>>
+  activeBranchId: Readonly<Ref<string | null>>
   notifications: Pick<NotificationCenterStore, 'markSeen'>
   openUpdate: () => Promise<void>
   showSiteNotice: (notification: DesktopSiteNotification) => void
@@ -77,14 +82,16 @@ export function useDesktopNavigation(options: DesktopNavigationOptions) {
 
   async function openTaskTarget(conversationId: string, runId?: string, waitForReveal = false) {
     return openWorkspace({ taskId: conversationId }, async (signal) => {
-      await session.openTask(conversationId, signal)
+      const version = session.navigationVersion()
+      const stopLookup = runId ? watch([session.activeTaskId, options.activeBranchId, options.activeViewId], cancel, { flush: 'sync' }) : undefined
+      const run = runId ? await options.getRun(runId).finally(stopLookup) : null
+      if (signal.aborted || version !== session.navigationVersion())
+        return 'cancelled'
+      await session.openTask(conversationId, signal, run?.conversationId === conversationId ? run.branchId : undefined)
       if (signal.aborted || session.activeTaskId.value !== conversationId)
         return 'cancelled'
       if (!runId)
         return 'opened'
-      const run = await options.getRun(runId)
-      if (signal.aborted || session.activeTaskId.value !== conversationId)
-        return 'cancelled'
       if (run?.conversationId !== conversationId)
         throw new Error('DESKTOP_NOTIFICATION_TARGET_UNAVAILABLE')
       const activated = await options.activateRunBranch(run)

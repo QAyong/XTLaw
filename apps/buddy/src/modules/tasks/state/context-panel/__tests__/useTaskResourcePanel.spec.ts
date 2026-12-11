@@ -1,5 +1,5 @@
-import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/shared/desktopApi'
 // @vitest-environment jsdom
+import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/shared/desktopApi'
 import type { TaskFile } from '@buddy-shared/files/taskFileApi'
 import type { LocalRunOutput } from '@buddy-shared/runs/runApi'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
@@ -14,11 +14,17 @@ function fixture() {
   const activeConversationId = shallowRef<string | null>('conversation')
   const gate = deferred<DesktopBrowserState>()
   let sessionOpen = true
-  const browser: Pick<DesktopBrowserApi, 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
+  let detachedClose!: Parameters<DesktopBrowserApi['onDetachedPageClosed']>[0]
+  const browser: Pick<DesktopBrowserApi, 'onStateChanged' | 'onDetachedPageClosed' | 'onGuestsChanged' | 'listGuests' | 'listDetachedSessions' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
     navigate: async (sessionId, url) => ({ sessionId, conversationId: 'conversation', url } as DesktopBrowserState),
     onStateChanged: () => () => {},
+    onDetachedPageClosed(listener) {
+      detachedClose = listener
+      return () => {}
+    },
     onGuestsChanged: () => () => {},
     listGuests: async () => [],
+    listDetachedSessions: async () => [],
     ensureSession: () => gate.promise,
     close: async () => { sessionOpen = false },
     openFile: async () => { throw new Error('Unexpected file link') },
@@ -40,7 +46,7 @@ function fixture() {
   const fileOpening = { ensureReady: async () => {}, resolve: resolveBuiltinFileOpening, open: vi.fn(async () => {}) }
   const panel = scope.run(() => useTaskResourcePanel({ ...options, artifactFileRoot: async () => ({ conversationId: 'conversation', root: '/workspace', path: 'page.html', kind: 'file' }), autoCollapse: shallowRef(false), linkOpening, spaces: shallowRef([]), activeRunId: shallowRef(null), browser, changeSets: shallowRef([]), runOutputs, files, fileOpening }))!
   const release = () => gate.resolve({ sessionId: 'session', conversationId: 'conversation' } as DesktopBrowserState)
-  return { activeConversationId, mode, browser, linkOpening, panel, release, runOutputs, scope, files, fileOpening, onError: options.onError, sessionOpen: () => sessionOpen }
+  return { activeConversationId, mode, browser, linkOpening, panel, detachedClose, release, runOutputs, scope, files, fileOpening, onError: options.onError, sessionOpen: () => sessionOpen }
 }
 
 describe('resource panel operations', () => {
@@ -81,6 +87,24 @@ describe('resource panel operations', () => {
     expect(f.panel.activeBrowserState.value).toMatchObject({ sessionId: 'session', url: 'http://127.0.0.1:8765/' })
   })
 
+  it('removes only the named native-closed page, even in an inactive task', () => {
+    const f = fixture()
+    f.panel.openBrowser()
+    const original = { conversationId: 'conversation', sessionId: 'first', pageId: 'page' } as DesktopBrowserState
+    f.panel.retainBrowserSession(original)
+    f.activeConversationId.value = 'other'
+    f.panel.openBrowser()
+    const other = { ...original, conversationId: 'other', sessionId: 'second' }
+    f.panel.retainBrowserSession(other)
+    f.detachedClose({ sessionId: 'first', pageId: 'obsolete' })
+    expect(f.panel.allTabs.value).toHaveLength(2)
+    f.detachedClose(original)
+    expect(f.panel.allTabs.value.map(tab => tab.id)).toEqual(['browser:other'])
+    expect(f.panel.activeBrowserState.value).toEqual(other)
+    expect(f.panel.browserStates.value['browser:conversation']).toBeUndefined()
+    expect(f.sessionOpen()).toBe(true)
+  })
+
   it.each(['web', 'file'] as const)('does not open a pending %s link in another task', async (kind) => {
     const f = fixture()
     f.runOutputs.value = []
@@ -95,6 +119,55 @@ describe('resource panel operations', () => {
     await opening
     expect(navigated).toBe(false)
     expect(f.panel.activeTab.value).toBeNull()
+    expect(f.panel.activeBrowserState.value).toBeNull()
+  })
+
+  it.each(['web', 'file', 'artifact'] as const)('opens a %s target in the same task without replacing its detached default page', async (kind) => {
+    const f = fixture()
+    f.browser.ensureSession = async (conversationId, key) => ({ sessionId: key ?? 'default', conversationId } as DesktopBrowserState)
+    f.browser.openFile = async (sessionId, target) => ({ sessionId, conversationId: target.conversationId, url: `file://${target.path}` } as DesktopBrowserState)
+    f.browser.openArtifact = async (sessionId, id) => ({ sessionId, conversationId: 'conversation', url: `file:///artifacts/${id}` } as DesktopBrowserState)
+    const original = { conversationId: 'conversation', runId: 'original' }
+    await f.panel.openWebLink('https://original.example/', original)
+    f.browser.listDetachedSessions = async () => ['default']
+    const source = { ...original, runId: 'next' }
+    let expected: string
+    if (kind === 'web') {
+      expected = 'https://next.example/'
+      await f.panel.openWebLink(expected, source)
+    }
+    else if (kind === 'file') {
+      expected = 'file:///workspace/other.html'
+      await f.panel.previewFile('other.html', source)
+    }
+    else {
+      const artifact = { ...f.runOutputs.value[0]!.artifacts[0]!, runId: source.runId }
+      expected = `file:///artifacts/${artifact.artifactId}`
+      await f.panel.openArtifact(artifact)
+    }
+    const [anchor, target] = f.panel.tabs.value
+    expect(anchor).toMatchObject({ id: 'browser:conversation', source: original })
+    expect(target).toMatchObject({ kind: 'browser', conversationId: source.conversationId, scope: 'task:conversation', source, browserKey: expect.any(String) })
+    expect(f.panel.activeBrowserState.value).toMatchObject({ url: expected, conversationId: original.conversationId })
+    expect(f.panel.activeBrowserState.value?.sessionId).not.toBe('default')
+    expect(f.panel.browserStates.value[anchor!.id]?.url).toBe('https://original.example/')
+    f.browser.listDetachedSessions = async () => []
+    await f.panel.openWebLink('https://returned.example/', original)
+    expect(f.panel.activeBrowserState.value).toMatchObject({ sessionId: 'default', url: 'https://returned.example/' })
+    expect(f.panel.tabs.value).toHaveLength(2)
+  })
+
+  it('does not create a replacement page when a detached-location lookup outlives its task', async () => {
+    const f = fixture()
+    const locations = deferred<string[]>()
+    f.release()
+    f.browser.listDetachedSessions = vi.fn(() => locations.promise)
+    const opening = f.panel.openWebLink('https://example.com/')
+    await vi.waitFor(() => expect(f.browser.listDetachedSessions).toHaveBeenCalledOnce())
+    f.activeConversationId.value = 'other'
+    locations.resolve(['session'])
+    await opening
+    expect(f.panel.allTabs.value.map(tab => tab.id)).toEqual(['browser:conversation'])
     expect(f.panel.activeBrowserState.value).toBeNull()
   })
 

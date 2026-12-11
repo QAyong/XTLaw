@@ -45,6 +45,8 @@ async function fixture(ready = Promise.resolve(), isReady?: () => boolean) {
     router,
     ready,
     isReady,
+    activeViewId: activeTaskId,
+    activeBranchId,
     getRun,
     activateRunBranch,
     notifications: { markSeen },
@@ -129,7 +131,7 @@ describe('desktop navigation intent', () => {
     f.navigation.completeNotificationReveal('b', 'message-b')
     await Promise.all([a, b])
     expect(f.openTask).toHaveBeenCalledTimes(1)
-    expect(f.openTask).toHaveBeenCalledWith('b', expect.any(AbortSignal))
+    expect(f.openTask).toHaveBeenCalledWith('b', expect.any(AbortSignal), 'branch-b')
     expect(f.activeTaskId.value).toBe('b')
     expect(f.getRun).toHaveBeenCalledTimes(1)
     expect(f.getRun).toHaveBeenCalledWith('b')
@@ -138,7 +140,7 @@ describe('desktop navigation intent', () => {
     expect(f.navigation.notificationTarget.value).toBeNull()
   })
 
-  it('waits for the target conversation to become active before looking up and activating its run', async () => {
+  it('opens the branch from the run after initialization', async () => {
     const ready = deferred<void>()
     const f = await fixture(ready.promise)
     const opening = f.navigation.openTarget({ conversationId: 'run', runId: 'run' })
@@ -150,6 +152,7 @@ describe('desktop navigation intent', () => {
     await opening
     expect(f.activeTaskId.value).toBe('run')
     expect(f.getRun).toHaveBeenCalledWith('run')
+    expect(f.openTask).toHaveBeenCalledWith('run', expect.any(AbortSignal), 'branch-run')
     expect(f.activateRunBranch).toHaveBeenCalledWith(expect.objectContaining({ branchId: 'branch-run' }))
     expect(f.navigation.notificationTarget.value).toBeNull()
   })
@@ -211,7 +214,8 @@ describe('desktop navigation intent', () => {
     const run = deferred<{ conversationId: string, branchId: string, triggeringMessageId: string }>()
     f.getRun.mockReturnValueOnce(run.promise)
     const a = f.navigation.openTask('a', 'a')
-    await vi.waitFor(() => expect(f.activeTaskId.value).toBe('a'))
+    await vi.waitFor(() => expect(f.getRun).toHaveBeenCalledWith('a'))
+    expect(f.openTask).not.toHaveBeenCalled()
     await f.navigation.openTask('b')
     await f.navigation.openTask('a')
     run.resolve({ conversationId: 'a', branchId: 'old-branch', triggeringMessageId: 'old-message' })

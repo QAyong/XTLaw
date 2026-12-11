@@ -5,13 +5,18 @@ import type { TaskSidebarActivity } from '../../contracts'
 
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { DesktopTaskPinnedDropPosition } from '@/modules/tasks/widgets/task-index/taskPinnedItems'
+import type { ContentDragMove, PinnedInsertion } from '@/platform/desktop/contentWindowDrop'
 import { Archive20Regular, MoreHorizontal20Regular } from '@vicons/fluent'
 import { NDropdown, NTooltip } from 'naive-ui'
 import { computed, h, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { useTaskWindowActions } from '@/modules/tasks/taskWindowActions'
 import DesktopOverflowingLabel from '@/modules/tasks/widgets/task-index/DesktopOverflowingLabel.vue'
+import { contentWindows } from '@/platform/desktop/contentWindows'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
+import { DetachWindowIcon, ReturnToMainWindowIcon } from '@/shared/ui/icon/windowTransferIcons'
 import DesktopRingSpinner from '@/shared/ui/loading/DesktopRingSpinner.vue'
+import { useTaskTitleDrag } from '@/workbench/browser/useTaskTitleDrag'
 import DesktopTaskActivityIcon from './DesktopTaskActivityIcon.vue'
 import DesktopTaskMarkSwatch from './DesktopTaskMarkSwatch.vue'
 import { formatTaskRelativeTime } from './taskRelativeTime'
@@ -37,6 +42,7 @@ const props = withDefaults(defineProps<{
   spaceTask?: boolean
   reorderable?: boolean
   reorderTarget?: boolean
+  pinnedInsertion?: PinnedInsertion
   title: string
 }>(), {
   moveToSpaceAvailable: undefined,
@@ -51,7 +57,7 @@ const emit = defineEmits<{
   manageMarks: []
   moveToSpace: []
   dragEnd: []
-  dragOver: [position: DesktopTaskPinnedDropPosition]
+  dragOver: [position: DesktopTaskPinnedDropPosition | null]
   dragStart: []
   drop: [position: DesktopTaskPinnedDropPosition]
   open: []
@@ -60,6 +66,46 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useBuddyI18n(() => props.language)
+const taskWindows = useTaskWindowActions()
+const resource = computed(() => ({ scheme: 'task', id: props.taskId, data: {} }))
+const location = computed(() => taskWindows?.locate(resource.value))
+const detached = computed(() => location.value?.windowId)
+const moveWindow = computed<ContentDragMove | undefined>(() => {
+  const task = resource.value
+  return taskWindows ? (target, zone) => taskWindows.move({ resource: task }, target, zone) : undefined
+})
+const relativeTimeLabel = computed(() => (
+  formatTaskRelativeTime(props.occurredAt, props.now, props.language)
+))
+const moveToSpaceByDrag = computed(() => props.moveToSpaceAvailable && !props.reorderable)
+const { pointerDown, dragStart, startPointer, native: useNativeHistoryDrag } = useTaskTitleDrag(
+  () => moveToSpaceByDrag.value ? undefined : moveWindow.value,
+  () => props.title,
+  () => {
+    const source = location.value?.source
+    return source && 'viewId' in source ? source.viewId : ''
+  },
+  findTaskPreviewElement,
+  {
+    get pinnedInsertion() { return props.pinnedInsertion },
+    get subtitle() { return relativeTimeLabel.value },
+  },
+)
+function findTaskPreviewElement() {
+  const source = location.value?.source
+  if (!source || !('viewId' in source))
+    return null
+  const selector = `.workbench__view[data-view-id="${CSS.escape(source.viewId)}"][data-resource-id="${CSS.escape(props.taskId)}"]`
+  const inMain = document.querySelector<HTMLElement>(selector)
+  if (inMain)
+    return inMain
+  for (const entry of contentWindows.windows.value) {
+    const found = entry.root.querySelector<HTMLElement>(selector)
+    if (found)
+      return found
+  }
+  return null
+}
 const opening = shallowRef(false)
 watch(() => props.loading, (loading, _, cleanup) => {
   opening.value = false
@@ -68,9 +114,6 @@ watch(() => props.loading, (loading, _, cleanup) => {
     cleanup(() => clearTimeout(timer))
   }
 }, { immediate: true })
-const relativeTimeLabel = computed(() => (
-  formatTaskRelativeTime(props.occurredAt, props.now, props.language)
-))
 const activityLabel = computed(() => props.activity === 'awaiting_answer'
   ? t('activity.awaitingAnswer')
   : props.activity === 'awaiting_approval'
@@ -99,6 +142,13 @@ const actions = computed<DropdownOption[]>(() => [
     label: pinLabel.value,
     show: props.pinMode !== undefined,
   },
+  ...(taskWindows
+    ? [{
+        key: 'move-window',
+        label: t(detached.value ? 'desktop.tasks.returnToMain' : 'desktop.tasks.moveToWindow'),
+        icon: () => h(DesktopIcon, { 'aria-hidden': true, 'component': detached.value ? ReturnToMainWindowIcon : DetachWindowIcon }),
+      }]
+    : []),
   { icon: () => h(DesktopIcon, { name: 'edit' }), key: 'rename', label: t('desktop.tasks.renameTask') },
   { icon: () => h(DesktopIcon, { component: Archive20Regular }), key: 'archive', label: t('desktop.archive.archive'), disabled: props.archiveBusy },
   { type: 'divider', key: 'delete-divider' },
@@ -106,6 +156,10 @@ const actions = computed<DropdownOption[]>(() => [
 ])
 
 function handleAction(action: string | number) {
+  if (action === 'move-window') {
+    void moveWindow.value?.(detached.value ? 'main' : null, {})
+    return
+  }
   selectTaskAction(action)
   if (action === 'rename')
     emit('rename')
@@ -143,11 +197,12 @@ useTaskHistoryDrag({
   type: 'workbench-task',
   data: () => ({
     title: props.title,
-    resource: { scheme: 'task', id: props.taskId, data: {} },
+    resource: resource.value,
     // 置顶区的任务拖拽用于排序，不参与“拖入空间”。
-    moveTaskId: props.moveToSpaceAvailable && !props.reorderable ? props.taskId : null,
+    moveTaskId: moveToSpaceByDrag.value ? props.taskId : null,
+    startPointer: moveToSpaceByDrag.value ? undefined : startPointer,
   }),
-  disabled: () => false,
+  keyboardOnly: () => useNativeHistoryDrag.value,
   reorderable: () => !!props.reorderable,
   reorderTarget: () => !!props.reorderTarget,
   start: () => emit('dragStart'),
@@ -201,10 +256,13 @@ useTaskHistoryDrag({
       </span>
       <button
         ref="handle"
+        :draggable="useNativeHistoryDrag"
         class="desktop-task-sidebar__task"
         :class="{ 'is-active': active }"
         type="button"
         :aria-busy="loading || undefined"
+        @pointerdown.capture="pointerDown"
+        @dragstart="dragStart"
         @click="emit('open')"
       >
         <span v-if="opening" class="desktop-task-row__opening" aria-hidden="true"><DesktopRingSpinner /></span>

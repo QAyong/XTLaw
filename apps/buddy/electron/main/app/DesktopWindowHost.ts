@@ -78,8 +78,7 @@ export class DesktopWindowHost {
           rendererUrl: resolveDevelopmentRendererUrl(process.env.ELECTRON_RENDERER_URL, app.isPackaged),
           showOnReady: false,
         })
-        applyDesktopWindowAppearance(handle.window, this.#themeDark)
-        handle.window.setBackgroundColor(this.#background)
+        applyDesktopWindowAppearance(handle.window, this.#themeDark, this.#background)
         environment.events.publish({ level: 'info', event: 'window.created' })
         handle.window.webContents.on('did-finish-load', () => {
           environment.events.publish({ level: 'info', event: 'window.loaded' })
@@ -168,10 +167,8 @@ export class DesktopWindowHost {
   }
 
   updateAppearance(): void {
-    if (this.window) {
-      applyDesktopWindowAppearance(this.window, this.#themeDark)
-      this.window.setBackgroundColor(this.#background)
-    }
+    if (this.window)
+      applyDesktopWindowAppearance(this.window, this.#themeDark, this.#background)
   }
 
   applyConfig(config: LexoraConfig): void {

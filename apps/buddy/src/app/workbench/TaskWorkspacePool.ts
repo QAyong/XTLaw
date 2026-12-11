@@ -1,11 +1,20 @@
 import type { EffectScope } from 'vue'
+import type { TaskWorkspaceResource } from './taskResource'
 import type { TaskCapability, UseTaskCapabilityOptions } from '@/modules/tasks'
 import type { ResourceRef } from '@/workbench/common/workbench'
 import { Emitter } from '@buddy-shared/events/Emitter'
 import { copyEventSnapshot } from '@buddy-shared/events/eventSnapshot'
-import { effectScope } from 'vue'
-import { createUserQuestionInteractionState, useTaskCapability } from '@/modules/tasks'
+import { effectScope, watch } from 'vue'
+import { createUserQuestionInteractionState } from '@/modules/tasks'
 import { resourceKey } from '@/workbench/common/workbench'
+import { parseTaskResource, taskResource } from './taskResource'
+
+interface TaskWorkspacePoolOptions {
+  conversations: Pick<UseTaskCapabilityOptions['api']['localChat']['conversations'], 'get' | 'listBranches'>
+  index: { ensureConversation: (id: string) => Promise<void>, applyConversation: UseTaskCapabilityOptions['index']['data']['applyConversation'] }
+  onDraftCommitted?: UseTaskCapabilityOptions['onDraftCommitted']
+  createTask: (options: Pick<UseTaskCapabilityOptions, 'initialTarget' | 'initialConversation' | 'questionInteraction' | 'onDraftCommitted'>) => TaskCapability
+}
 
 export interface TaskWorkspaceChange {
   readonly kind: 'ready' | 'released' | 'adopted'
@@ -20,15 +29,16 @@ export class TaskWorkspacePool {
   readonly #draftAdoptions = new Emitter<{ draftId: string, conversationId: string }>(() => console.error('TASK_WORKSPACE_OBSERVER_FAILED'))
   // Fires before the draft view resource is replaced, so listeners can move scope-keyed state first.
   readonly onWillAdoptDraft = this.#draftAdoptions.event
-  readonly #options: Omit<UseTaskCapabilityOptions, 'initialTarget'>
-  readonly #entries = new Map<string, { task: TaskCapability, scope: EffectScope, ready: boolean }>()
+  readonly #options: TaskWorkspacePoolOptions
+  readonly #entries = new Map<string, { task: TaskCapability, scope: EffectScope, ready: boolean, resource: TaskWorkspaceResource }>()
   readonly #leases = new Map<TaskCapability, number>()
+  readonly #preparing = new Set<{ key: string }>()
   readonly #loading = new Map<string, Promise<TaskCapability>>()
-  readonly #adopt: (previous: ResourceRef, task: TaskCapability, id: string) => void
+  readonly #adopt: (previous: ResourceRef, task: TaskCapability, resource: TaskWorkspaceResource) => void
   #disposed = false
   #retained: Set<string> | null = null
 
-  constructor(options: Omit<UseTaskCapabilityOptions, 'initialTarget'>, adopt: (previous: ResourceRef, task: TaskCapability, id: string) => void, readonly prepareLayout: () => Promise<void>) {
+  constructor(options: TaskWorkspacePoolOptions, adopt: (previous: ResourceRef, task: TaskCapability, resource: TaskWorkspaceResource) => void, readonly prepareLayout: () => Promise<void>) {
     this.#options = options
     this.#adopt = adopt
   }
@@ -38,16 +48,42 @@ export class TaskWorkspacePool {
     return entry?.ready ? entry.task : undefined
   }
 
+  async prepare(resource: TaskWorkspaceResource) {
+    const reservation = { key: resourceKey(resource) }
+    this.#preparing.add(reservation)
+    const release = () => {
+      this.#preparing.delete(reservation)
+      this.#releaseUnused()
+    }
+    try {
+      const task = await this.open(resource)
+      const entry = this.#entries.get(reservation.key)
+      if (this.#disposed || !entry?.ready || entry.task !== task)
+        throw new Error('TASK_UNAVAILABLE')
+      return { resource: entry.resource, release }
+    }
+    catch (error) {
+      release()
+      throw error
+    }
+  }
+
+  #isRetained(key: string): boolean {
+    return !this.#retained || this.#retained.has(key) || [...this.#preparing].some(reservation => reservation.key === key)
+  }
+
   open(resource: ResourceRef): Promise<TaskCapability> {
-    resource = copyEventSnapshot(resource)
-    const key = resourceKey(resource)
+    const target = parseTaskResource(copyEventSnapshot(resource))
+    if (!target)
+      return Promise.reject(new Error('TASK_UNAVAILABLE'))
+    const key = resourceKey(target)
     const pending = this.#loading.get(key)
     if (pending)
       return pending
     const existing = this.#entries.get(key)
     if (existing)
       return Promise.resolve(existing.task)
-    const open: Promise<TaskCapability> = Promise.resolve().then(() => this.#load(resource, () => this.#loading.get(key) === open)).finally(() => {
+    const open: Promise<TaskCapability> = Promise.resolve().then(() => this.#load(target, () => this.#loading.get(key) === open)).finally(() => {
       if (this.#loading.get(key) === open)
         this.#loading.delete(key)
     })
@@ -55,56 +91,101 @@ export class TaskWorkspacePool {
     return open
   }
 
-  async #load(resource: ResourceRef, current: () => boolean): Promise<TaskCapability> {
+  async #load(resource: TaskWorkspaceResource, current: () => boolean): Promise<TaskCapability> {
     if (resource.scheme === 'draft')
       await this.prepareLayout()
-    const conversation = resource.scheme === 'task' ? await this.#options.api.localChat.conversations.get(resource.id) : null
-    if (!current() || (resource.scheme === 'task' && !conversation) || this.#disposed || conversation?.deletedAt || (this.#retained && !this.#retained.has(resourceKey(resource))))
+    const conversation = resource.scheme === 'task' ? await this.#options.conversations.get(resource.id) : null
+    if (!current() || (resource.scheme === 'task' && !conversation) || this.#disposed || conversation?.deletedAt || !this.#isRetained(resourceKey(resource)))
       throw new Error('TASK_UNAVAILABLE')
-    const requestedBranchId = resource.scheme === 'task' && typeof resource.data.branchId === 'string' ? resource.data.branchId : undefined
+    const requestedBranchId = resource.scheme === 'task' ? resource.data.branchId : undefined
+    const branchId = requestedBranchId ?? conversation?.activeBranchId ?? null
     if (conversation && requestedBranchId) {
-      const branches = await this.#options.api.localChat.conversations.listBranches(conversation.id)
+      const branches = await this.#options.conversations.listBranches(conversation.id)
       if (!current() || !branches.some(branch => branch.id === requestedBranchId && branch.conversationId === conversation.id))
         throw new Error('TASK_BRANCH_UNAVAILABLE')
     }
     if (conversation) {
-      if (!this.#options.index.data.conversations.value.some(item => item.id === conversation.id))
-        await this.#options.index.data.refreshConversations()
-      this.#options.index.data.applyConversation(conversation)
+      await this.#options.index.ensureConversation(conversation.id)
+      this.#options.index.applyConversation(conversation)
     }
-    if (!current() || this.#disposed || (this.#retained && !this.#retained.has(resourceKey(resource))))
+    if (!current() || this.#disposed || !this.#isRetained(resourceKey(resource)))
       throw new Error('TASK_UNAVAILABLE')
+    const selected = conversation && branchId ? taskResource(conversation.id, branchId) : resource
+    const selectedKey = resourceKey(selected)
+    const reuse = async () => {
+      const existing = this.#entries.get(selectedKey)
+      if (!existing)
+        return undefined
+      const shared = await (this.#loading.get(selectedKey) ?? Promise.resolve(existing.task))
+      if (!current() || this.#disposed || !existing.ready || this.#entries.get(selectedKey) !== existing)
+        throw new Error('TASK_UNAVAILABLE')
+      return shared
+    }
+    if (selectedKey !== resourceKey(resource) && this.#entries.has(selectedKey)) {
+      const shared = (await reuse())!
+      this.#adoptResource(resource, shared, selected)
+      return shared
+    }
     const scope = effectScope(true)
     let currentResource = resource
-    const task = scope.run(() => useTaskCapability({
-      ...this.#options,
+    const task = scope.run(() => this.#options.createTask({
       questionInteraction: this.#questionInteraction,
       initialConversation: conversation,
       initialTarget: {
         draftKey: resource.scheme === 'draft' ? resource.id : undefined,
         conversationId: conversation?.id ?? null,
-        branchId: requestedBranchId ?? conversation?.activeBranchId ?? null,
-        pinnedBranchId: requestedBranchId ?? null,
+        branchId,
+        pinnedBranchId: branchId,
         spaceId: conversation?.spaceId ?? (typeof resource.data.spaceId === 'string' ? resource.data.spaceId : null),
       },
       onDraftCommitted: (draftId, id) => {
         const previous = currentResource
-        currentResource = { scheme: 'task', id, data: {} }
-        this.#entries.delete(resourceKey(previous))
-        this.#entries.set(resourceKey(currentResource), { task, scope, ready: true })
+        const previousKey = resourceKey(previous)
+        const entry = this.#entries.get(previousKey)
+        if (previous.scheme !== 'draft' || !entry)
+          return
+        currentResource = taskResource(id)
+        entry.resource = currentResource
+        this.#entries.delete(previousKey)
+        this.#entries.set(resourceKey(currentResource), entry)
         this.#draftAdoptions.fire(Object.freeze({ draftId, conversationId: id }))
         this.#options.onDraftCommitted?.(draftId, id)
-        this.#adopt(previous, task, id)
-        this.#changes.fire(Object.freeze({ kind: 'adopted', resource: currentResource, previous }))
+        this.#adoptResource(previous, entry.task, currentResource)
       },
     }))!
-    const entry = { task, scope, ready: false }
+    const entry = { task, scope, ready: false, resource }
     this.#entries.set(resourceKey(resource), entry)
     try {
       await task.initialize()
       if (this.#disposed || this.#entries.get(resourceKey(currentResource))?.task !== task || task.workspace.restoration.state.value !== 'ready')
         throw new Error('TASK_RESTORATION_FAILED')
+      if (selectedKey !== resourceKey(currentResource) && this.#entries.has(selectedKey)) {
+        const shared = (await reuse())!
+        this.#entries.delete(resourceKey(currentResource))
+        task.dispose()
+        scope.stop()
+        this.#adoptResource(currentResource, shared, selected)
+        return shared
+      }
       entry.ready = true
+      const adoptSelection = (next: TaskWorkspaceResource) => {
+        const previous = currentResource
+        if (resourceKey(previous) === resourceKey(next))
+          return
+        currentResource = next
+        entry.resource = next
+        this.#entries.delete(resourceKey(previous))
+        this.#entries.set(resourceKey(next), entry)
+        this.#adoptResource(previous, task, next)
+      }
+      adoptSelection(selected)
+      if (resource.scheme === 'draft') {
+        const { activeConversationId, activeBranchId } = task.workspace.session
+        scope.run(() => watch([activeConversationId, activeBranchId], ([id, branch]) => {
+          if (id && branch && !this.#disposed && currentResource.scheme === 'task' && currentResource.id === id)
+            adoptSelection(taskResource(id, branch))
+        }))
+      }
       this.#changes.fire(Object.freeze({ kind: 'ready', resource: currentResource }))
       return task
     }
@@ -115,6 +196,21 @@ export class TaskWorkspacePool {
       scope.stop()
       throw error
     }
+  }
+
+  #adoptResource(previous: TaskWorkspaceResource, task: TaskCapability, next: TaskWorkspaceResource): void {
+    const before = resourceKey(previous)
+    const after = resourceKey(next)
+    if (before === after)
+      return
+    for (const reservation of this.#preparing) {
+      if (reservation.key === before)
+        reservation.key = after
+    }
+    if (this.#retained?.delete(before))
+      this.#retained.add(after)
+    this.#adopt(previous, task, next)
+    this.#changes.fire(Object.freeze({ kind: 'adopted', resource: next, previous }))
   }
 
   async flush(): Promise<boolean> {
@@ -149,7 +245,7 @@ export class TaskWorkspacePool {
     const keys = new Set(resources.map(resourceKey))
     this.#retained = keys
     for (const key of this.#loading.keys()) {
-      if (!keys.has(key))
+      if (!this.#isRetained(key))
         this.#loading.delete(key)
     }
     this.#releaseUnused()
@@ -160,7 +256,7 @@ export class TaskWorkspacePool {
       return
     const failures: unknown[] = []
     for (const [key, entry] of this.#entries) {
-      if (this.#retained.has(key) || (!this.#disposed && this.#leases.has(entry.task)))
+      if (this.#isRetained(key) || (!this.#disposed && this.#leases.has(entry.task)))
         continue
       this.#entries.delete(key)
       for (const release of [() => entry.task.dispose(), () => entry.scope.stop()]) {
@@ -179,6 +275,7 @@ export class TaskWorkspacePool {
   dispose(): void {
     this.#disposed = true
     this.#leases.clear()
+    this.#preparing.clear()
     try {
       this.retain([])
     }

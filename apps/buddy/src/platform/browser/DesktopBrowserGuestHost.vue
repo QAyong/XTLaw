@@ -3,12 +3,18 @@ import type {
   DesktopBrowserApi,
   DesktopBrowserGuestDescriptor,
 } from '@buddy-electron/shared/desktopApi'
-import type { WebviewTag } from 'electron'
-import type { SurfaceLayout, SurfaceLayoutLease } from '@/shared/ui/surfaces/surfaceLayout'
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import type { BrowserGuestCatalog } from './BrowserGuestCatalog'
+import type { BrowserGuestSurface } from './browserGuestSurface'
+import type { SurfaceLayout, SurfaceLayoutGeometry, SurfaceLayoutLease, SurfaceLayoutOptions } from '@/shared/ui/surfaces/surfaceLayout'
+import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { hiddenSurfaceGeometry } from '@/shared/ui/surfaces/surfaceLayout'
+
+import { browserSurfaceOccluded } from './browserSurfaceOcclusion'
+import { useBrowserPresentationLocations } from './useBrowserPresentationLocations'
 
 const props = defineProps<{
   api: DesktopBrowserApi
+  catalog: BrowserGuestCatalog
   layout: SurfaceLayout
 }>()
 
@@ -16,32 +22,43 @@ const hostElement = useTemplateRef<HTMLElement>('hostElement')
 const guests = new Map<string, BrowserGuestEntry>()
 const surfaces = new Map<string, BrowserGuestSurface>()
 let mounted = false
-let refreshSequence = 0
+let presentationId: string | null = null
+const observations = new Map<Document, () => void>()
+let revision = 0
 let stopGuestsChanged: (() => void) | null = null
+const presentations = useBrowserPresentationLocations(props.api, () => {
+  for (const entry of guests.values()) {
+    entry.previous = null
+    clearPreview(entry)
+  }
+  scheduleLayout()
+})
 
 interface BrowserGuestEntry {
   descriptor: DesktopBrowserGuestDescriptor
-  element: WebviewTag
-  frame: HTMLElement
-  layout: SurfaceLayoutLease
-  onDestroyed: () => void
-  onReady: () => void
-}
-
-interface BrowserGuestSurface {
   element: HTMLElement
-  sessionId: string
+  layout: SurfaceLayoutLease | null
+  nativeName?: string
+  measuredSurface?: BrowserGuestSurface
+  geometry: SurfaceLayoutGeometry
+  pageId: string | null
+  preview?: HTMLImageElement
+  previous: { geometry: string, surface?: BrowserGuestSurface } | null
 }
 
-onMounted(() => {
+onMounted(async () => {
   mounted = true
-  stopGuestsChanged = props.api.onGuestsChanged(scheduleRefresh)
-  scheduleRefresh()
+  presentationId = await props.api.acquirePresentation()
+  if (!mounted)
+    return
+  stopGuestsChanged = watch(props.catalog.snapshot, reconcileGuests, { immediate: true })
+  void props.catalog.refresh().catch(() => {})
 })
 
 onBeforeUnmount(() => {
   mounted = false
-  refreshSequence += 1
+  for (const stop of observations.values()) stop()
+  observations.clear()
   stopGuestsChanged?.()
   stopGuestsChanged = null
   for (const entry of guests.values())
@@ -49,33 +66,38 @@ onBeforeUnmount(() => {
   guests.clear()
 })
 
-function show(sessionId: string, element: HTMLElement): void {
-  const previous = surfaces.get(sessionId)
-  if (previous?.element === element) {
-    scheduleLayout()
+function contextWindowName(element: HTMLElement): string | undefined {
+  return element.closest<HTMLElement>('[data-browser-context-window]')?.dataset.browserContextWindow
+}
+
+function show(sessionId: string, surface: BrowserGuestSurface): void {
+  if (surface.element.ownerDocument !== document && !contextWindowName(surface.element)) {
+    const previous = surfaces.get(sessionId)
+    if (previous)
+      hide(sessionId, previous)
     return
   }
-  surfaces.set(sessionId, { sessionId, element })
+  surfaces.set(sessionId, surface)
   scheduleLayout()
 }
 
-function hide(sessionId: string, element?: HTMLElement): void {
-  const current = surfaces.get(sessionId)
-  if (!current || (element && current.element !== element))
+function hide(sessionId: string, surface: BrowserGuestSurface): void {
+  if (surfaces.get(sessionId) !== surface)
     return
   surfaces.delete(sessionId)
+  const entry = guests.get(sessionId)
+  if (entry) {
+    entry.geometry = hiddenSurfaceGeometry
+    clearPreview(entry)
+    void present(entry)
+  }
   scheduleLayout()
 }
 
-defineExpose({ hide, show, layout: scheduleLayout })
+defineExpose({ presentations, hide, show, layout: scheduleLayout })
 
-function scheduleRefresh(): void {
-  void refreshGuests(++refreshSequence)
-}
-
-async function refreshGuests(sequence: number): Promise<void> {
-  const descriptors = await props.api.listGuests().catch(() => null)
-  if (!mounted || sequence !== refreshSequence || !descriptors)
+function reconcileGuests(descriptors: readonly DesktopBrowserGuestDescriptor[] | null): void {
+  if (!mounted || !descriptors)
     return
 
   const nextSessionIds = new Set(descriptors.map(descriptor => descriptor.sessionId))
@@ -86,7 +108,10 @@ async function refreshGuests(sequence: number): Promise<void> {
     }
   }
   for (const descriptor of descriptors) {
-    if (!guests.has(descriptor.sessionId))
+    const entry = guests.get(descriptor.sessionId)
+    if (entry)
+      entry.descriptor = descriptor
+    else
       createGuest(descriptor)
   }
   scheduleLayout()
@@ -97,83 +122,176 @@ function createGuest(descriptor: DesktopBrowserGuestDescriptor): void {
   if (!host)
     return
 
-  const element = document.createElement('webview') as WebviewTag
-  const frame = document.createElement('div')
-  frame.className = 'desktop-browser-guest-host__frame'
-  Object.assign(frame.style, { overflow: 'hidden', pointerEvents: 'none' })
-  Object.assign(element.style, { position: 'absolute', inset: '0', pointerEvents: 'auto', transformOrigin: 'top left' })
-  const entry: BrowserGuestEntry = {
-    descriptor,
-    element,
-    frame,
-    layout: props.layout.attach(frame, { anchor: null, visible: false, interactive: true, childrenOnly: true, retainSizeWhenHidden: true, layer: 'content' }),
-    onReady: () => {
-      if (guests.get(descriptor.sessionId)?.element !== element)
-        return
-      element.removeEventListener('dom-ready', entry.onReady)
-      void props.api.attachGuest(descriptor.sessionId, element.getWebContentsId())
-        .catch(() => {
-          const current = guests.get(descriptor.sessionId)
-          if (current?.element !== element)
-            return
-          removeGuest(current)
-          guests.delete(descriptor.sessionId)
-          scheduleRefresh()
-        })
-    },
-    onDestroyed: () => {
-      const current = guests.get(descriptor.sessionId)
-      if (current?.element !== element)
-        return
-      removeGuest(current)
-      guests.delete(descriptor.sessionId)
-      scheduleRefresh()
-    },
-  }
+  const element = document.createElement('div')
+  const entry: BrowserGuestEntry = { descriptor, element, layout: null, geometry: hiddenSurfaceGeometry, pageId: null, previous: null }
   element.className = 'desktop-browser-guest-host__guest'
   element.dataset.browserSessionId = descriptor.sessionId
-  element.setAttribute('partition', descriptor.partition)
-  element.setAttribute('allowpopups', 'true')
-  element.setAttribute('src', 'about:blank')
-  element.addEventListener('destroyed', entry.onDestroyed)
-  element.addEventListener('dom-ready', entry.onReady)
   guests.set(descriptor.sessionId, entry)
-  frame.append(element)
-  host.append(frame)
+  host.append(element)
+}
+
+function layoutOptions(entry: BrowserGuestEntry, surface?: BrowserGuestSurface): SurfaceLayoutOptions {
+  return {
+    anchor: surface?.element ?? null,
+    visible: !!surface,
+    interactive: false,
+    retainSizeWhenHidden: true,
+    layer: 'content',
+    onLayout: (geometry) => {
+      if (surface !== surfaces.get(entry.descriptor.sessionId))
+        return
+      entry.geometry = geometry
+      entry.measuredSurface = surface
+      void present(entry)
+    },
+  }
+}
+
+function observeOverlays(doc: Document): () => void {
+  const owner = doc.defaultView!
+  let frame = 0
+  const schedule = () => {
+    if (!mounted || frame)
+      return
+    frame = owner.requestAnimationFrame(() => {
+      frame = 0
+      for (const entry of guests.values()) {
+        if (entry.element.ownerDocument === doc)
+          void present(entry)
+      }
+    })
+  }
+  const observer = new owner.MutationObserver((records) => {
+    if (records.some(record => !(record.target instanceof owner.Element) || !record.target.closest('[data-browser-session-id]')))
+      schedule()
+  })
+  observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'open', 'role', 'aria-modal', 'data-content-pointer-drag'] })
+  doc.addEventListener('transitionend', schedule, true)
+  doc.addEventListener('animationend', schedule, true)
+  return () => {
+    observer.disconnect()
+    owner.cancelAnimationFrame(frame)
+    doc.removeEventListener('transitionend', schedule, true)
+    doc.removeEventListener('animationend', schedule, true)
+  }
+}
+
+async function present(entry: BrowserGuestEntry): Promise<void> {
+  const location = presentations.location(entry.descriptor.sessionId)
+  if (!presentationId || location === 'window' || guests.get(entry.descriptor.sessionId) !== entry)
+    return
+  const surface = surfaces.get(entry.descriptor.sessionId)
+  const pageId = surface?.pageId ?? entry.pageId
+  if (!pageId)
+    return
+  const { bounds, clip } = entry.geometry
+  const doc = entry.element.ownerDocument
+  if (surface && (entry.measuredSurface !== surface || surface.element.ownerDocument !== doc))
+    return
+  const selected = location === 'main' && !!surface && entry.geometry.visible
+  const covered = selected && browserSurfaceOccluded(clip, doc)
+  const visible = selected && !covered
+  const geometry = JSON.stringify({ pageId, bounds, clip, visible, covered })
+  if (entry.previous?.geometry === geometry && entry.previous.surface === surface)
+    return
+  const request = { geometry, surface }
+  entry.previous = request
+  const current = () => mounted && guests.get(entry.descriptor.sessionId) === entry && entry.previous === request && surfaces.get(entry.descriptor.sessionId) === surface
+  const input = { presentationId, revision: ++revision, nativeName: entry.nativeName, sessionId: entry.descriptor.sessionId, pageId, visible, occluded: covered, bounds, clip }
+  try {
+    entry.pageId = pageId
+    if (covered && surface) {
+      const [snapshot] = await Promise.all([props.api.present({ ...input, previewOnly: true }).catch(() => null), props.api.present(input)])
+      if (!current())
+        return
+      if (snapshot) {
+        const image = doc.createElement('img')
+        image.alt = ''
+        image.className = 'absolute inset-0 block h-full w-full pointer-events-none'
+        image.src = snapshot
+        const decoded = await image.decode().then(() => true, () => false)
+        if (!current())
+          return
+        if (decoded) {
+          clearPreview(entry)
+          surface.element.append(image)
+          entry.preview = image
+        }
+      }
+      return
+    }
+    await props.api.present(input)
+    if (current() && visible && surface) {
+      surface.onPresented()
+      if (entry.preview) {
+        await afterPreviewPaint(doc)
+        if (current())
+          clearPreview(entry)
+      }
+    }
+  }
+  catch {
+    if (entry.previous === request)
+      entry.previous = null
+  }
+}
+
+function afterPreviewPaint(doc: Document): Promise<void> {
+  const owner = doc.defaultView!
+  return new Promise(resolve => owner.requestAnimationFrame(() => owner.requestAnimationFrame(() => resolve())))
+}
+
+function clearPreview(entry: BrowserGuestEntry): void {
+  entry.preview?.remove()
+  entry.preview = undefined
 }
 
 function removeGuest(entry: BrowserGuestEntry): void {
-  entry.layout.dispose()
-  entry.element.removeEventListener('destroyed', entry.onDestroyed)
-  entry.element.removeEventListener('dom-ready', entry.onReady)
-  entry.frame.remove()
+  clearPreview(entry)
+  entry.layout?.dispose()
+  if (presentationId && entry.pageId && presentations.location(entry.descriptor.sessionId) !== 'window') {
+    const { bounds, clip, visible } = hiddenSurfaceGeometry
+    void props.api.present({ presentationId, revision: ++revision, nativeName: entry.nativeName, sessionId: entry.descriptor.sessionId, pageId: entry.pageId, bounds, clip, visible }).catch(() => {})
+  }
+  entry.element.remove()
 }
 
 function scheduleLayout(): void {
-  for (const [sessionId, entry] of guests) {
-    const surface = surfaces.get(sessionId)
-    entry.layout.update({
-      anchor: surface?.element ?? null,
-      visible: !!surface,
-      interactive: true,
-      childrenOnly: true,
-      retainSizeWhenHidden: true,
-      layer: 'content',
-      onLayout: (geometry) => {
-        if (!geometry.visible)
-          return
-        const width = Number(surface?.element.dataset.browserViewportWidth)
-        const height = Number(surface?.element.dataset.browserViewportHeight)
-        const responsive = geometry.visible && width >= 240 && width <= 3_840 && height >= 240 && height <= 2_160
-        // Keep the guest's logical bounds independent of the preview frame. Scaling only
-        // the composed surface preserves CSS breakpoints, input coordinates and screenshots.
-        Object.assign(entry.element.style, {
-          width: responsive ? `${width}px` : '100%',
-          height: responsive ? `${height}px` : '100%',
-          transform: responsive ? `scale(${geometry.width / width}, ${geometry.height / height})` : 'none',
-        })
-      },
-    })
+  const documents = new Set<Document>()
+  for (const entry of guests.values()) {
+    const surface = surfaces.get(entry.descriptor.sessionId)
+    const doc = surface?.element.ownerDocument ?? document
+    const foreign = doc !== document
+    const nativeName = foreign && surface ? contextWindowName(surface.element) : undefined
+    if (foreign && !nativeName)
+      continue
+    if (surface && doc.defaultView)
+      documents.add(doc)
+    if (entry.element.ownerDocument !== doc) {
+      entry.layout?.dispose()
+      entry.layout = null
+      clearPreview(entry)
+      entry.geometry = hiddenSurfaceGeometry
+      entry.measuredSurface = undefined
+      const container = foreign ? doc.body : hostElement.value
+      container?.append(entry.element)
+    }
+    entry.nativeName = nativeName
+    const options = layoutOptions(entry, surface)
+    if (entry.layout)
+      entry.layout.update(options)
+    else
+      entry.layout = props.layout.attach(entry.element, options)
+  }
+  for (const [doc, stop] of observations) {
+    if (!documents.has(doc)) {
+      stop()
+      observations.delete(doc)
+    }
+  }
+  for (const doc of documents) {
+    if (!observations.has(doc))
+      observations.set(doc, observeOverlays(doc))
   }
   props.layout.invalidate()
 }
@@ -182,11 +300,7 @@ function scheduleLayout(): void {
 <template>
   <div
     ref="hostElement"
-    class="desktop-browser-guest-host"
+    class="desktop-browser-guest-host contents"
     data-testid="desktop-browser-guest-host"
   />
 </template>
-
-<style scoped>
-.desktop-browser-guest-host { display: contents; }
-</style>

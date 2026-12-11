@@ -15,8 +15,10 @@ const electron = vi.hoisted(() => {
     readonly setTitleBarOverlay = vi.fn()
     readonly show = vi.fn()
     readonly webContents = {
+      ipc: { handle: vi.fn() },
       isDestroyed: () => false,
       on: vi.fn(),
+      once: vi.fn(),
       send: vi.fn(),
       session: {
         setPermissionCheckHandler: vi.fn(),

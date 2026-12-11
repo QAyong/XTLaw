@@ -10,9 +10,12 @@ import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
 import { parseLocalChatPublicError } from '@buddy-shared/runtime/localChatError'
 import { requireFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import { ArrowRedo20Regular, ArrowUndo20Regular, ImageEdit20Regular, TextQuote20Regular } from '@vicons/fluent'
-import { NButton, NDropdown, NTooltip, useMessage } from 'naive-ui'
+import { NButton, NDropdown, useMessage } from 'naive-ui'
 import { computed, h, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { ContentWindowTooltip } from '@/platform/desktop/contentWindowOverlays'
+import { useContentWindowPopup } from '@/platform/desktop/useContentWindowPopup'
+import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import WorkbenchMenu from '@/shared/ui/contributions/WorkbenchMenu.vue'
 import DesktopDocumentContent from '@/shared/ui/files/DesktopDocumentContent.vue'
 import DesktopDocumentFindBar from '@/shared/ui/files/DesktopDocumentFindBar.vue'
@@ -35,6 +38,7 @@ import { useFileOpening } from '../state/fileOpeningContext'
 import { filePreviewRenderer } from './filePreviewRenderers'
 
 const props = withDefaults(defineProps<{ view: WorkbenchView, files: LocalChatApi['spaces'], language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean, quoteSnapshot?: (input: AnnotatedImageQuote) => Promise<boolean> }>(), { visible: true })
+const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { labels, controller } = useWorkbench()
 const { t } = useBuddyI18n(() => props.language)
 const message = useMessage()
@@ -143,6 +147,7 @@ const quoteReady = computed(() => annotationPhase.value === 'on' && !annotationB
 const annotationQuoteScope = computed(() => references?.captureScope(props.view.id) ?? null)
 const quoteAction = computed(() => annotationQuoteAction(annotationQuoteScope.value))
 const pendingQuoteScope = shallowRef<AnnotatedImageQuote['scope'] | null>(null)
+const { overlayTarget, marker } = useContentWindowPopup(computed(() => pendingQuoteScope.value !== null), closeAnnotationQuoteMenu)
 const annotationQuoteOptions = computed<DropdownOption[]>(() => pendingQuoteScope.value?.targets.map(target => ({ key: target.id, label: target.label })) ?? [])
 const quoteOnce = createSingleFlight()
 let annotationGeneration = 0
@@ -189,7 +194,13 @@ watch([annotationQuoteScope, quoteReady], ([scope, ready]) => {
   }
 })
 function annotationQuoteMenuProps() {
-  return { 'class': 'buddy-selection-menu resource-selection-menu', 'role': 'menu', 'aria-label': t('desktop.chat.quoteChooseTarget'), 'data-testid': 'image-annotation-target-menu' }
+  return {
+    ...marker,
+    'class': 'buddy-selection-menu resource-selection-menu',
+    'role': 'menu',
+    'aria-label': t('desktop.chat.quoteChooseTarget'),
+    'data-testid': 'image-annotation-target-menu',
+  }
 }
 function renderAnnotationQuoteLabel(option: DropdownOption) {
   const label = String(option.label ?? '')
@@ -341,12 +352,12 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
 
 <template>
   <div class="file-preview" :data-image-annotation="annotationPhase" @keydown.capture="onFindKey($event, 'capture')" @keydown="onFindKey($event, 'bubble')">
-    <Teleport v-if="visible" :to="toolbarTarget ?? 'body'" :disabled="!toolbarTarget">
-      <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :language="language" :embedded="!!toolbarTarget" :prioritize-actions="annotatable || annotationPhase !== 'off'" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
+    <Teleport v-if="visible" :to="toolbarHost ?? 'body'" :disabled="!toolbarHost">
+      <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :language="language" :embedded="!!toolbarHost" :prioritize-actions="annotatable || annotationPhase !== 'off'" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
         <template #actions>
           <div v-if="annotatable || annotationPhase !== 'off'" class="image-annotation-tools" role="group" :aria-label="t('desktop.chat.imageAnnotation')">
             <template v-if="annotationPhase !== 'off'">
-              <NTooltip trigger="hover" :delay="350">
+              <ContentWindowTooltip trigger="hover" :delay="350">
                 <template #trigger>
                   <span class="image-annotation-tools__slot">
                     <NButton class="image-annotation-action buddy-icon-button" quaternary data-testid="image-annotation-undo" :disabled="!canUndoAnnotation" :aria-label="t('desktop.chat.imageAnnotationUndo')" :theme-overrides="annotationIconTheme" @click="applyAnnotationHistory('undo')">
@@ -357,8 +368,8 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
                   </span>
                 </template>
                 {{ t('desktop.chat.imageAnnotationUndo') }}
-              </NTooltip>
-              <NTooltip trigger="hover" :delay="350">
+              </ContentWindowTooltip>
+              <ContentWindowTooltip trigger="hover" :delay="350">
                 <template #trigger>
                   <span class="image-annotation-tools__slot">
                     <NButton class="image-annotation-action buddy-icon-button" quaternary data-testid="image-annotation-redo" :disabled="!canRedoAnnotation" :aria-label="t('desktop.chat.imageAnnotationRedo')" :theme-overrides="annotationIconTheme" @click="applyAnnotationHistory('redo')">
@@ -369,12 +380,13 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
                   </span>
                 </template>
                 {{ t('desktop.chat.imageAnnotationRedo') }}
-              </NTooltip>
+              </ContentWindowTooltip>
               <span class="image-annotation-tools__rule" aria-hidden="true" />
-              <NTooltip trigger="hover" :delay="350" :disabled="pendingQuoteScope !== null">
+              <ContentWindowTooltip trigger="hover" :delay="350" :disabled="pendingQuoteScope !== null">
                 <template #trigger>
                   <span class="image-annotation-tools__slot">
                     <NDropdown
+                      :to="overlayTarget"
                       trigger="manual" placement="bottom-end" size="small" :show="pendingQuoteScope !== null" :options="annotationQuoteOptions" :menu-props="annotationQuoteMenuProps"
                       :node-props="option => ({ 'role': 'menuitem', 'aria-label': String(option.label ?? '') })" :render-label="renderAnnotationQuoteLabel"
                       @clickoutside="closeAnnotationQuoteMenu" @update:show="closeAnnotationQuoteMenu" @select="selectAnnotationQuoteTarget"
@@ -392,10 +404,10 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
                   </span>
                 </template>
                 {{ quoteLabel }}
-              </NTooltip>
+              </ContentWindowTooltip>
               <span class="image-annotation-tools__rule" aria-hidden="true" />
             </template>
-            <NTooltip trigger="hover" :delay="350">
+            <ContentWindowTooltip trigger="hover" :delay="350">
               <template #trigger>
                 <span class="image-annotation-tools__slot">
                   <NButton
@@ -410,7 +422,7 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
                 </span>
               </template>
               {{ annotationToggleLabel }}
-            </NTooltip>
+            </ContentWindowTooltip>
           </div>
           <WorkbenchMenu v-if="target" target="resource.actions" :values="{ 'resource.scheme': view.resource.scheme }" :capture="captureResource" />
         </template>

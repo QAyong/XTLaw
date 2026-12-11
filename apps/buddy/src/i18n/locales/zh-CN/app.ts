@@ -1,4 +1,7 @@
 export default {
+  'desktop.window.newDrop': '新窗口',
+  'desktop.window.returnDrop': '主窗口',
+  'desktop.window.mergeDrop': '此窗口',
   'desktop.error.buddyDisabled': '助手已停用，请启用后再运行',
   'desktop.error.buddyNotMember': '请先在任务右上角的“助手”中添加这位助手',
   'desktop.error.buddyLeaderProtected': '请先切换到其他对话助手，再移除当前助手',

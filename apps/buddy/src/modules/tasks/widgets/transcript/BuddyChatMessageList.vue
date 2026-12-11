@@ -15,7 +15,7 @@ import type {
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { useEventListener } from '@vueuse/core'
 import { NButton, NSpin } from 'naive-ui'
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import BuddyImagePreview from '@/shared/ui/media/BuddyImagePreview.vue'
 import { getChatMessageFollowupSourceId } from '../../model/transcript/chatMessageActions'
@@ -36,7 +36,10 @@ import BuddyChatTranscriptViewport from './BuddyChatTranscriptViewport.vue'
 import BuddyChatTurnChanges from './BuddyChatTurnChanges.vue'
 import BuddyChatTurnOutputs from './BuddyChatTurnOutputs.vue'
 import BuddyChatTurnResult from './BuddyChatTurnResult.vue'
+import { chatBuddyIdentitiesKey } from './chatBuddyIdentity'
+import { provideChatImageScope } from './chatContentContext'
 import { provideChatTranscriptPresentation } from './chatTranscriptPresentation'
+import { createMountedTranscriptResources, mountedTranscriptResourcesKey, projectedTranscriptKey, registerTaskTranscript } from './taskTranscriptProjection'
 import { useChatImagePreview } from './useChatImagePreview'
 
 const props = defineProps<{
@@ -81,14 +84,44 @@ defineSlots<{ tail?: () => unknown }>()
 
 const { t } = useBuddyI18n(() => props.language)
 const { preview, prepareImage, openImage } = useChatImagePreview(() => props.language)
-provideChatTranscriptPresentation(() => `${props.conversationId}:${props.activeBranchId}`, () => props.displayRows.map(row => row.key))
+provideChatImageScope(() => ({ conversationId: props.conversationId, branchId: props.activeBranchId }))
+const projected = inject(projectedTranscriptKey, null)
+const presentation = provideChatTranscriptPresentation(() => `${props.conversationId}:${props.activeBranchId}`, () => props.displayRows.map(row => row.key), projected?.presentation)
 const historyElement = useTemplateRef<HTMLElement>('historyElement')
 useEventListener(historyElement, 'load', prepareImage, { capture: true })
+const buddies = inject(chatBuddyIdentitiesKey, null)
+const executionTree = useExecutionTree()
+const groups = computed(() => projected?.groups ?? executionTree?.groups.value)
+if (!projected) {
+  const resources = createMountedTranscriptResources()
+  provide(mountedTranscriptResourcesKey, resources)
+  watch(historyElement, (element, _, cleanup) => {
+    const view = element?.closest<HTMLElement>('.workbench__view[data-view-id]')
+    if (view) {
+      const available = () => !element?.closest('.desktop-pane-boundary__content.is-covered')
+      const facts = () => ({
+        list: { ...props },
+        buddies: buddies?.value ?? new Map(),
+        groups: executionTree?.groups.value,
+        selectedRunId: executionTree?.selectedRunId.value,
+      })
+      const current = () => available() ? facts() : null
+      cleanup(registerTaskTranscript(view, () => available()
+        ? {
+            ...facts(),
+            anchor: captureScrollAnchor(),
+            presentation,
+            current,
+            ...resources.capture(),
+          }
+        : null))
+    }
+  }, { flush: 'post' })
+}
 const transcriptViewport = useTemplateRef<BuddyChatTranscriptViewportHandle>('transcriptViewport')
 const OUTLINE_HIGHLIGHT_DURATION_MS = 1_200
 const activeOutlineMessageId = shallowRef<string | null>(null)
 const highlightedOutlineMessageId = shallowRef<string | null>(null)
-const executionTree = useExecutionTree()
 const executionAnchors = computed(() => {
   const anchors = new Map<string, string>()
   const seen = new Set<string>()
@@ -96,7 +129,7 @@ const executionAnchors = computed(() => {
     const runId = row.kind === 'agent-turn' || row.kind === 'activity'
       ? row.turn.runId
       : row.kind === 'message' && row.message.role === 'assistant' ? row.message.runId : null
-    const rootRunId = runId ? executionTree?.groups.value.byRun.get(runId)?.rootRunId ?? runId : null
+    const rootRunId = runId ? groups.value?.byRun.get(runId)?.rootRunId ?? runId : null
     if (rootRunId && !seen.has(rootRunId)) {
       seen.add(rootRunId)
       anchors.set(row.key, rootRunId)
@@ -180,7 +213,7 @@ function scrollTranscript(deltaY: number) {
 }
 
 function handleReaderLayoutIntent(event: MouseEvent) {
-  if (event.target instanceof Element && event.target.closest('button[aria-expanded], [data-reader-layout-intent] [role="tab"]'))
+  if ((event.target as Element | null)?.closest?.('button[aria-expanded], [data-reader-layout-intent] [role="tab"]'))
     emit('readerLayoutIntent')
 }
 
@@ -286,7 +319,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :turn-outputs="item.turnOutputs"
           :turn-changes="item.turnChanges"
           :turn-result="item.turnResult"
-          :turn-usage="item.turnResult ? executionTree?.groups.value.byRoot.get(item.turnResult.runId)?.usage ?? undefined : item.ownsResultActions && item.resultRunId ? executionTree?.groups.value.byRoot.get(item.resultRunId)?.usage ?? undefined : undefined"
+          :turn-usage="item.turnResult ? groups?.byRoot.get(item.turnResult.runId)?.usage ?? undefined : item.ownsResultActions && item.resultRunId ? groups?.byRoot.get(item.resultRunId)?.usage ?? undefined : undefined"
           @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @open-artifact="emit('openArtifact', $event)"
           @open-changes="emit('openChanges', $event)"
@@ -335,7 +368,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :turn="item.turn"
           :following-up="item.turn.finalMessageId !== null && item.turn.finalMessageId === followupMessageId"
           :can-followup="item.turn.finalMessageId !== null && followupMessageIds?.has(item.turn.finalMessageId)"
-          :usage="executionTree?.groups.value.byRoot.get(item.turn.runId)?.usage ?? null"
+          :usage="groups?.byRoot.get(item.turn.runId)?.usage ?? null"
           @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @regenerate="emit('regenerateAssistant', item.turn.runId)"
           @followup="item.turn.finalMessageId && emit('followupAssistant', item.turn.finalMessageId, item.turn.branchId)"
@@ -354,7 +387,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :following-up="item.turn.finalMessageId !== null && item.turn.finalMessageId === followupMessageId"
           :can-followup="item.turn.finalMessageId !== null && followupMessageIds?.has(item.turn.finalMessageId)"
           :execution-status="item.executionStatus"
-          :result-usage="executionTree?.groups.value.byRoot.get(item.turn.runId)?.usage ?? null"
+          :result-usage="groups?.byRoot.get(item.turn.runId)?.usage ?? null"
           :show-identity="item.showIdentity"
           :show-outcome="item.showOutcome"
           :turn="item.turn"
@@ -382,7 +415,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :language="language"
           :turn="item.turn"
           :stopping="stoppingRunId === item.turn.runId"
-          :execution-group="executionTree?.groups.value.byRoot.get(item.turn.runId)"
+          :execution-group="groups?.byRoot.get(item.turn.runId)"
         />
 
         <div

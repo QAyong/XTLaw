@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { DesktopShellBindings } from '../shell/desktopShellBindings'
+import type { TaskContextTab } from '@/modules/tasks'
 import type { DesktopSettingsCategory } from '@/shared/navigation/desktopRoutes'
-import { computed, watch } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { RouterView } from 'vue-router'
 import { useProvideArtifactActions } from '@/modules/tasks'
 import { DesktopTaskIndexView, DesktopTaskResourcePanel } from '@/modules/tasks/ui'
 import { desktopRouteLocations } from '@/shared/navigation/desktopRoutes'
+import { useWorkbenchAnchor } from '@/shared/ui/contributions/workbenchUiContext'
 import { useDesktopUi } from '@/shared/ui/desktopUiContext'
-import DesktopFileLoading from '@/shared/ui/loading/DesktopFileLoading.vue'
 import WorkbenchLayout from '@/workbench/browser/layout/WorkbenchLayout.vue'
 import WorkbenchMountPoint from '@/workbench/browser/mounts/WorkbenchMountPoint.vue'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
@@ -21,7 +22,9 @@ import DesktopDirectoryFileSurface from './DesktopDirectoryFileSurface.vue'
 
 const props = defineProps<{ bindings: DesktopShellBindings, tasksVisible: boolean, contextOnLeft: boolean, chatPaneHidden: boolean }>()
 const emit = defineEmits<{ toggleContextMaximize: [] }>()
-const { controller, layout, revision, labels } = useWorkbench()
+const { controller, layout, revision } = useWorkbench()
+const taskWorkspace = useTemplateRef<HTMLElement>('taskWorkspace')
+useWorkbenchAnchor('workbench.workspace', () => taskWorkspace.value)
 const contextVisible = computed(() => props.bindings.lifecycle.state.value.hasBeenReady && (props.tasksVisible || props.bindings.contextPanelGlobal.value) && props.bindings.resources.isOpen.value)
 const pendingTaskIds = computed(() => {
   void revision.value
@@ -38,46 +41,19 @@ useProvideArtifactActions({
 const sidebar = props.bindings.taskIndex.sidebar
 const collapsed = computed({ get: () => sidebar.collapsed.value, set: value => void sidebar.setCollapsed(value) })
 const width = computed({ get: () => sidebar.width.value, set: value => void sidebar.setWidth(value) })
-const fileTab = computed(() => props.bindings.resources.activeTab.value?.kind === 'files' ? props.bindings.resources.activeTab.value : null)
 const resourceView = computed(() => {
   const tab = props.bindings.resources.activeTab.value
   return tab?.kind === 'view' ? layout.value.views[tab.viewId] ?? null : null
 })
-const selectedFile = computed(() => {
-  void revision.value
-  return fileTab.value ? props.bindings.workbench.fileView(fileTab.value.target, fileTab.value.id) : null
-})
-const documentSelections = props.bindings.workbench.documentSelections
-watch(() => fileTab.value?.target, async (target) => {
-  const documents = props.bindings.workbench.documents
-  if (!documents.loaded) {
-    await documents.whenReady()
-    // A newer target has its own run.
-    if (fileTab.value?.target !== target)
-      return
-  }
-  if (target?.path && fileTab.value) {
-    if (documents.isDocument(target.path)) {
-      // Returning to the file-manager tab, or restoring it at startup, must not jump to the editor.
-      if (!documentSelections.claim(fileTab.value.id, target))
-        return
-    }
-    void props.bindings.workbench.openFile({ ...target }, fileTab.value.id)
-  }
-}, { immediate: true })
-watch(() => selectedFile.value?.id, (id) => {
-  if (id && props.bindings.workbench.controller.context.values['focus.area'] === 'context')
-    props.bindings.workbench.controller.focus(id)
-})
 function toolbarTarget(id: string, element: Element | ComponentPublicInstance | null) {
-  if (element instanceof HTMLElement)
-    props.bindings.workbench.fileToolbarTargets.set(id, element)
+  if (element && 'nodeType' in element && element.nodeType === 1)
+    props.bindings.workbench.fileToolbarTargets.set(id, element as HTMLElement)
   else
     props.bindings.workbench.fileToolbarTargets.delete(id)
 }
-function focusContext() {
-  const tab = props.bindings.resources.activeTab.value
-  props.bindings.workbench.controller.focusContext(tab?.kind === 'view' ? tab.viewId : selectedFile.value?.id ?? null)
+function focusContext(tab: TaskContextTab | null) {
+  const viewId = tab?.kind === 'view' ? tab.viewId : tab?.kind === 'files' ? props.bindings.workbench.fileView(tab.target, tab.id)?.id : null
+  props.bindings.workbench.controller.focusContext(viewId ?? null)
 }
 function navigate(id: string) {
   const entry = props.bindings.pages.navigation.value.find(entry => entry.id === id)
@@ -118,22 +94,21 @@ function openSettings(category?: DesktopSettingsCategory) {
         </DesktopTaskIndexView>
       </WorkbenchMountPoint>
     </template>
-    <div v-show="tasksVisible" class="desktop-workbench-area__tasks">
+    <div v-show="tasksVisible" ref="taskWorkspace" class="desktop-workbench-area__tasks" data-workbench-workspace>
       <WorkbenchLayoutNode :node="layout.root" />
     </div>
     <RouterView v-if="!tasksVisible" />
     <template #context>
-      <div class="desktop-workbench-area__context" data-workbench-context @focusin="focusContext" @pointerdown="focusContext">
-        <DesktopTaskResourcePanel :maximized="chatPaneHidden" :panel="bindings.resources" :resource-view="resourceView" :context="bindings.resourceContext" :language="language" :visible="contextVisible" @toggle-maximize="emit('toggleContextMaximize')">
-          <template #view="{ viewId }">
-            <WorkbenchSurface :view-id="viewId" :visible="contextVisible" />
+      <div class="desktop-workbench-area__context" data-workbench-context>
+        <DesktopTaskResourcePanel :maximized="chatPaneHidden" :panel="bindings.resources" :resource-view="resourceView" :context="bindings.resourceContext" :language="language" :visible="contextVisible" @focus-tab="focusContext" @toggle-maximize="emit('toggleContextMaximize')">
+          <template #view="{ viewId, visible }">
+            <WorkbenchSurface :view-id="viewId" :visible="visible" />
           </template>
           <template #file-toolbar="{ tab }">
             <div :ref="element => toolbarTarget(tab.id, element)" class="desktop-workbench-area__file-toolbar" />
           </template>
-          <template #file="{ wrap, setWrap }">
-            <DesktopDirectoryFileSurface v-if="selectedFile" :view="selectedFile" :wrap="wrap" :visible="contextVisible" @update-wrap="setWrap" />
-            <DesktopFileLoading v-else :key="fileTab?.target.path" :loading="true" :label="labels.loading" />
+          <template #file="{ tab, wrap, setWrap, visible }">
+            <DesktopDirectoryFileSurface :tab="tab" :wrap="wrap" :visible="visible" :bindings="bindings" @update-wrap="setWrap" />
           </template>
         </DesktopTaskResourcePanel>
       </div>

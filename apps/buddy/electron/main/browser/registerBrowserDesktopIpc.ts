@@ -2,6 +2,7 @@ import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import type { TaskFileTarget } from '../../../shared/files/taskFileApi'
 import type { BrowserDataService } from './BrowserDataService'
 import type { BrowserHost } from './BrowserHost'
+import type { BrowserIntegration } from './BrowserIntegration'
 import type { BrowserScreenshotService } from './BrowserScreenshotService'
 import { fileURLToPath } from 'node:url'
 import { dialog, ipcMain, session, shell, webContents } from 'electron'
@@ -9,9 +10,11 @@ import { browserClearDataInputSchema, browserClearDataResultSchema, browserDataS
 import {
   browserAttachGuestInputSchema,
   browserEnsureSessionInputSchema,
+  browserMovePresentationInputSchema,
   browserNavigateInputSchema,
   browserOpenArtifactInputSchema,
   browserOpenFileInputSchema,
+  browserPresentationInputSchema,
   browserSessionInputSchema,
   browserSetProfileModeInputSchema,
   browserSetSurfaceInputSchema,
@@ -24,9 +27,11 @@ import { BROWSER_PAGE_DIALOG_CHANNEL } from '../../../shared/browser/browserDial
 import { browserLocateElementInputSchema, browserPickInputSchema, browserPickResultSchema } from '../../../shared/browser/browserSelection'
 import { DESKTOP_IPC_CHANNELS } from '../../shared/desktopApi'
 import { assertTrustedSender } from '../ipc'
+import { confirmBrowserDownloadCancellation } from './browserDownloadConfirmation'
 
 export interface RegisterBrowserDesktopIpcOptions {
   getLanguage?: () => string
+  presentation?: Pick<BrowserIntegration, 'acquirePresentation' | 'present' | 'movePresentation' | 'getDetachedSessions' | 'getContextWindow' | 'getPageWindow'>
   data: Pick<BrowserDataService, 'clear' | 'getSummary'>
   screenshots: Pick<BrowserScreenshotService, 'capture'>
   getHost: () => BrowserHost | null
@@ -43,12 +48,14 @@ export function registerBrowserDesktopIpc(
 ): () => void {
   const handlePageDialog = (event: IpcMainEvent, input: unknown): boolean => {
     // Guest-only entry: page payloads cannot choose a tab, origin, file or host command.
-    const window = options.getWindow()
     const sender = event.sender
-    if (!window || sender.isDestroyed() || sender.getType() !== 'webview'
-      || sender.hostWebContents !== window.webContents || event.senderFrame !== sender.mainFrame) {
+    if (sender.isDestroyed() || !event.senderFrame || event.senderFrame !== sender.mainFrame)
       return false
-    }
+    const mainWindow = options.getWindow()
+    const window = options.presentation?.getPageWindow(sender.id)
+      ?? (sender.getType() === 'webview' && mainWindow && sender.hostWebContents === mainWindow.webContents ? mainWindow : null)
+    if (!window || window.isDestroyed())
+      return false
     if (!input || typeof input !== 'object' || Object.keys(input).length !== 2)
       return false
     const request = input as { type?: unknown, message?: unknown }
@@ -96,6 +103,35 @@ export function registerBrowserDesktopIpc(
     })
   }
 
+  function requireWorkbenchSurface(sessionId: string): void {
+    if (options.presentation?.getDetachedSessions().includes(sessionId))
+      throw new Error('BROWSER_PRESENTATION_DETACHED')
+  }
+
+  function takeHumanControl(host: BrowserHost, sessionId: string) {
+    requireWorkbenchSurface(sessionId)
+    return host.takeControl(sessionId)
+  }
+
+  handle(DESKTOP_IPC_CHANNELS.browserAcquirePresentation, (_host, _input, event) => {
+    const window = options.getWindow()
+    if (!window || !options.presentation || event.senderFrame !== event.sender.mainFrame)
+      throw new Error('DESKTOP_REQUIRED')
+    return options.presentation.acquirePresentation(window)
+  })
+  handle(DESKTOP_IPC_CHANNELS.browserPresent, (_host, input, event) => {
+    const window = options.getWindow()
+    if (!window || !options.presentation || event.senderFrame !== event.sender.mainFrame)
+      throw new Error('DESKTOP_REQUIRED')
+    return options.presentation.present(window, browserPresentationInputSchema.parse(input))
+  })
+  handle(DESKTOP_IPC_CHANNELS.browserListDetachedSessions, () => options.presentation?.getDetachedSessions() ?? [])
+  handle(DESKTOP_IPC_CHANNELS.browserMovePresentation, (_host, raw) => {
+    const window = options.getWindow()
+    if (!window || !options.presentation)
+      throw new Error('DESKTOP_REQUIRED')
+    options.presentation.movePresentation(window, browserMovePresentationInputSchema.parse(raw))
+  })
   handle(DESKTOP_IPC_CHANNELS.browserPickElement, async (host, input, event) => {
     if (event.senderFrame !== event.sender.mainFrame)
       throw new Error('Element picking requires the trusted main frame')
@@ -130,10 +166,18 @@ export function registerBrowserDesktopIpc(
   })
   handle(DESKTOP_IPC_CHANNELS.browserCaptureScreenshot, async (host, input) => {
     const { sessionId } = browserSessionInputSchema.parse(input)
-    const window = options.getWindow()
+    requireWorkbenchSurface(sessionId)
+    const owner = () => options.presentation?.getContextWindow(sessionId) ?? options.getWindow()
+    const window = owner()
     if (!window)
       throw new Error('Browser window is unavailable')
-    return options.screenshots.capture(window, () => host.captureScreenshot(sessionId))
+    return options.screenshots.capture(window, async () => {
+      const screenshot = await host.captureScreenshot(sessionId)
+      requireWorkbenchSurface(sessionId)
+      if (owner() !== window || window.isDestroyed())
+        throw new Error('BROWSER_PRESENTATION_EXPIRED')
+      return screenshot
+    })
   })
   handle(DESKTOP_IPC_CHANNELS.browserGetDataSummary, async () => browserDataSummarySchema.parse(await options.data.getSummary()))
   handle(DESKTOP_IPC_CHANNELS.browserClearData, async (_host, input) => (
@@ -242,28 +286,18 @@ export function registerBrowserDesktopIpc(
   })
   handle(DESKTOP_IPC_CHANNELS.browserTakeControl, (host, input) => {
     const { sessionId } = browserSessionInputSchema.parse(input)
-    return desktopBrowserStateSchema.parse(host.takeControl(sessionId))
+    return desktopBrowserStateSchema.parse(takeHumanControl(host, sessionId))
   })
   handle(DESKTOP_IPC_CHANNELS.browserClose, async (host, input) => {
     const { sessionId } = browserSessionInputSchema.parse(input)
     if (host.hasActiveDownloads(sessionId)) {
-      const window = options.getWindow()
+      const window = options.presentation?.getContextWindow(sessionId) ?? options.getWindow()
       if (!window)
         throw new Error('Download cancellation requires confirmation')
-      const chinese = options.getLanguage?.() === 'zh-CN'
-      const result = await dialog.showMessageBox(window, {
-        type: 'warning',
-        message: chinese ? '取消下载并关闭标签页？' : 'Cancel downloads and close this tab?',
-        detail: chinese ? '此标签页仍有下载进行中。关闭会停止下载；XTLaw 不会删除已有文件。' : 'Downloads from this tab are still in progress. Closing it will stop them. Existing files will not be deleted by XTLaw.',
-        buttons: chinese ? ['保留标签页', '取消下载并关闭'] : ['Keep tab open', 'Cancel downloads and close'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      })
-      if (result.response !== 1)
+      if (!await confirmBrowserDownloadCancellation(window, options.getLanguage?.()))
         throw new Error('Download cancellation declined')
     }
-    host.close(sessionId)
+    return host.close(sessionId)
   })
 
   return () => {
@@ -277,8 +311,4 @@ function requireBrowserHost(host: BrowserHost | null): BrowserHost {
   if (!host)
     throw new Error('Browser host is unavailable')
   return host
-}
-
-function takeHumanControl(host: BrowserHost, sessionId: string): void {
-  host.takeControl(sessionId)
 }

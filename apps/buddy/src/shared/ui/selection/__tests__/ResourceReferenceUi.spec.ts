@@ -9,9 +9,10 @@ import { WorkbenchSelectionReferences, workbenchSelectionReferencesKey } from '.
 
 const feedback = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), info: vi.fn(), error: vi.fn() }))
 const renderDropdown = vi.hoisted(() => vi.fn())
-vi.mock('naive-ui', async () => {
+vi.mock('naive-ui', async (importOriginal) => {
   const { defineComponent, h } = await import('vue')
   return {
+    ...await importOriginal<typeof import('naive-ui')>(),
     useMessage: () => feedback,
     NScrollbar: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }),
     NSpin: defineComponent({ setup: () => () => h('span') }),

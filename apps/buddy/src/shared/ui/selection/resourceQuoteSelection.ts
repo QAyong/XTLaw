@@ -7,7 +7,7 @@ export function readResourceTextSelection(root: HTMLElement, selection: Selectio
   const range = selection.getRangeAt(0)
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer))
     return null
-  const excluded = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(quoteExcludedSelector)
+  const excluded = (node: Node) => (node.nodeType === 1 ? node as Element : node.parentElement)?.closest(quoteExcludedSelector)
   // Markdown tables render textless column resize buttons between header cells.
   const crossesExcluded = (node: Element) => !node.matches('button.table-node__resize-handle') && range.intersectsNode(node)
   if (excluded(range.startContainer) || excluded(range.endContainer)

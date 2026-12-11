@@ -63,10 +63,12 @@ interface BrowserSessionOrigin {
 
 interface BrowserHostOptions {
   guestPreloadPath?: string
-  showDialog?: (input: { type: 'alert' | 'confirm', message: string, origin: string }) => Promise<boolean>
+  showDialog?: (input: { type: 'alert' | 'confirm', message: string, origin: string, sessionId: string }) => Promise<boolean>
   openExternal?: (url: string) => Promise<void>
-  selectFiles?: (input: import('./browserHumanActions').BrowserFileSelectionOptions) => Promise<string[] | null>
+  selectFiles?: (input: import('./browserHumanActions').BrowserFileSelectionOptions & { sessionId: string }) => Promise<string[] | null>
   maxSessions?: number
+  isContextSurface?: (sessionId: string) => boolean
+  isDetachedSurface?: (sessionId: string) => boolean
   getFreezeDelay?: (visible: boolean) => number | null
   fetchFavicon?: (url: string, signal: AbortSignal) => Promise<string | null>
   onActivityError?: () => void
@@ -112,6 +114,8 @@ export class BrowserHost {
   readonly #guestPreloadPath: string | undefined
   readonly #showDialog: BrowserHostOptions['showDialog']
   readonly #selectFiles: BrowserHostOptions['selectFiles']
+  readonly #isContextSurface: (sessionId: string) => boolean
+  readonly #isDetachedSurface: (sessionId: string) => boolean
   readonly #getFreezeDelay: (visible: boolean) => number | null
   readonly #faviconCache = new BrowserFaviconCache()
   readonly #fetchFavicon: BrowserHostOptions['fetchFavicon']
@@ -143,6 +147,8 @@ export class BrowserHost {
     this.#showDialog = options.showDialog
     this.#openExternal = options.openExternal
     this.#selectFiles = options.selectFiles
+    this.#isContextSurface = options.isContextSurface ?? (() => false)
+    this.#isDetachedSurface = options.isDetachedSurface ?? (() => false)
     this.#getFreezeDelay = options.getFreezeDelay ?? (() => null)
     this.#fetchFavicon = options.fetchFavicon
     this.#onActivityError = options.onActivityError ?? (() => {})
@@ -192,8 +198,10 @@ export class BrowserHost {
   async pickElement(sessionId: string, requestId: string): Promise<BrowserPickResult> {
     this.#operations.assertCanMutate()
     const session = this.#requireSession(sessionId)
+    if (this.#isDetachedSurface(sessionId))
+      return { status: 'unavailable' }
     const result = await session.pickElement(requestId)
-    if (result.status === 'selected' && (this.#sessions.get(sessionId) !== session || session.documentVersion !== result.source.documentVersion))
+    if (result.status === 'selected' && (this.#isDetachedSurface(sessionId) || this.#sessions.get(sessionId) !== session || session.documentVersion !== result.source.documentVersion))
       return { status: 'cancelled' }
     return result
   }
@@ -203,8 +211,11 @@ export class BrowserHost {
   }
 
   async locateElement(input: BrowserLocateElementInput): Promise<boolean> {
-    const session = this.#sessions.get(input.source.sessionId)
-    return session ? session.locateElement(input) : false
+    const id = input.source.sessionId
+    const session = this.#sessions.get(id)
+    if (!session || this.#isDetachedSurface(id))
+      return false
+    return session.locateElement(input, () => this.#sessions.get(id) === session && !this.#isDetachedSurface(id))
   }
 
   ensureSession(conversationId: string | null, tabId?: string): DesktopBrowserState {
@@ -1071,7 +1082,7 @@ export class BrowserHost {
     profileMode: DesktopBrowserProfileMode,
   ): Promise<DesktopBrowserState> {
     const conversationId = current.state.conversationId
-    const restoreVisibility = current.state.visible
+    const restoreVisibility = current.state.visible && !this.#isContextSurface(current.state.sessionId)
     const restoreUrl = current.state.url.startsWith('file:') ? null : current.state.url
     const tabId = this.#sessions.getTabId(current.state.sessionId)
     this.#sessions.remove(current.state.sessionId)
@@ -1096,18 +1107,27 @@ export class BrowserHost {
     return this.getState(state.sessionId)
   }
 
-  setSurface(input: DesktopBrowserSetSurfaceInput): void {
+  setSurface(input: DesktopBrowserSetSurfaceInput, source: 'workbench' | 'presentation' = 'workbench'): void {
     if (!input.visible && !this.#sessions.get(input.sessionId))
       return
     const session = this.#requireSession(input.sessionId)
+    const detached = this.#isDetachedSurface(input.sessionId)
+    const context = this.#isContextSurface(input.sessionId)
+    if ((context || detached) && source !== 'presentation')
+      return
     if (!input.visible) {
-      this.#hide(session)
+      this.#hide(session, detached || context)
       return
     }
 
-    for (const other of this.#sessions.values()) {
-      if (other !== session)
-        this.#hide(other)
+    if (detached) {
+      session.cancelElementPick()
+    }
+    else if (!context) {
+      for (const other of this.#sessions.values()) {
+        if (other !== session && !this.#isDetachedSurface(other.state.sessionId) && !this.#isContextSurface(other.state.sessionId))
+          this.#hide(other)
+      }
     }
     this.#sessions.setProtected(session.state.sessionId, 'surface', true)
     if (!session.state.visible) {
@@ -1341,8 +1361,8 @@ export class BrowserHost {
           this.#publish(session)
         })
       },
-      ...(this.#showDialog ? { showDialog: this.#showDialog } : {}),
-      ...(this.#selectFiles ? { selectFiles: this.#selectFiles } : {}),
+      showDialog: this.#showDialog && (input => this.#showDialog!({ ...input, sessionId })),
+      selectFiles: this.#selectFiles && (input => this.#selectFiles!({ ...input, sessionId })),
       isCurrent: () => this.#sessions.get(sessionId) === session,
       state: {
         ...(owner ? { owner: { ...owner } } : {}),
@@ -1412,9 +1432,9 @@ export class BrowserHost {
     return session.page ? cleanup : undefined
   }
 
-  #hide(session: BrowserPageSession): void {
+  #hide(session: BrowserPageSession, retainSurface = false): void {
     session.cancelElementPick()
-    this.#sessions.setProtected(session.state.sessionId, 'surface', false)
+    this.#sessions.setProtected(session.state.sessionId, 'surface', retainSurface)
     if (session.state.visible) {
       session.state.visible = false
       session.markActive()

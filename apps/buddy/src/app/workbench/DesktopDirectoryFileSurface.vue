@@ -1,22 +1,46 @@
 <script setup lang="ts">
-import type { WorkbenchView } from '@/workbench/common/workbench'
-import { watch } from 'vue'
+import type { DesktopShellBindings } from '../shell/desktopShellBindings'
+import type { TaskContextTab } from '@/modules/tasks'
+import { computed, watch } from 'vue'
+import DesktopFileLoading from '@/shared/ui/loading/DesktopFileLoading.vue'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
 import WorkbenchSurface from '@/workbench/browser/WorkbenchSurface.vue'
 
-const props = defineProps<{ view: WorkbenchView, wrap: boolean, visible: boolean }>()
+const props = defineProps<{ bindings: DesktopShellBindings, tab: Extract<TaskContextTab, { kind: 'files' }>, wrap: boolean, visible: boolean }>()
 const emit = defineEmits<{ updateWrap: [value: boolean] }>()
-const { controller } = useWorkbench()
-watch([() => props.view.id, () => props.wrap], () => {
-  if (props.view.state.wrap !== props.wrap)
-    controller.updateView(props.view.id, { state: { ...props.view.state, wrap: props.wrap } })
+const { controller, labels, revision } = useWorkbench()
+const view = computed(() => {
+  void revision.value
+  return props.bindings.workbench.fileView(props.tab.target, props.tab.id)
+})
+watch(() => [props.tab.id, props.tab.target] as const, async ([id, target]) => {
+  if (!target.path)
+    return
+  const { documents, documentSelections, openFile } = props.bindings.workbench
+  if (!documents.loaded)
+    await documents.whenReady()
+  if (props.tab.id !== id || props.tab.target !== target)
+    return
+  if (documents.isDocument(target.path) && !documentSelections.claim(id, target))
+    return
+  void openFile({ ...target }, id)
 }, { immediate: true })
-watch(() => props.view.state.wrap, (value) => {
+watch(() => view.value?.id, (id) => {
+  if (id && props.bindings.resources.focusedTab.value?.id === props.tab.id && controller.context.values['focus.area'] === 'context')
+    controller.focus(id)
+})
+watch([() => view.value?.id, () => props.wrap], () => {
+  const current = view.value
+  if (current && current.state.wrap !== props.wrap)
+    controller.updateView(current.id, { state: { ...current.state, wrap: props.wrap } })
+}, { immediate: true })
+watch(() => view.value?.state.wrap, (value) => {
   if (typeof value === 'boolean' && value !== props.wrap)
     emit('updateWrap', value)
 })
 </script>
 
 <template>
-  <WorkbenchSurface :view-id="view.id" :visible="visible" />
+  <WorkbenchSurface v-if="view" :view-id="view.id" :visible="visible" />
+  <DesktopFileLoading v-else :key="tab.target.path" :loading="true" :label="labels.loading" />
 </template>

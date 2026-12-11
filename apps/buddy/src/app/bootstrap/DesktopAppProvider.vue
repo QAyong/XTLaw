@@ -4,7 +4,7 @@ import type { DesktopShellBindings } from '../shell/desktopShellBindings'
 import type { DesktopBrowserGuestSurfaceHost } from '@/platform/browser/browserGuestSurface'
 import { DEFAULT_DESKTOP_CHAT_PREFERENCES } from '@buddy-electron/shared/desktopApi'
 import { executionTargetSchema } from '@buddy-shared/executions/executionPresentationApi'
-import { useDialog, useMessage } from 'naive-ui'
+import { useMessage } from 'naive-ui'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { resolveBuddyLocale, translateBuddy } from '@/i18n/buddyI18n'
@@ -20,8 +20,10 @@ import { resolveUserProfile, useCloudBackupFeedback, usePluginSettings, useProvi
 import { useProvideSkillsContext } from '@/modules/skills'
 import { DesktopSkillReviewHost } from '@/modules/skills/ui'
 import { createConversationExport, provideExecutionEnvironment, sessionReferenceNavigationKey, useProvideTaskEnvironment, useTaskIndex, useTaskResourcePanel } from '@/modules/tasks'
+import { registerTaskProjectionRenderer } from '@/modules/tasks/ui'
 import { useProvideDesktopUpdates } from '@/modules/updates'
 import { DesktopUpdateHost } from '@/modules/updates/ui'
+import { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
 import DesktopBrowserGuestHost from '@/platform/browser/DesktopBrowserGuestHost.vue'
 import { useBrowserGuestHost } from '@/platform/browser/useBrowserGuestHost'
 import { requireDesktopApi } from '@/platform/desktop/desktopApi'
@@ -44,6 +46,7 @@ import WorkbenchSurfaceHost from '@/workbench/browser/surfaces/WorkbenchSurfaceH
 import { commandLabel } from '@/workbench/common/workbench'
 import { useDesktopPages } from '../router/useDesktopPages'
 import { useDesktopShellState } from '../shell/useDesktopShellState'
+import { closeConfirmations, confirmViewClose } from '../workbench/closeConfirmation'
 import { createWorkbenchDataPort } from '../workbench/createWorkbenchDataPort'
 import { desktopWorkbenchKey } from '../workbench/desktopWorkbenchContext'
 import { registerResourceContributions } from '../workbench/registerResourceContributions'
@@ -53,6 +56,7 @@ import { useExtensionContributions } from '../workbench/useExtensionContribution
 import { useExtensionDocumentReveal } from '../workbench/useExtensionDocumentReveal'
 import { useExtensionReferences } from '../workbench/useExtensionReferences'
 import { useTaskResourceSpaces } from '../workbench/useTaskResourceSpaces'
+import WorkbenchCloseConfirmation from '../workbench/WorkbenchCloseConfirmation.vue'
 import { createDesktopCapabilities } from './desktopCapabilities'
 import { useDesktopAppState } from './useDesktopAppState'
 import { useDesktopLifecycle } from './useDesktopLifecycle'
@@ -64,9 +68,10 @@ const emit = defineEmits<{
 defineSlots<{ default: (props: { shell: DesktopShellBindings }) => unknown }>()
 const desktopTheme = useDesktopTheme()
 const api = requireDesktopApi()
+const guestCatalog = new BrowserGuestCatalog(api.browser)
+onScopeDispose(() => guestCatalog.dispose())
 const router = useRouter()
 const message = useMessage()
-const dialog = useDialog()
 const appState = useDesktopAppState({ api })
 const { stores } = appState
 const cloudBackup = useCloudBackupFeedback({ api: api.sync, language: stores.applicationSettings.language, notify: (type, content) => message[type](content) })
@@ -181,6 +186,7 @@ const resources = useTaskResourcePanel({
   taskVisible: computed(() => pages.current.value === 'lexora.tasks' || !!stores.applicationSettings.config.value?.desktop.contextPanelGlobal),
   control: api.contextPanel,
   browser: api.browser,
+  guestCatalog,
   terminal: {
     api: {
       ...api.terminal,
@@ -195,21 +201,15 @@ const resources = useTaskResourcePanel({
       },
     },
     onError: error => message.error(translateBuddy(stores.applicationSettings.language.value, 'desktop.terminal.error', { reason: error instanceof Error ? error.message : String(error) })),
-    confirmClose: count => new Promise((resolve) => {
+    confirmClose: (count, windowId) => {
       const language = stores.applicationSettings.language.value
-      dialog.warning({
+      return confirmViewClose({
         title: translateBuddy(language, 'desktop.terminal.closeTitle'),
         content: translateBuddy(language, 'desktop.terminal.closeDetail', { count }),
-        positiveText: translateBuddy(language, 'desktop.terminal.endSession'),
-        negativeText: translateBuddy(language, 'common.cancel'),
-        positiveButtonProps: { type: 'error' },
-        onPositiveClick: () => resolve(true),
-        onNegativeClick: () => resolve(false),
-        onClose: () => resolve(false),
-        onMaskClick: () => resolve(false),
-        onEsc: () => resolve(false),
-      })
-    }),
+        cancel: translateBuddy(language, 'common.cancel'),
+        choices: [{ label: translateBuddy(language, 'desktop.terminal.endSession'), type: 'error' }],
+      }, windowId)
+    },
   },
   files: api.localChat.taskFiles,
   fileOpening: {
@@ -224,9 +224,8 @@ const resources = useTaskResourcePanel({
         throw new Error('FILE_OPENER_UNAVAILABLE')
     },
   },
-  closeView: async id => (await workbench.controller.close(id)).status === 'closed',
-  closeFiles: workbench.closeContextFiles,
   revealOpenOfficeDocument: workbench.revealOpenOfficeDocument,
+  closeContextViews: workbench.closeContextViews,
   changeSets: computed(() => selectedTask.value?.workspace.transcript.changeSets.value ?? []),
   runOutputs: computed(() => selectedTask.value?.workspace.transcript.runOutputs.value ?? []),
   onError: error => message.error(error ? resolveLocalChatErrorMessage(error, stores.applicationSettings.language.value) : translateBuddy(stores.applicationSettings.language.value, 'desktop.context.controlFailed')),
@@ -320,11 +319,13 @@ const navigation = useDesktopNavigation({
   router,
   ready,
   isReady: () => lifecycle.dataReady.value,
+  activeViewId: workbench.activeViewId,
+  activeBranchId: computed(() => selectedTask.value?.workspace.session.activeBranchId.value ?? null),
   session: {
     activeTaskId: workbench.activeTaskId,
     spaceId: computed(() => selectedTask.value?.session.spaceId.value ?? (workbench.activeResource.value?.data.spaceId as string | null | undefined) ?? null),
     navigationVersion: () => workbench.navigationVersion,
-    openTask: (id, signal) => workbench.openTask(id, { signal }),
+    openTask: workbench.revealTask,
     startTask: spaceId => workbench.newTask({ spaceId }),
   },
   notifications: stores.notifications,
@@ -430,13 +431,14 @@ const userProfile = computed(() => resolveUserProfile(
   shell.appInfo.value,
 ))
 
-useProvideDesktopUi({
+const desktopUi = useProvideDesktopUi({
   isDark: desktopTheme.isDark,
   chat: computed(() => stores.applicationSettings.config.value?.desktop.chat ?? DEFAULT_DESKTOP_CHAT_PREFERENCES),
   language: stores.applicationSettings.language,
   sidebarCollapsed: taskIndex.index.sidebar.collapsed,
   userName: computed(() => userProfile.value.userName),
 })
+onScopeDispose(registerTaskProjectionRenderer(desktopUi, buddyDirectory.profiles, desktopTheme.overrides))
 useProvideTaskEnvironment({
   completeNotificationReveal: navigation.completeNotificationReveal,
   resources,
@@ -498,8 +500,9 @@ watch(() => stores.applicationSettings.config.value?.desktop.language, (language
 </script>
 
 <template>
+  <WorkbenchCloseConfirmation v-for="[key, prompt] in closeConfirmations" :key="key" :prompt="prompt" />
   <WorkbenchSurfaceHost v-slot="{ layout }">
-    <DesktopBrowserGuestHost ref="browserGuestHost" :api="api.browser" :layout="layout" />
+    <DesktopBrowserGuestHost ref="browserGuestHost" :api="api.browser" :catalog="guestCatalog" :layout="layout" />
     <DesktopExtensionFrameHost :layout="layout" />
   </WorkbenchSurfaceHost>
   <DesktopExtensionOverlays />

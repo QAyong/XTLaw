@@ -149,9 +149,11 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
     pinnedDropTarget.value = null
   }
 
-  function enterPinnedDropTarget(pinKey: string, position: DesktopTaskPinnedDropPosition) {
-    if (draggedPinnedItemKey.value && draggedPinnedItemKey.value !== pinKey)
+  function enterPinnedDropTarget(pinKey: string, position: DesktopTaskPinnedDropPosition | null) {
+    if (position && draggedPinnedItemKey.value && draggedPinnedItemKey.value !== pinKey)
       pinnedDropTarget.value = { key: pinKey, position }
+    else if (pinnedDropTarget.value?.key === pinKey)
+      pinnedDropTarget.value = null
   }
 
   function getPinnedDropPosition(pinKey: string | undefined) {
@@ -160,15 +162,13 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
       : undefined
   }
 
+  function reorderPinnedItem(source: string, target: string, position: DesktopTaskPinnedDropPosition) {
+    options.onUpdatePinnedItems(reorderDesktopTaskPinnedItems(pinnedItems.value, source, target, position))
+  }
+
   function dropPinnedItem(pinKey: string, position: DesktopTaskPinnedDropPosition) {
-    if (!draggedPinnedItemKey.value)
-      return
-    options.onUpdatePinnedItems(reorderDesktopTaskPinnedItems(
-      pinnedItems.value,
-      draggedPinnedItemKey.value,
-      pinKey,
-      position,
-    ))
+    if (draggedPinnedItemKey.value)
+      reorderPinnedItem(draggedPinnedItemKey.value, pinKey, position)
     endPinnedDrag()
   }
 
@@ -186,6 +186,7 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
     enterPinnedDropTarget,
     expandConversationGroup,
     getPinnedDropPosition,
+    reorderPinnedItem,
     isSectionExpanded,
     isSpaceExpanded,
     pinTask,

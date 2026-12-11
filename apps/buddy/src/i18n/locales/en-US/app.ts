@@ -1,6 +1,9 @@
 import type zhCN from '../zh-CN/app'
 
 export default {
+  'desktop.window.newDrop': 'New window',
+  'desktop.window.returnDrop': 'Main window',
+  'desktop.window.mergeDrop': 'This window',
   'desktop.error.buddyDisabled': 'This assistant is disabled. Enable it before running.',
   'desktop.error.buddyNotMember': 'Add this assistant to the task before using it.',
   'desktop.error.buddyLeaderProtected': 'Switch to another conversation assistant before removing the current one.',

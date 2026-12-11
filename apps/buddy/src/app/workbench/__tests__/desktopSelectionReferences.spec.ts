@@ -59,7 +59,7 @@ async function fixture() {
   const reveal = vi.fn(async () => true)
   const pluginReveal = vi.fn(async () => true)
   const selectionScope = shallowRef('task:a')
-  const resources = { allTabs, tabs: visibleTabs, activeTab, browserStates, selectTab, selectionScope, isOpen: shallowRef(true), findArtifact: () => selectionArtifact, openArtifact: async () => activeTab.value = otherTab } as unknown as TaskResourcePanel
+  const resources = { allTabs, tabs: visibleTabs, activeTab, focusedTab: activeTab, groupOf: () => 'main', groupTabs: () => visibleTabs.value, groupActiveTab: () => activeTab.value, focusGroup: () => {}, focusWindow: () => {}, browserStates, selectTab, selectionScope, isOpen: shallowRef(true), findArtifact: () => selectionArtifact, openArtifact: async () => activeTab.value = otherTab } as unknown as TaskResourcePanel
   let ready = true
   const locateElement = vi.fn(async () => true)
   const browser = { locateElement } as unknown as DesktopBrowserApi

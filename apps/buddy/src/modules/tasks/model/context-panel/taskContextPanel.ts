@@ -64,7 +64,10 @@ export interface TaskViewContextTab extends ContextTabSource {
   label: string
 }
 
+export interface ContextPanelGroupTarget { id: string, title: string }
+
 export interface ContextPanelTab {
+  movable?: boolean
   pinned?: boolean
   dirty?: boolean
   favicon?: string | null
@@ -83,13 +86,15 @@ export type TaskContextTab = TaskBrowserContextTab
 
 export function spaceTaskBrowserTab(
   conversationId: string | null,
+  browserKey?: string,
 ): TaskBrowserContextTab | null {
   return conversationId
     ? {
         conversationId,
         scope: taskContextPanelScope(conversationId),
-        id: browserTabId(conversationId),
+        id: browserTabId(conversationId, browserKey),
         kind: 'browser',
+        ...(browserKey && { browserKey }),
       }
     : null
 }

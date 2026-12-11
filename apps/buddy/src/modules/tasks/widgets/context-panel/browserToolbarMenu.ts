@@ -9,6 +9,7 @@ export type BrowserToolbarMenuActionKey
     | 'exit-incognito'
     | 'responsive-viewport'
     | 'open-devtools'
+    | 'move-to-window'
     | 'open-external'
     | 'show-file-in-folder'
 
@@ -19,6 +20,7 @@ export interface BrowserToolbarMenuAction {
 }
 
 interface BrowserToolbarMenuContext {
+  canDetach?: boolean
   busyAction: BrowserToolbarBusyAction | null
   controller: 'agent' | 'human'
   profileMode: DesktopBrowserProfileMode
@@ -56,6 +58,9 @@ export function getBrowserToolbarMenuActions(
     labelKey: 'desktop.context.browserCaptureScreenshot',
   }]
 
+  if (context.canDetach) {
+    actions.push({ disabled: isBusy, key: 'move-to-window', labelKey: 'desktop.context.browserMoveToWindow' })
+  }
   if (context.url.startsWith('file:')) {
     actions.push({
       disabled: isBusy,

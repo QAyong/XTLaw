@@ -2,13 +2,14 @@
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { Chat20Regular } from '@vicons/fluent'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { vContentWindowDrop } from '@/platform/desktop/contentWindowDragZones'
 import WorkbenchMenu from '@/shared/ui/contributions/WorkbenchMenu.vue'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 
 const props = defineProps<{
   taskId?: string | null
   viewMode?: 'chat' | 'canvas'
-  canToggleCanvas: boolean
+  canToggleCanvas?: boolean
   language: BuddyLocale
   title: string
 }>()
@@ -20,7 +21,7 @@ const { t } = useBuddyI18n(() => props.language)
 </script>
 
 <template>
-  <header class="desktop-chat-workspace-header">
+  <header v-content-window-drop="{ kind: 'task' }" data-content-tab-strip="task" class="desktop-chat-workspace-header">
     <div class="desktop-chat-workspace-header__copy">
       <slot name="title">
         <strong>{{ title }}</strong>

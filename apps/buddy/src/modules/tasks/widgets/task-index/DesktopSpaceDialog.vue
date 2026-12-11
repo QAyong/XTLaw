@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
-
 import type { SelectOption } from 'naive-ui'
+
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type {
   SpaceDirectorySource,
   TaskSpaceInput,
 } from '@/modules/tasks/state/task-index/typing'
-import { NAlert, NButton, NForm, NFormItem, NInput, NModal, NSelect } from 'naive-ui'
+import { NAlert, NButton, NForm, NFormItem, NInput, NSelect } from 'naive-ui'
 import { computed, h, onMounted, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { ContentWindowModal } from '@/platform/desktop/contentWindowOverlays'
 import { loadWslDistributions } from '@/platform/desktop/wslDistributions'
 import DesktopSpaceAppearancePicker from '../space/DesktopSpaceAppearancePicker.vue'
 import DesktopSpaceAdditionalDirectoriesField from './DesktopSpaceAdditionalDirectoriesField.vue'
@@ -69,7 +70,7 @@ function renderMemoryLabel(option: SelectOption, selected: boolean) {
 </script>
 
 <template>
-  <NModal
+  <ContentWindowModal
     class="desktop-space-dialog"
     preset="card"
     :show="show"
@@ -161,7 +162,7 @@ function renderMemoryLabel(option: SelectOption, selected: boolean) {
         </NButton>
       </div>
     </template>
-  </NModal>
+  </ContentWindowModal>
 </template>
 
 <style scoped>

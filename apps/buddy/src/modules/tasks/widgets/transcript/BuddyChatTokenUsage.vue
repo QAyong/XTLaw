@@ -6,6 +6,7 @@ import { ArrowDown20Regular, ArrowUp20Regular, Database20Regular } from '@vicons
 import { NPopover } from 'naive-ui'
 import { computed, shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import BuddyChatUsageDetails from './BuddyChatUsageDetails.vue'
 
@@ -16,6 +17,8 @@ const props = defineProps<{
   language: BuddyLocale
   usage: LocalRunTokenUsage
 }>()
+
+const { overlayTarget } = useContentWindowScope()
 
 const { t } = useBuddyI18n(() => props.language)
 const summary = computed(() => summarizeRunTokenUsage(props.usage))
@@ -29,7 +32,7 @@ const metrics = computed(() => [
 </script>
 
 <template>
-  <NPopover v-model:show="showDetails" :delay="300" to=".buddy-app" trigger="hover">
+  <NPopover v-model:show="showDetails" :delay="300" :to="overlayTarget ?? '.buddy-app'" trigger="hover">
     <template #trigger>
       <dl
         v-bind="$attrs" class="buddy-chat-token-usage" :class="{ 'is-compact': compact }" tabindex="0"

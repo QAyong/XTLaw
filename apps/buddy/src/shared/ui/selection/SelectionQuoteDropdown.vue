@@ -8,6 +8,8 @@ defineProps<{
   options: DropdownOption[]
   label: string
   compact?: boolean
+  to?: HTMLElement
+  marker?: { 'data-content-popup': string }
 }>()
 const emit = defineEmits<{
   'select': [key: string | number]
@@ -19,8 +21,8 @@ const emit = defineEmits<{
 <template>
   <NDropdown
     trigger="manual" placement="bottom-start" size="small"
-    :show="show" :x="position.x" :y="position.y" :options="options"
-    :menu-props="() => ({ 'class': compact ? 'buddy-selection-menu buddy-selection-menu--compact' : 'buddy-selection-menu', 'role': 'menu', 'aria-label': label })"
+    :to="to" :show="show" :x="position.x" :y="position.y" :options="options"
+    :menu-props="() => ({ ...marker, 'class': compact ? 'buddy-selection-menu buddy-selection-menu--compact' : 'buddy-selection-menu', 'role': 'menu', 'aria-label': label })"
     :node-props="() => ({ role: 'menuitem' })"
     @select="emit('select', $event)" @clickoutside="emit('clickoutside', $event)" @update:show="emit('update:show', $event)"
   />

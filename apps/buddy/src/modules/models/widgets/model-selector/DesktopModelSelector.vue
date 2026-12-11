@@ -13,13 +13,15 @@ import {
   Flash20Filled,
   Warning16Regular,
 } from '@vicons/fluent'
-import { NPopover, NTooltip } from 'naive-ui'
+import { NPopover } from 'naive-ui'
 import { computed, useTemplateRef, watch } from 'vue'
 
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopModelPicker from '@/modules/models/widgets/model-selector/DesktopModelPicker.vue'
 import DesktopReasoningMeter from '@/modules/models/widgets/model-selector/DesktopReasoningMeter.vue'
 import DesktopReasoningPicker from '@/modules/models/widgets/model-selector/DesktopReasoningPicker.vue'
+import { ContentWindowTooltip } from '@/platform/desktop/contentWindowOverlays'
+import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import WorkbenchControl from '@/shared/ui/contributions/WorkbenchControl.vue'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import ProviderIcon from '@/shared/ui/icon/ProviderIcon.vue'
@@ -73,6 +75,7 @@ const selectedProviderIconId = computed(() => {
     return ''
   return provider?.builtinProviderId ?? model.providerId
 })
+const { overlayTarget } = useContentWindowScope()
 const root = useTemplateRef<HTMLElement>('root')
 const popover = useTemplateRef<InstanceType<typeof NPopover>>('popover')
 const {
@@ -144,7 +147,7 @@ defineExpose({
       class="buddy-raw-popover"
       raw
       trigger="manual"
-      to=".buddy-app"
+      :to="overlayTarget ?? '.buddy-app'"
       :show="isOpen"
       :show-arrow="false"
       :animated="false"
@@ -156,7 +159,7 @@ defineExpose({
           class="desktop-model-selector__control"
           :class="{ 'is-clearable': canClearModel }"
         >
-          <NTooltip :disabled="isOpen">
+          <ContentWindowTooltip :disabled="isOpen">
             <template #trigger>
               <button
                 class="desktop-model-selector__trigger"
@@ -181,7 +184,7 @@ defineExpose({
               </button>
             </template>
             {{ modelTriggerLabel }}
-          </NTooltip>
+          </ContentWindowTooltip>
           <button
             v-if="canClearModel"
             class="desktop-model-selector__clear"

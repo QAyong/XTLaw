@@ -7,13 +7,16 @@ import type { TextModelPool } from '@/workbench/browser/TextModelPool'
 import type { ResourceRef, WorkbenchView } from '@/workbench/common/workbench'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
 import { requireFileTarget } from '@buddy-shared/spaces/spaceFileApi'
+import { Save20Regular } from '@vicons/fluent'
 import { NButton, NSwitch } from 'naive-ui'
 import { computed, onScopeDispose, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import WorkbenchMenu from '@/shared/ui/contributions/WorkbenchMenu.vue'
 import DesktopDocumentContent from '@/shared/ui/files/DesktopDocumentContent.vue'
 import DesktopDocumentFindBar from '@/shared/ui/files/DesktopDocumentFindBar.vue'
 import DesktopDocumentToolbar from '@/shared/ui/files/DesktopDocumentToolbar.vue'
+import DesktopFileAction from '@/shared/ui/files/DesktopFileAction.vue'
 import { handleDocumentFindKey } from '@/shared/ui/files/documentFind'
 import { fileDocumentModes, resolveFileDocumentMode } from '@/shared/ui/files/fileDocumentPresentation'
 import { renderMonacoFind } from '@/shared/ui/files/monacoDocumentFind'
@@ -26,13 +29,13 @@ import { useResourceQuoteReveal } from '@/shared/ui/selection/useResourceQuoteRe
 import { useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
 import { fileImageResolver } from '../model/documentImageResolver'
-
 import { fileOpeningHandler } from '../model/fileOpeningHandlers'
 import { useFileOpening } from '../state/fileOpeningContext'
 import { filePreviewRenderer } from './filePreviewRenderers'
 import '@/shared/ui/files/documentFind.css'
 
 const props = withDefaults(defineProps<{ view: WorkbenchView, models: TextModelPool, editors: TextEditorPool, language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean }>(), { visible: true })
+const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { copies, controller, labels, autoSave } = useWorkbench()
 const autoSaveLabelId = useId()
 const autoSaveSwitchTheme = {
@@ -294,17 +297,17 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
     <p v-if="copy?.blocked" role="status">
       {{ t('desktop.context.fileAction.mutationBlocked') }}
     </p>
-    <Teleport v-if="visible" :to="toolbarTarget ?? 'body'" :disabled="!toolbarTarget">
-      <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :language="language" :embedded="!!toolbarTarget" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
+    <Teleport v-if="visible" :to="toolbarHost ?? 'body'" :disabled="!toolbarHost">
+      <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :language="language" :embedded="!!toolbarHost" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
         <template #actions>
           <WorkbenchMenu target="resource.actions" :values="{ 'resource.scheme': view.resource.scheme }" :capture="captureResource" />
           <div v-if="autoSave && mode === 'edit'" class="file-editor__auto-save" :title="labels.autoSaveHint">
             <span :id="autoSaveLabelId">{{ labels.autoSave }}</span>
             <NSwitch v-model:value="autoSaveEnabled" class="file-editor__auto-save-switch" size="small" :round="false" :theme-overrides="autoSaveSwitchTheme" :disabled="!copy?.etag" :aria-labelledby="autoSaveLabelId" />
           </div>
-          <NButton v-if="mode === 'edit' || copy?.dirty" size="tiny" secondary :disabled="!copy || copy.loading || copy.saving || copy.blocked || !!copy.conflict || !copy.dirty" @click="copies.save(view.resource)">
-            {{ labels.save }}
-          </NButton>
+          <DesktopFileAction v-if="mode === 'edit' || copy?.dirty" class="file-editor__save" :icon="Save20Regular" :size="18" :label="labels.save" :hint="saveStatusText" :disabled="!copy || copy.loading || copy.saving || copy.blocked || !!copy.conflict || !copy.dirty" @click="copies.save(view.resource)">
+            <span v-if="copy?.dirty && !copy.saving" class="file-editor__save-dot" aria-hidden="true" />
+          </DesktopFileAction>
         </template>
       </DesktopDocumentToolbar>
     </Teleport>
@@ -357,6 +360,8 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
 .file-editor__conflict pre { max-height: 150px; overflow: auto; white-space: pre-wrap; }
 .file-editor__auto-save { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--buddy-text-secondary); font-size: 11px; white-space: nowrap; }
 .file-editor__auto-save-switch { height: 22px; }
+.file-editor__save { position: relative; }
+.file-editor__save-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--buddy-accent-solid); pointer-events: none; }
 .file-editor__status { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 3px 12px; color: var(--buddy-text-secondary); border-top: 1px solid var(--buddy-border-subtle); font-size: 10px; }
 .file-editor__status span { overflow-wrap: anywhere; }
 </style>

@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { ChatReadingPositions } from '../transcript/chatMessageViewport'
-import { Pulse20Regular } from '@vicons/fluent'
-import { NButton, NPopover } from 'naive-ui'
 import { computed, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
@@ -21,12 +19,14 @@ import { useProvideChatContent } from '@/modules/tasks/widgets/transcript/chatCo
 import DesktopChatWorkspace from '@/modules/tasks/widgets/workspace/DesktopChatWorkspace.vue'
 import DesktopChatWorkspaceHeader from '@/modules/tasks/widgets/workspace/DesktopChatWorkspaceHeader.vue'
 import DesktopConversationStatusPanel from '@/modules/tasks/widgets/workspace/DesktopConversationStatusPanel.vue'
+import { ContentWindowPopover } from '@/platform/desktop/contentWindowOverlays'
 import { requireDesktopApi } from '@/platform/desktop/desktopApi'
 import { desktopRouteLocations } from '@/shared/navigation/desktopRoutes'
 import { useDesktopUi } from '@/shared/ui/desktopUiContext'
-import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import DesktopTaskArchiveNotice from '../task-index/DesktopTaskArchiveNotice.vue'
+import DesktopTaskEditorFrame from './DesktopTaskEditorFrame.vue'
 import DesktopTaskPartners from './DesktopTaskPartners.vue'
+import DesktopTaskStatusButton from './DesktopTaskStatusButton.vue'
 
 const props = withDefaults(defineProps<{ readingPositions?: ChatReadingPositions, active?: boolean, viewId?: string }>(), { active: true })
 const emit = defineEmits<{ ready: [] }>()
@@ -97,7 +97,7 @@ useProvideChatContent({
 </script>
 
 <template>
-  <div class="desktop-task-editor">
+  <DesktopTaskEditorFrame>
     <DesktopMcpDialog v-if="mcpPanelOpen" @close="mcpPanelOpen = false" />
     <DesktopChatWorkspaceHeader
       :task-id="activeTaskId"
@@ -112,7 +112,7 @@ useProvideChatContent({
       </template>
       <template #leadingActions>
         <DesktopTaskPartners :workspace="workspace" />
-        <NPopover
+        <ContentWindowPopover
           v-model:show="statusPanelOpen"
           placement="bottom-end"
           trigger="click"
@@ -120,20 +120,8 @@ useProvideChatContent({
           :style="{ padding: 0 }"
           @update:show="show => show && loadStatus()"
         >
-          <template #trigger>
-            <NButton
-              class="buddy-icon-button"
-              quaternary
-              :theme-overrides="{ heightMedium: '2rem' }"
-              :type="statusPanelOpen ? 'primary' : 'default'"
-              :aria-expanded="statusPanelOpen"
-              :aria-label="t('desktop.chat.status.title')"
-              data-testid="conversation-status-toggle"
-            >
-              <template #icon>
-                <DesktopIcon :component="Pulse20Regular" :size="18" />
-              </template>
-            </NButton>
+          <template #trigger="triggerProps">
+            <DesktopTaskStatusButton v-bind="triggerProps" :open="statusPanelOpen" :aria-label="t('desktop.chat.status.title')" />
           </template>
           <DesktopConversationStatusPanel
             :current-model-id="workspace.composer.selectedModelId.value"
@@ -143,7 +131,7 @@ useProvideChatContent({
             :status="conversationStatus"
             @refresh="loadStatus"
           />
-        </NPopover>
+        </ContentWindowPopover>
       </template>
       <template #actions>
         <slot name="actions" :options="taskActions" :select="selectTaskAction" :label="t('desktop.tasks.moreActions')" />
@@ -176,9 +164,5 @@ useProvideChatContent({
         />
       </template>
     </DesktopChatWorkspace>
-  </div>
+  </DesktopTaskEditorFrame>
 </template>
-
-<style scoped>
-.desktop-task-editor { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; container: task-pane / size; }
-</style>

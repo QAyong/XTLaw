@@ -29,11 +29,17 @@ function measure(): void {
     emit('canvas', { width: element.clientWidth, height: element.clientHeight })
 }
 onMounted(() => {
-  observer = new ResizeObserver(measure)
+  if (typeof ResizeObserver !== 'undefined')
+    observer = new ResizeObserver(measure)
   if (canvas.value)
-    observer.observe(canvas.value)
+    observer?.observe(canvas.value)
   measure()
-  window.addEventListener('blur', finish)
+})
+watch(() => canvas.value?.ownerDocument.defaultView, (owner, _, onCleanup) => {
+  if (!owner)
+    return
+  owner.addEventListener('blur', finish)
+  onCleanup(() => owner.removeEventListener('blur', finish))
 })
 watch(() => props.visible, measure, { flush: 'post' })
 watch(() => [props.disabled, active.value, props.visible], () => {
@@ -42,7 +48,6 @@ watch(() => [props.disabled, active.value, props.visible], () => {
 })
 onBeforeUnmount(() => {
   observer?.disconnect()
-  window.removeEventListener('blur', finish)
   finish()
 })
 function begin(event: PointerEvent, x: number, y: number): void {

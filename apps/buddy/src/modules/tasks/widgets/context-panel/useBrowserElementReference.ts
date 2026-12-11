@@ -25,6 +25,7 @@ export function useBrowserElementReference(options: {
   state: Readonly<Ref<DesktopBrowserState | null>>
   viewId: Readonly<Ref<string>>
   visible: Readonly<Ref<boolean>>
+  document?: Readonly<Ref<Document | undefined>>
   feedback: (result: BrowserElementReferenceFeedback, title?: string) => void
   choose: (request: SelectionReferenceRequest, anchor: BrowserElementPickAnchor) => void
 }) {
@@ -95,7 +96,7 @@ export function useBrowserElementReference(options: {
     }
   }
   watch([options.viewId, options.visible, () => options.state.value?.sessionId, () => options.state.value?.pageId, () => options.state.value?.documentVersion, () => options.state.value?.url, () => options.state.value?.status, () => options.state.value?.controller], cancel, { flush: 'sync' })
-  useEventListener(document, 'keydown', (event) => {
+  useEventListener(() => options.document?.value ?? document, 'keydown', (event: KeyboardEvent) => {
     if (picking.value && event.key === 'Escape') {
       event.preventDefault()
       cancel()

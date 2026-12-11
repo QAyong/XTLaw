@@ -174,7 +174,7 @@ describe('browser human action routing', () => {
     const session = await navigateHumanSession(fixture)
     emitFileChooser(fixture, { mode: 'selectMultiple' })
 
-    await vi.waitFor(() => expect(selectFiles).toHaveBeenCalledExactlyOnceWith({ multiple: true }))
+    await vi.waitFor(() => expect(selectFiles).toHaveBeenCalledExactlyOnceWith({ multiple: true, sessionId: session.sessionId }))
     await vi.waitFor(() => expect(fixture.webContents.debugger.sendCommand).toHaveBeenCalledWith('DOM.setFileInputFiles', {
       backendNodeId: 42,
       files: ['C:\\Users\\tester\\Pictures\\avatar.png'],

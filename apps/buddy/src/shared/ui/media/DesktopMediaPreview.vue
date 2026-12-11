@@ -4,13 +4,17 @@ import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vu
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { useDesktopUi } from '@/shared/ui/desktopUiContext'
 
+export interface MediaReadingPosition { time: number, rate: number, muted: boolean, volume: number }
+
 const props = withDefaults(defineProps<{
   kind: 'audio' | 'video'
   src: string
   name: string
   language: 'zh-CN' | 'en-US'
   visible?: boolean
+  position?: MediaReadingPosition
 }>(), { visible: true })
+const emit = defineEmits<{ position: [value: MediaReadingPosition] }>()
 const { t } = useBuddyI18n(() => props.language)
 const { isDark } = useDesktopUi()
 const player = useTemplateRef<HTMLMediaElement>('player')
@@ -35,8 +39,16 @@ function retry() {
   retryKey.value = crypto.randomUUID()
 }
 function loaded(event: Event) {
-  if (event.currentTarget === player.value)
+  if (event.currentTarget === player.value) {
+    const element = player.value
+    if (element && props.position) {
+      element.currentTime = props.position.time
+      element.playbackRate = props.position.rate
+      element.muted = props.position.muted
+      element.volume = props.position.volume
+    }
     ready.value = true
+  }
 }
 function fail(event: Event) {
   if (event.currentTarget === player.value)
@@ -51,7 +63,12 @@ watch(() => props.visible, (visible) => {
   if (!visible)
     player.value?.pause()
 }, { flush: 'sync' })
-onBeforeUnmount(() => player.value?.pause())
+onBeforeUnmount(() => {
+  const element = player.value
+  if (ready.value && element && Number.isFinite(element.currentTime))
+    emit('position', { time: element.currentTime, rate: element.playbackRate, muted: element.muted, volume: element.volume })
+  player.value?.pause()
+})
 </script>
 
 <template>

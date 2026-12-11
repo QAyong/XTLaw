@@ -19,7 +19,7 @@ interface UseBrowserContextSurfaceOptions {
   tabId?: Readonly<Ref<string | undefined>>
   api: DesktopBrowserApi
   conversationId: Readonly<Ref<string | null>>
-  guestHost: DesktopBrowserGuestSurfaceHost
+  guestHost: Pick<DesktopBrowserGuestSurfaceHost, 'show' | 'hide'>
   surfaceElement: Readonly<Ref<HTMLElement | null>>
 }
 
@@ -53,8 +53,8 @@ export function useBrowserContextSurface(options: UseBrowserContextSurfaceOption
     lifecycle += 1
   })
 
-  useBrowserSurface({
-    api: options.api,
+  const presented = useBrowserSurface({
+    pageId: computed(() => state.value?.pageId ?? null),
     element: options.surfaceElement,
     visible: options.visible,
     guestHost: options.guestHost,
@@ -324,6 +324,7 @@ export function useBrowserContextSurface(options: UseBrowserContextSurfaceOption
     navigate,
     openDevTools,
     openExternal,
+    presented,
     reload,
     revealDownload,
     retry,

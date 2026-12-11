@@ -1,16 +1,22 @@
 import type { BrowserWindow } from 'electron'
 import type { LocalEndpoint } from '../../../platform/ipc/localTransport'
+import type { DesktopBrowserMovePresentationInput, DesktopBrowserPresentationInput } from '../../../shared/browser/browserDesktopApi'
 import type { BrowserPreferences } from '../../../shared/browser/browserPreferences'
 import type { ApplicationDiagnosticReporter } from '../../../shared/diagnostics/applicationDiagnostic'
+import type { DetachedNavigation } from './DetachedBrowserWindow'
 import { join } from 'node:path'
 import { dialog, net, shell } from 'electron'
+import { canKeepBrowserPageDetached } from '../../../shared/browser/browserDesktopApi'
 import { DESKTOP_IPC_CHANNELS } from '../../shared/desktopApi'
+import { resolveContextContentWindow } from '../contentWindows'
 import { BrowserAdapterServer } from './BrowserAdapterServer'
 import { BrowserAdapterTestLeasePublisher } from './BrowserAdapterTestLeasePublisher'
 import { BrowserDataService } from './BrowserDataService'
+import { confirmBrowserDownloadCancellation } from './browserDownloadConfirmation'
 import { fetchBrowserFavicon } from './browserFavicon'
 import { BrowserHost } from './BrowserHost'
 import { BrowserOperationGuard } from './BrowserOperationGuard'
+import { BrowserPresentationHost } from './BrowserPresentationHost'
 import { BrowserScreenshotService } from './BrowserScreenshotService'
 
 interface BrowserIntegrationOptions {
@@ -19,6 +25,7 @@ interface BrowserIntegrationOptions {
   onActivityError?: () => void
   endpoint: LocalEndpoint
   getPreferences: () => BrowserPreferences
+  getAppName?: () => string
   testBrokerSocketPath?: string
   report?: ApplicationDiagnosticReporter
 }
@@ -27,11 +34,34 @@ export class BrowserIntegration {
   readonly adapter: BrowserAdapterServer
   readonly data: BrowserDataService
   readonly screenshots: BrowserScreenshotService
+  readonly #presentation = new BrowserPresentationHost((sessionId, visible) => this.host?.setSurface({ sessionId, visible }, 'presentation'), {
+    resolveContextWindow: resolveContextContentWindow,
+    guestPreloadPath: join(import.meta.dirname, '../preload/browserGuest.cjs'),
+    appName: () => this.#options.getAppName?.() ?? 'XTLaw',
+    locationsChanged: () => this.#send(DESKTOP_IPC_CHANNELS.browserPresentationLocationsChanged),
+    language: () => this.#options.getLanguage?.() === 'en-US' ? 'en-US' : 'zh-CN',
+    closePage: (sessionId, pageId) => {
+      const host = this.host
+      if (!host || host.getState(sessionId).pageId !== pageId)
+        return
+      void this.#closeDetached(host, sessionId, pageId).catch(() => {
+        this.#options.report?.({ component: 'desktop.browser', event: 'browser.close.failed', level: 'warn' })
+      })
+    },
+    navigate: (sessionId, pageId, action) => {
+      void this.#navigateDetached(sessionId, pageId, action).catch(() => {
+        this.#options.report?.({ component: 'desktop.browser', event: 'browser.navigation.failed', level: 'warn' })
+      })
+    },
+  })
+
+  #window: BrowserWindow | null = null
   readonly #operations = new BrowserOperationGuard()
   #host: BrowserHost | null = null
   #adapterStarted = false
   #testLeasePublisher: BrowserAdapterTestLeasePublisher | null = null
   readonly #closingHosts = new Set<Promise<void>>()
+  readonly #closingDetachedPages = new Set<string>()
 
   readonly #options: BrowserIntegrationOptions
 
@@ -48,14 +78,91 @@ export class BrowserIntegration {
 
   bindWindow(window: BrowserWindow): void {
     this.closeWindow()
+    this.#window = window
+    this.#presentation.bindWindow(window)
+    this.#startHost(window)
+  }
+
+  acquirePresentation(window: BrowserWindow): string {
+    return this.#presentation.acquire(window)
+  }
+
+  async present(window: BrowserWindow, input: DesktopBrowserPresentationInput): Promise<string | null> {
+    if (this.host?.getState(input.sessionId).pageId !== input.pageId)
+      throw new Error('BROWSER_PAGE_FAILED')
+    return this.#presentation.present(window, input)
+  }
+
+  movePresentation(window: BrowserWindow, input: DesktopBrowserMovePresentationInput): void {
+    const state = this.host?.getState(input.sessionId)
+    if (!state || state.pageId !== input.pageId)
+      throw new Error('BROWSER_PAGE_FAILED')
+    this.#presentation.move(window, state, input.destination)
+  }
+
+  getContextWindow(sessionId: string): BrowserWindow | null {
+    return this.#presentation.getContextWindow(sessionId)
+  }
+
+  getDetachedSessions(): string[] {
+    return this.#presentation.getDetachedSessions()
+  }
+
+  getPageWindow(webContentsId: number): BrowserWindow | null {
+    return this.#presentation.getPageWindow(webContentsId)
+  }
+
+  async #closeDetached(host: BrowserHost, sessionId: string, pageId: string): Promise<void> {
+    if (this.#closingDetachedPages.has(pageId))
+      return
+    this.#closingDetachedPages.add(pageId)
+    try {
+      const owner = this.#presentation.getSurfaceWindow(sessionId)
+      if (host.hasActiveDownloads(sessionId)
+        && (!owner || !await confirmBrowserDownloadCancellation(owner, this.#options.getLanguage?.()))) {
+        return
+      }
+      if (this.host !== host || !this.#presentation.isDetached(sessionId) || host.getState(sessionId).pageId !== pageId)
+        return
+      const cleanup = host.close(sessionId)
+      this.#send(DESKTOP_IPC_CHANNELS.browserDetachedPageClosed, { sessionId, pageId })
+      await cleanup
+    }
+    finally {
+      this.#closingDetachedPages.delete(pageId)
+    }
+  }
+
+  async #navigateDetached(sessionId: string, pageId: string, action: DetachedNavigation): Promise<void> {
+    const host = this.host
+    if (!host || !this.#presentation.isDetached(sessionId))
+      return
+    const state = host.getState(sessionId)
+    if (state.pageId !== pageId || !canKeepBrowserPageDetached(state))
+      return
+    host.takeControl(sessionId)
+    if (action === 'back')
+      host.goBack(sessionId)
+    else if (action === 'forward')
+      host.goForward(sessionId)
+    else
+      await host.reload(sessionId)
+  }
+
+  #startHost(window: BrowserWindow): void {
+    if (this.host)
+      return
     this.#host = new BrowserHost({
+      isContextSurface: sessionId => !!this.getContextWindow(sessionId),
+      isDetachedSurface: sessionId => this.#presentation.isDetached(sessionId),
       guestPreloadPath: join(import.meta.dirname, '../preload/browserGuest.cjs'),
       openExternal: url => shell.openExternal(url),
-      showDialog: async ({ type, message, origin }) => {
-        if (window.isDestroyed())
+      showDialog: async ({ type, message, origin, sessionId }) => {
+        const owner = this.#presentation.getSurfaceWindow(sessionId)
+        if (!owner || owner.isDestroyed())
           return false
         const chinese = this.#options.getLanguage?.() === 'zh-CN'
-        const result = await dialog.showMessageBox(window, {
+        const result = await dialog.showMessageBox(owner, {
           type: type === 'confirm' ? 'question' : 'info',
           title: chinese ? 'XTLaw — 网页对话框' : 'XTLaw — Web page',
           message: origin,
@@ -67,10 +174,11 @@ export class BrowserIntegration {
         })
         return type === 'alert' || result.response === 1
       },
-      selectFiles: async ({ multiple, filters }) => {
-        if (window.isDestroyed())
+      selectFiles: async ({ multiple, filters, sessionId }) => {
+        const owner = this.#presentation.getSurfaceWindow(sessionId)
+        if (!owner || owner.isDestroyed())
           return null
-        const result = await dialog.showOpenDialog(window, {
+        const result = await dialog.showOpenDialog(owner, {
           properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
           ...(filters ? { filters } : {}),
         })
@@ -87,6 +195,7 @@ export class BrowserIntegration {
       fetchFavicon: (url, signal) => fetchBrowserFavicon(url, (target, init) => net.fetch(target, init), signal),
       onActivityError: this.#options.onActivityError,
       window,
+      createPage: descriptor => this.#presentation.createPage(descriptor),
       operations: this.#operations,
       getDefaultZoomFactor: () => this.#options.getPreferences().defaultZoomFactor,
       requestGuestAttachment: () => {
@@ -96,12 +205,16 @@ export class BrowserIntegration {
       revokeSession: id => this.adapter.revokeSession(id),
     })
     this.#host.onDidChange((change) => {
-      if ((change.kind === 'session' || (change.kind === 'guest' && change.status === 'detached')) && !window.isDestroyed())
-        window.webContents.send(DESKTOP_IPC_CHANNELS.browserGuestsChanged)
+      if (change.kind === 'session' && change.status === 'closed')
+        this.#presentation.sessionClosed(change.state.sessionId)
+      if (change.kind === 'session' || (change.kind === 'guest' && change.status === 'detached'))
+        this.#send(DESKTOP_IPC_CHANNELS.browserGuestsChanged)
     })
     this.#host.onDidChange((change) => {
-      if (change.kind === 'state' && !window.isDestroyed())
-        window.webContents.send(DESKTOP_IPC_CHANNELS.browserStateChanged, change.state)
+      if (change.kind === 'state') {
+        this.#presentation.updateState(change.state)
+        this.#send(DESKTOP_IPC_CHANNELS.browserStateChanged, change.state)
+      }
     })
     this.#host.onDidChange((change) => {
       if (change.kind === 'state')
@@ -125,6 +238,19 @@ export class BrowserIntegration {
   }
 
   closeWindow(): void {
+    this.#presentation.detachWindow()
+    this.#window = null
+    this.#stopHost()
+    this.#presentation.dispose()
+  }
+
+  #send(channel: string, ...args: unknown[]): void {
+    const window = this.#window
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed() && !window.webContents.isCrashed())
+      window.webContents.send(channel, ...args)
+  }
+
+  #stopHost(): void {
     const host = this.#host
     host?.dispose()
     if (host) {
@@ -146,6 +272,7 @@ export class BrowserIntegration {
   }
 
   async stopAdapter(): Promise<void> {
+    this.closeWindow()
     await Promise.all([...this.#closingHosts])
     this.#testLeasePublisher?.dispose()
     this.#testLeasePublisher = null

@@ -69,6 +69,8 @@ const themeColors = {
   'subtle': 'var(--buddy-surface-subtle, #f1f3f0)',
   'surface': 'var(--buddy-surface-base, #fafaf8)',
   'fg': 'var(--buddy-text-primary, #292d2a)',
+  'reading-fg': 'var(--buddy-reading-fg, var(--buddy-text-primary, #292d2a))',
+  'workspace-sidebar-fg': 'var(--buddy-workspace-sidebar-fg, var(--buddy-text-primary, #292d2a))',
   'strong': 'var(--buddy-text-strong, #202521)',
   'muted': 'var(--buddy-text-secondary, #646b66)',
   'disabled': 'var(--buddy-text-disabled, #858c87)',
@@ -99,7 +101,7 @@ export default defineConfig({
   },
   theme: {
     colors: themeColors,
-    boxShadow: { overlay: 'var(--buddy-shadow-overlay)', soft: 'var(--buddy-shadow-soft)' },
+    boxShadow: { raised: 'var(--buddy-shadow-raised, var(--buddy-shadow-soft))', overlay: 'var(--buddy-shadow-overlay)', soft: 'var(--buddy-shadow-soft)' },
     borderRadius: { 'micro': 'var(--buddy-radius-micro, 6px)', 'menu-item': 'var(--buddy-menu-item-radius, 3px)', 'icon': 'var(--buddy-icon-button-radius)', 'control': 'var(--buddy-composer-control-radius)' },
     width: { 'workspace-sidebar': 'var(--buddy-workspace-sidebar-width, 15.5rem)' },
     height: { 'region-header': 'var(--buddy-region-header-height, 2.75rem)' },

@@ -2,13 +2,15 @@
 import type { BuddyComposerDirectory } from '@buddy-shared/conversation/composerResource'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { composerReferencePath } from '@buddy-shared/conversation/composerReferencePath'
-import { NTooltip } from 'naive-ui'
 import { computed } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { ContentWindowTooltip } from '@/platform/desktop/contentWindowOverlays'
 import { composerDirectoryBreadcrumbs, composerParentDirectory } from './chatComposerSourcePresentation'
 
 const props = defineProps<{ directory: BuddyComposerDirectory, language: BuddyLocale }>()
+
 const emit = defineEmits<{ navigate: [path: string] }>()
+
 const { t } = useBuddyI18n(() => props.language)
 const breadcrumbs = computed(() => composerDirectoryBreadcrumbs(props.directory))
 const external = computed(() => composerReferencePath(props.directory.path, props.directory.workingDirectory) === props.directory.path)
@@ -17,26 +19,26 @@ const parent = computed(() => composerParentDirectory(props.directory))
 
 <template>
   <div class="chat-composer-directory-header" @mousedown.prevent>
-    <NTooltip v-if="directory.workingDirectory" :delay="400" to=".buddy-app">
+    <ContentWindowTooltip v-if="directory.workingDirectory" :delay="400" to=".buddy-app">
       <template #trigger>
         <button class="chat-composer-directory-header__root" type="button" tabindex="-1" @click="emit('navigate', directory.workingDirectory)">
           {{ t(external ? 'desktop.chat.sourcePickerExternal' : 'desktop.chat.sourcePickerWorkspace') }}
         </button>
       </template>
       {{ directory.workingDirectory }}
-    </NTooltip>
+    </ContentWindowTooltip>
     <span v-else class="chat-composer-directory-header__root">{{ t('desktop.chat.sourcePickerDirectory') }}</span>
     <span v-if="external" class="chat-composer-directory-header__external">{{ directory.path }}</span>
     <template v-for="crumb in breadcrumbs" :key="crumb.path">
       <span class="chat-composer-directory-header__separator">›</span>
-      <NTooltip :delay="400" to=".buddy-app">
+      <ContentWindowTooltip :delay="400" to=".buddy-app">
         <template #trigger>
           <button type="button" tabindex="-1" @click="emit('navigate', crumb.path)">
             {{ crumb.name }}
           </button>
         </template>
         {{ crumb.path }}
-      </NTooltip>
+      </ContentWindowTooltip>
     </template>
     <button v-if="parent" class="chat-composer-directory-header__back" type="button" tabindex="-1" @click="emit('navigate', parent)">
       {{ t('desktop.chat.sourcePickerParent') }}

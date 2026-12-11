@@ -125,7 +125,7 @@ const contextPaneStyle = computed(() => {
     <aside v-if="$slots.context" v-show="contextVisible" ref="context" class="desktop-workbench-layout__context" :class="{ 'is-context-leading': contextOnLeft }" :style="contextPaneStyle" :inert="!contextVisible" :aria-hidden="!contextVisible">
       <slot name="context" />
     </aside>
-    <div v-if="activePanel" class="desktop-workbench-layout__resize-shield" />
+    <div v-if="activePanel" class="desktop-workbench-layout__resize-shield" data-browser-occluder />
   </section>
 </template>
 

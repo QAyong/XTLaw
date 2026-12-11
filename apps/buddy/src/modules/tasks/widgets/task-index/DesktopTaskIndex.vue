@@ -9,7 +9,7 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { SpaceDirectorySource, TaskSpaceInput } from '@/modules/tasks/state/task-index/typing'
 import { Tag20Regular } from '@vicons/fluent'
 import { NAlert, NButton, NInput, NModal, NTooltip, useMessage } from 'naive-ui'
-import { computed, shallowRef, toRef } from 'vue'
+import { computed, shallowRef, toRef, useTemplateRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopSpaceDialog from '@/modules/tasks/widgets/task-index/DesktopSpaceDialog.vue'
 import DesktopTaskRow from '@/modules/tasks/widgets/task-index/DesktopTaskRow.vue'
@@ -29,6 +29,7 @@ import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import DesktopTaskArchiveAction from './DesktopTaskArchiveAction.vue'
 import DesktopTaskMarkManager from './DesktopTaskMarkManager.vue'
 import DesktopTaskMoveToSpaceDialog from './DesktopTaskMoveToSpaceDialog.vue'
+import { pinnedHistoryInsertion } from './taskHistoryInsertion'
 
 const props = defineProps<{
   archive: TaskIndex['archive']
@@ -139,6 +140,7 @@ const {
   pinnedItems: visiblePinnedItems,
   pinnedRows,
   recordScrollAnchor,
+  reorderPinnedItem,
   scrollAnchors,
   setSectionExpanded,
   spaceDeleteTarget,
@@ -177,6 +179,8 @@ const {
   tasks: toRef(props, 'tasks'),
 })
 
+const sidebarElement = useTemplateRef<HTMLElement>('sidebarElement')
+const pinnedInsertion = (key: string) => pinnedHistoryInsertion(() => sidebarElement.value, key, reorderPinnedItem)
 const unreadLabel = computed(() => t('desktop.marks.unread'))
 
 function taskActivity(task: LocalConversationSummary) {
@@ -201,7 +205,7 @@ function openSearchSpace(spaceId: string) {
 </script>
 
 <template>
-  <aside id="desktop-task-sidebar" class="desktop-task-sidebar">
+  <aside id="desktop-task-sidebar" ref="sidebarElement" data-task-history class="desktop-task-sidebar">
     <header class="desktop-task-sidebar__header">
       <button class="desktop-task-sidebar__search-trigger" type="button" :aria-label="t('desktop.search.title')" @click="searchOpen = true">
         <DesktopIcon name="toolSearch" :size="14" />
@@ -251,6 +255,7 @@ function openSearchSpace(spaceId: string) {
                 :activity="spaceActivities.get(item.space.id)"
                 :unread-label="item.hasUnread ? unreadLabel : undefined"
                 :space="item.space"
+                :data-history-pin="item.pinnedTopLevel ? item.pinKey : undefined"
                 :reorderable="item.pinnedTopLevel"
                 reorder-target
                 @drag-end="endPinnedDrag"
@@ -282,6 +287,8 @@ function openSearchSpace(spaceId: string) {
               :occurred-at="item.task.lastActivityAt ?? item.task.updatedAt"
               :pin-mode="item.pinnedTopLevel ? 'unpin' : 'pin'"
               :space-task="item.spaceTask"
+              :data-history-pin="item.pinnedTopLevel ? item.pinKey : undefined"
+              :pinned-insertion="item.pinnedTopLevel && item.pinKey ? pinnedInsertion(item.pinKey) : undefined"
               :reorderable="item.pinnedTopLevel"
               :reorder-target="item.pinnedTopLevel"
               :title="getTaskTitle(item.task)"

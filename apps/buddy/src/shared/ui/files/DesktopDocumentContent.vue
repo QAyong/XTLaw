@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { BuddyResourceQuote, BuddyTextQuote } from '@buddy-shared/conversation/buddyUserContent'
+import type { editor } from 'monaco-editor/editor/editor.api.js'
 import type { FileDocumentMode } from './fileDocumentPresentation'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { MarkdownImageResolver } from '@/shared/ui/markdown/markdownImage'
+import type { MediaReadingPosition } from '@/shared/ui/media/DesktopMediaPreview.vue'
 import type { CaptureMonacoResourceQuote } from '@/shared/ui/selection/useMonacoResourceQuote'
 import { computed, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import DesktopMarkdownContent from '@/shared/ui/markdown/DesktopMarkdownContent.vue'
@@ -13,8 +15,15 @@ import DesktopMonacoFile from './DesktopMonacoFile.vue'
 import { documentFindRanges } from './documentFind'
 import { createDocumentFindHighlighter } from './documentFindHighlight'
 
-const props = withDefaults(defineProps<{ mode: FileDocumentMode | null, name: string, text?: string | null, imageUrl?: string | null, imageCrossOrigin?: boolean, mediaKind?: 'audio' | 'video' | null, mediaUrl?: string | null, resolveImage?: MarkdownImageResolver, visible?: boolean, language: BuddyLocale, writeClipboardText: (text: string) => Promise<void>, wrap?: boolean, sourceReady?: boolean, revealSource?: (quote: BuddyTextQuote) => boolean, quoteSource?: BuddyTextQuote['source'], prepareQuote?: (quote: BuddyResourceQuote, x: number, y: number) => (() => void) | null, captureMonacoQuote?: CaptureMonacoResourceQuote, findOpen?: boolean, findQuery?: string, findIndex?: number, findPaused?: boolean }>(), { wrap: true, visible: true, imageCrossOrigin: false, findOpen: false, findQuery: '', findIndex: 0, findPaused: false })
-const emit = defineEmits<{ previewError: [], findResult: [result: { count: number, capped: boolean }] }>()
+export interface DocumentReadingPosition {
+  scrollTop?: number
+  scrollLeft?: number
+  source?: editor.ICodeEditorViewState | null
+  media?: MediaReadingPosition
+}
+
+const props = withDefaults(defineProps<{ position?: DocumentReadingPosition, mode: FileDocumentMode | null, name: string, text?: string | null, imageUrl?: string | null, imageCrossOrigin?: boolean, mediaKind?: 'audio' | 'video' | null, mediaUrl?: string | null, resolveImage?: MarkdownImageResolver, visible?: boolean, language: BuddyLocale, writeClipboardText: (text: string) => Promise<void>, wrap?: boolean, sourceReady?: boolean, revealSource?: (quote: BuddyTextQuote) => boolean, quoteSource?: BuddyTextQuote['source'], prepareQuote?: (quote: BuddyResourceQuote, x: number, y: number) => (() => void) | null, captureMonacoQuote?: CaptureMonacoResourceQuote, findOpen?: boolean, findQuery?: string, findIndex?: number, findPaused?: boolean }>(), { wrap: true, visible: true, imageCrossOrigin: false, findOpen: false, findQuery: '', findIndex: 0, findPaused: false })
+const emit = defineEmits<{ previewError: [], position: [change: Partial<DocumentReadingPosition>], findResult: [result: { count: number, capped: boolean }] }>()
 defineSlots<{ source?: () => unknown, preview?: () => unknown, imageOverlay?: () => unknown }>()
 const markdown = useTemplateRef<HTMLElement>('markdown')
 const image = useTemplateRef<HTMLImageElement>('image')
@@ -31,6 +40,18 @@ watch([corsImage, () => props.imageUrl], ([element, src]) => {
   element.crossOrigin = 'anonymous'
   element.src = url.href
 }, { flush: 'post' })
+
+watch(markdown, (element) => {
+  if (element && props.position) {
+    element.scrollLeft = props.position.scrollLeft ?? 0
+    element.scrollTop = props.position.scrollTop ?? 0
+  }
+}, { flush: 'post' })
+function rememberScroll() {
+  if (!props.position || !markdown.value)
+    return
+  emit('position', { scrollTop: markdown.value.scrollTop, scrollLeft: markdown.value.scrollLeft })
+}
 const monaco = useTemplateRef<InstanceType<typeof DesktopMonacoFile>>('monaco')
 const highlight = useQuoteHighlight('buddy-resource-quote')
 const findHighlighter = createDocumentFindHighlighter()
@@ -97,10 +118,12 @@ function onCorsImageError(event: Event) {
 }
 defineExpose({ ready, reveal, getImageElement: () => corsImage.value ?? image.value })
 function quoteText(event: MouseEvent) {
-  if (!props.quoteSource || !props.prepareQuote || !(event.currentTarget instanceof HTMLElement))
+  const root = markdown.value
+  if (!props.quoteSource || !props.prepareQuote || !root)
     return
-  const quote = readResourceTextSelection(event.currentTarget, window.getSelection(), props.quoteSource)
-  if (!quote || !(event.target instanceof Node) || !window.getSelection()?.containsNode(event.target, true))
+  const selection = root.ownerDocument.getSelection()
+  const quote = readResourceTextSelection(root, selection, props.quoteSource)
+  if (!quote || !selection?.containsNode(event.target as Node, true))
     return
   const show = props.prepareQuote(quote, event.clientX, event.clientY)
   if (show) {
@@ -113,8 +136,8 @@ function quoteText(event: MouseEvent) {
 <template>
   <div class="desktop-document-content">
     <slot v-if="mode === 'preview' && $slots.preview" name="preview" />
-    <DesktopMediaPreview v-else-if="mode === 'preview' && mediaKind && mediaUrl" :kind="mediaKind" :src="mediaUrl" :name="name" :language="language" :visible="visible" />
-    <article v-else-if="mode === 'preview' && text != null" ref="markdown" class="desktop-document-content__markdown" @contextmenu="quoteText">
+    <DesktopMediaPreview v-else-if="mode === 'preview' && mediaKind && mediaUrl" :position="position?.media" :kind="mediaKind" :src="mediaUrl" :name="name" :language="language" :visible="visible" @position="media => emit('position', { media })" />
+    <article v-else-if="mode === 'preview' && text != null" ref="markdown" class="desktop-document-content__markdown" @scroll.passive="rememberScroll" @contextmenu="quoteText">
       <DesktopMarkdownContent :content="text" :resolve-image="resolveImage" code-overflow="scroll" :language="language" :write-clipboard-text="writeClipboardText" />
     </article>
     <div v-else-if="mode === 'preview' && imageUrl" class="desktop-document-content__image">
@@ -124,7 +147,7 @@ function quoteText(event: MouseEvent) {
     </div>
     <template v-else-if="(mode === 'source' || mode === 'edit') && text != null">
       <slot name="source">
-        <DesktopMonacoFile ref="monaco" :language="language" :text="text" :path="name" :wrap="wrap" :quote-source="quoteSource" :capture-monaco-quote="captureMonacoQuote" :find-open="findOpen && (mode === 'source' || mode === 'edit')" :find-query="findQuery" :find-index="findIndex" @find-result="emit('findResult', $event)" />
+        <DesktopMonacoFile ref="monaco" :view-state="position?.source" :language="language" :text="text" :path="name" :wrap="wrap" :quote-source="quoteSource" :capture-monaco-quote="captureMonacoQuote" :find-open="findOpen && (mode === 'source' || mode === 'edit')" :find-query="findQuery" :find-index="findIndex" @view-state="source => emit('position', { source })" @find-result="emit('findResult', $event)" />
       </slot>
     </template>
     <div v-else class="desktop-document-content__empty">

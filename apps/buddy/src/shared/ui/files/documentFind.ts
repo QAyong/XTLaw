@@ -111,11 +111,11 @@ function indexVisibleText(root: HTMLElement): { text: string, spans: TextSpan[] 
       text += value
       return
     }
-    if (!(node instanceof HTMLElement) || (node !== root && node.closest(excludedSelector)))
+    if (node.nodeType !== Node.ELEMENT_NODE || (node !== root && (node as Element).closest(excludedSelector)))
       return
     let boundary = false
     for (const child of node.childNodes) {
-      const blocked = child instanceof HTMLElement && blockTags.test(child.tagName)
+      const blocked = child.nodeType === Node.ELEMENT_NODE && blockTags.test((child as Element).tagName)
       walk(child, boundary && blocked)
       boundary = true
     }
@@ -129,7 +129,7 @@ function rangeFor(spans: readonly TextSpan[], start: number, end: number): Range
   const to = position(spans, end, true)
   if (!from || !to)
     return null
-  const range = document.createRange()
+  const range = from.node.ownerDocument.createRange()
   range.setStart(from.node, from.offset)
   range.setEnd(to.node, to.offset)
   return range

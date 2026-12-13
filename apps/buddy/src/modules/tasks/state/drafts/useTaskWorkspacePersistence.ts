@@ -12,6 +12,7 @@ import { parseDraftScopeKey } from '../../model/drafts/draftScope'
 import { createDraftValueFingerprint } from '../../model/drafts/draftValueFingerprint'
 
 interface UseTaskWorkspacePersistenceOptions {
+  prepareNewDraft?: () => Promise<void>
   beforePersist?: () => Promise<void>
   api: { composerDrafts: Pick<LexoraDesktopApi['localChat']['composerDrafts'], 'get' | 'open' | 'save'> }
   drafts: ReturnType<typeof useChatDrafts>
@@ -82,7 +83,7 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
 
   async function restoreWorkspace(navigationReady: Promise<unknown>): Promise<boolean> {
     try {
-      await navigationReady
+      await Promise.all([navigationReady, options.prepareNewDraft?.()])
       if (disposed)
         return false
 
@@ -178,6 +179,12 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
   }
 
   function flushPending(): Promise<boolean> {
+    if (options.prepareNewDraft && restoration)
+      return restoration.then(saved => saved && persist())
+    if (!disposed && options.session.activeConversationId.value && requestedVersion === 0 && !conflict.value
+      && restorationState.value !== 'ready') {
+      return Promise.resolve(true)
+    }
     if (restorationState.value !== 'ready' || disposed)
       return Promise.resolve(false)
     requestedVersion += 1

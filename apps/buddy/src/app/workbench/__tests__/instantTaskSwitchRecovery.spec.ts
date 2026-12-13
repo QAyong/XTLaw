@@ -69,7 +69,7 @@ async function fixture() {
   })
   const pool = new TaskWorkspacePool({
     conversations: api.localChat.conversations,
-    index: { ensureConversation: async () => {}, applyConversation: () => {} },
+    index: { applyConversation: () => {} },
     createTask: options => factory.create(options) as TaskCapability,
   }, (previous, _task, resource) => {
     const view = Object.values(controller.layout.views).find(view => view.resource.scheme === previous.scheme && view.resource.id === previous.id)

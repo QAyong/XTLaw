@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openBuddyDatabase } from '../database'
 import { BUDDY_V42_CONVERSATION_ARCHIVE_SCHEMA_SQL } from '../migrations/v42ConversationArchive'
-import { BUDDY_SCHEMA_MIGRATIONS } from '../schema'
+import { BUDDY_SCHEMA_MIGRATIONS, BUDDY_SCHEMA_VERSION } from '../schema'
+import { startHistoryBackfill, taskHistoryReady } from '../taskHistoryOrder'
 import { EXPERIMENTAL_PERSISTENCE_SCHEMA_SQL } from './experimentalPersistenceSchema'
 import { MIGRATION_TEST_TIMEOUT, openMigrationFixtureDatabase } from './migrationFixture'
 
@@ -94,7 +95,7 @@ describe('archive schema lineage', { timeout: MIGRATION_TEST_TIMEOUT }, () => {
     const inode = statSync(databasePath).ino
     const files = [eventFile, sessionFile].map(path => ({ path, bytes: readFileSync(path), mtime: statSync(path).mtimeMs }))
     const upgraded = open(databasePath)
-    expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBe(44)
+    expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBe(BUDDY_SCHEMA_VERSION)
     expect(upgraded.prepare('SELECT lineage FROM buddy_schema_lineage').get()?.lineage).toBe('archive-v42')
     expect(statSync(databasePath).ino).toBe(inode)
     expect(snapshot(upgraded, before.columns)).toEqual(before)
@@ -167,6 +168,29 @@ describe('archive schema lineage', { timeout: MIGRATION_TEST_TIMEOUT }, () => {
     expect(readFileSync(databasePath).equals(original)).toBe(true)
   })
 
+  it('upgrades a populated v44 archive and resumes history indexing after reopen', async () => {
+    const { database, databasePath, root } = fixture()
+    seed(database, join(root, 'session.jsonl'))
+    apply(database, BUDDY_SCHEMA_MIGRATIONS.filter(migration => migration.version === 44))
+    database.close()
+    const upgraded = open(databasePath)
+    expect(upgraded.prepare('SELECT count(*) AS n FROM task_history_order WHERE activity_at IS NULL').get()?.n).toBe(2)
+    upgraded.close()
+    const reopened = open(databasePath)
+    const stop = startHistoryBackfill(reopened, (error) => {
+      throw error
+    })
+    try {
+      await vi.waitFor(() => expect(taskHistoryReady(reopened)).toBe(true))
+      expect(reopened.prepare('PRAGMA user_version').get()?.user_version).toBe(BUDDY_SCHEMA_VERSION)
+      expect(reopened.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+      expect(reopened.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok')
+    }
+    finally {
+      stop()
+    }
+  })
+
   it('rejects local schema v44 without the archive lineage before changing its bytes', () => {
     const { databasePath, database } = fixture()
     database.exec('PRAGMA user_version = 44')
@@ -176,12 +200,12 @@ describe('archive schema lineage', { timeout: MIGRATION_TEST_TIMEOUT }, () => {
     expect(readFileSync(databasePath).equals(original)).toBe(true)
   })
 
-  it.each([45, 46, 47, 48, 49, 50, 51])('rejects future schema v%s without changing its bytes', (version) => {
+  it.each([45, 46, 47, 48, 49, 50, 51, BUDDY_SCHEMA_VERSION + 1])('rejects incompatible schema v%s without changing its bytes', (version) => {
     const { databasePath, database } = fixture()
     database.exec(`PRAGMA user_version = ${version}`)
     database.close()
     const original = readFileSync(databasePath)
-    expect(() => openBuddyDatabase({ databasePath })).toThrow('newer schema version')
+    expect(() => openBuddyDatabase({ databasePath })).toThrow(version > BUDDY_SCHEMA_VERSION ? 'newer schema version' : 'incompatible schema lineage')
     expect(readFileSync(databasePath).equals(original)).toBe(true)
   })
 })

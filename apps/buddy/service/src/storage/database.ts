@@ -12,6 +12,7 @@ import { BUDDY_RUN_EVENT_CHECKPOINT_TRIGGER_NAMES } from './migrations/v23RunEve
 import { BUDDY_PROVIDER_RESOLUTION_TRIGGER_NAMES } from './migrations/v39ProviderResolution'
 import { BUDDY_EVENT_MAINTENANCE_TRIGGER_NAMES } from './migrations/v40EventMaintenance'
 import { BUDDY_ARCHIVE_TRIGGER_NAMES, BUDDY_SCHEMA_LINEAGE } from './migrations/v42ConversationArchive'
+import { TASK_HISTORY_TRIGGERS } from './migrations/v46TaskHistory'
 
 import {
   BUDDY_SCHEMA_MIGRATIONS,
@@ -154,10 +155,10 @@ function validateDatabaseVersion(database: DatabaseSync): number {
     throw new BuddyDatabaseVersionError('newer schema version')
   if (currentVersion === 0 && hasApplicationTables(database))
     throw new BuddyDatabaseVersionError('unversioned schema')
-  if ((currentVersion < BUDDY_SCHEMA_VERSION && hasTable(database, 'buddy_schema_lineage')) || hasTable(database, 'storage_profile'))
+  if ((currentVersion < 44 && hasTable(database, 'buddy_schema_lineage')) || (currentVersion > 44 && currentVersion < 48) || hasTable(database, 'storage_profile'))
     throw new BuddyDatabaseVersionError('incompatible schema lineage')
-  if (currentVersion === BUDDY_SCHEMA_VERSION)
-    assertCurrentSchema(database)
+  if (currentVersion >= 44)
+    assertCurrentSchema(database, currentVersion)
   return currentVersion
 }
 
@@ -199,7 +200,7 @@ function completeModelServicesMigration(database: DatabaseSync): void {
   })
 }
 
-function assertCurrentSchema(database: DatabaseSync): void {
+function assertCurrentSchema(database: DatabaseSync, version: number = BUDDY_SCHEMA_VERSION): void {
   const lineageColumns = database.prepare('PRAGMA table_info(buddy_schema_lineage)').all()
   if (!['id', 'lineage'].every(name => lineageColumns.some(column => column.name === name)))
     throw new BuddyDatabaseVersionError('incompatible schema lineage')
@@ -216,6 +217,11 @@ function assertCurrentSchema(database: DatabaseSync): void {
   const triggers = new Set((database.prepare('SELECT name FROM sqlite_master WHERE type = \'trigger\'').all() as Array<{ name: string }>).map(row => row.name))
   if ([...BUDDY_RUN_EVENT_CHECKPOINT_TRIGGER_NAMES, ...BUDDY_PROVIDER_RESOLUTION_TRIGGER_NAMES, ...BUDDY_EVENT_MAINTENANCE_TRIGGER_NAMES, ...BUDDY_ARCHIVE_TRIGGER_NAMES].some(name => !triggers.has(name)))
     throw new BuddyDatabaseVersionError('incomplete checkpoint invalidation schema')
+  if (version >= 48) {
+    const columns = database.prepare('PRAGMA table_info(task_history_order)').all().map(row => row.name)
+    if (!['conversation_id', 'space_id', 'created_at', 'activity_at'].every(name => columns.includes(name)) || !TASK_HISTORY_TRIGGERS.every(name => triggers.has(name)))
+      throw new BuddyDatabaseVersionError('incomplete task history schema')
+  }
 }
 
 function applyMigration(database: DatabaseSync, migration: BuddySchemaMigration): void {

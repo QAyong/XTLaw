@@ -42,6 +42,8 @@ import { BUDDY_V39_PROVIDER_RESOLUTION_SCHEMA_SQL } from './migrations/v39Provid
 import { BUDDY_V40_EVENT_MAINTENANCE_SCHEMA_SQL } from './migrations/v40EventMaintenance'
 import { BUDDY_V41_USER_QUESTIONS_SCHEMA_SQL } from './migrations/v41UserQuestions'
 import { BUDDY_V42_CONVERSATION_ARCHIVE_SCHEMA_SQL } from './migrations/v42ConversationArchive'
+import { BUDDY_V46_TASK_HISTORY_SQL } from './migrations/v46TaskHistory'
+import { BUDDY_V47_TASK_ACTIVITY_SQL } from './migrations/v47TaskActivity'
 
 export interface BuddySchemaMigration {
   foreignKeys?: 'off'
@@ -49,7 +51,7 @@ export interface BuddySchemaMigration {
   version: number
 }
 
-export const BUDDY_SCHEMA_VERSION = 44 as const
+export const BUDDY_SCHEMA_VERSION = 49 as const
 
 export const BUDDY_SCHEMA_MIGRATIONS: readonly BuddySchemaMigration[] = [
   { sql: BUDDY_V1_INITIAL_SCHEMA_SQL, version: 1 },
@@ -104,4 +106,7 @@ export const BUDDY_SCHEMA_MIGRATIONS: readonly BuddySchemaMigration[] = [
   { sql: BUDDY_V41_USER_QUESTIONS_SCHEMA_SQL, version: 43 },
   // The upstream v42 migration keeps its source filename and lineage, and maps to local v44.
   { sql: BUDDY_V42_CONVERSATION_ARCHIVE_SCHEMA_SQL, version: 44 },
+  // Reserve local 45–47 for the skipped upstream v43–45. Future ports need forward migrations.
+  { sql: BUDDY_V46_TASK_HISTORY_SQL, version: 48 },
+  { sql: BUDDY_V47_TASK_ACTIVITY_SQL, version: 49 },
 ]

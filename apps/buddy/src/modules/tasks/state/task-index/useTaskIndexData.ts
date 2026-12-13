@@ -7,6 +7,12 @@ import { onScopeDispose, readonly, shallowRef } from 'vue'
 
 const RECENT_TASK_LIMIT = 100
 
+function compareTasks(left: LocalConversationSummary, right: LocalConversationSummary) {
+  return (right.lastActivityAt ?? right.updatedAt).localeCompare(left.lastActivityAt ?? left.updatedAt)
+    || right.createdAt.localeCompare(left.createdAt)
+    || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0)
+}
+
 interface UseTaskIndexDataOptions {
   api: {
     conversations: Pick<LexoraDesktopApi['localChat']['conversations'], 'list' | 'getHistoryEntries'>
@@ -18,6 +24,7 @@ export function useTaskIndexData(options: UseTaskIndexDataOptions) {
   const spaces = shallowRef<ReadonlyArray<LocalSpace>>([])
   const conversations = shallowRef<ReadonlyArray<LocalConversationSummary>>([])
   let conversationListGeneration = 0
+  let conversationReads = Promise.resolve()
   let spaceListGeneration = 0
   let disposed = false
   let initialized = false
@@ -56,7 +63,17 @@ export function useTaskIndexData(options: UseTaskIndexDataOptions) {
     }
   }
 
-  async function refreshConversations() {
+  function enqueueConversationRead(work: () => Promise<void>): Promise<void> {
+    const read = conversationReads.then(work)
+    conversationReads = read.catch(() => {})
+    return read
+  }
+
+  function refreshConversations() {
+    return enqueueConversationRead(readConversations)
+  }
+
+  async function readConversations() {
     if (disposed)
       return
     const generation = ++conversationListGeneration
@@ -86,16 +103,43 @@ export function useTaskIndexData(options: UseTaskIndexDataOptions) {
           return
         retained.push(...entries.map(entry => entry.conversation))
       }
-      conversations.value = [...recent, ...retained].sort((left, right) =>
-        (right.lastActivityAt ?? right.updatedAt).localeCompare(left.lastActivityAt ?? left.updatedAt)
-        || right.createdAt.localeCompare(left.createdAt)
-        || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0),
-      )
+      conversations.value = [...recent, ...retained].sort(compareTasks)
     }
     catch (error) {
       if (!disposed && generation === conversationListGeneration)
         throw error
     }
+  }
+
+  function refreshChanged(ids: readonly string[]) {
+    return enqueueConversationRead(async () => {
+      for (let offset = 0; offset < ids.length; offset += CONVERSATION_HISTORY_LOOKUP_LIMIT) {
+        if (disposed)
+          return
+        const batch = ids.slice(offset, offset + CONVERSATION_HISTORY_LOOKUP_LIMIT)
+        const before = new Map(conversations.value.map(task => [task.id, task]))
+        const entries = await options.api.conversations.getHistoryEntries(batch)
+        if (disposed)
+          return
+        const next = new Map(conversations.value.map(task => [task.id, task]))
+        const updated = new Map(entries.map(({ conversation }) => [conversation.id, conversation]))
+        for (const id of batch) {
+          const task = next.get(id)
+          const entry = updated.get(id)
+          if (task !== before.get(id)) {
+            // A metadata notice may arrive while the activity lookup is in flight.
+            if (task && entry && !task.archivedAt && !task.deletedAt)
+              next.set(id, { ...task, activity: entry.activity, lastActivityAt: entry.lastActivityAt ?? task.lastActivityAt })
+            continue
+          }
+          if (entry && !entry.archivedAt && !entry.deletedAt)
+            next.set(id, entry)
+          else
+            next.delete(id)
+        }
+        conversations.value = [...next.values()].sort(compareTasks)
+      }
+    })
   }
 
   function applySpace(space: LocalSpace) {
@@ -107,10 +151,10 @@ export function useTaskIndexData(options: UseTaskIndexDataOptions) {
     spaces.value = value
   }
 
-  function applyConversation(conversation: LocalConversation) {
+  function applyConversation(conversation: LocalConversation, refreshUnknown = true) {
     const existing = conversations.value.find(item => item.id === conversation.id)
     if (!existing) {
-      if (!conversation.archivedAt && !conversation.deletedAt)
+      if (refreshUnknown && !conversation.archivedAt && !conversation.deletedAt)
         void refreshConversations().catch(() => {})
       return
     }
@@ -141,6 +185,7 @@ export function useTaskIndexData(options: UseTaskIndexDataOptions) {
     refreshIndex,
     refreshSpaces,
     refreshConversations,
+    refreshChanged,
     replaceSpaces,
     updateConversationBranch,
   }

@@ -58,6 +58,7 @@ const props = defineProps<{
   language: BuddyLocale
   stoppingRunId?: string | null
   outlineItems: ReadonlyArray<ChatOutlineItem>
+  outlineFailed?: boolean
   outlineLoading: boolean
   outlinePosition: DesktopChatOutlinePosition
   showReturnToLatest?: boolean
@@ -259,6 +260,7 @@ onBeforeUnmount(clearOutlineHighlight)
     <BuddyChatOutline
       :key="`${conversationId}:${activeBranchId}`"
       :active-message-id="activeOutlineMessageId"
+      :failed="outlineFailed"
       :is-loading="outlineLoading"
       :items="outlineItems"
       :language="language"

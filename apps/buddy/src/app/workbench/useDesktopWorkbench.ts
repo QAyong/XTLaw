@@ -107,13 +107,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
   const autoSave = new WorkingCopyAutoSave(copies, controller.configuration)
   const pool: TaskWorkspacePool = new TaskWorkspacePool({
     conversations: api.localChat.conversations,
-    index: {
-      applyConversation: options.taskIndex.data.applyConversation,
-      async ensureConversation(id) {
-        if (!options.taskIndex.data.conversations.value.some(item => item.id === id))
-          await options.taskIndex.data.refreshConversations()
-      },
-    },
+    index: { applyConversation: options.taskIndex.data.applyConversation },
     onDraftCommitted: (draftId, id) => options.resources().adoptDraft(draftId, id),
     createTask: initial => useTaskCapability({
       ...initial,
@@ -143,7 +137,11 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
           return false
         if (canvas && selected.state.viewMode !== 'canvas')
           controller.updateView(selected.id, { state: { ...selected.state, viewMode: 'canvas' } })
-        return target.editMessageId ? task.workspace.execution.editUserMessage(target.editMessageId) : true
+        if (!target.editMessageId)
+          return true
+        await task.initialize('interactive')
+        return controller.context.view?.id === selected.id && pool.peek(resource) === task && task.workspace.restoration.state.value === 'ready'
+          && task.workspace.execution.editUserMessage(target.editMessageId)
       },
     }),
   }, (previous, task, resource) => {
@@ -151,7 +149,8 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       if (resourceKey(view.resource) === resourceKey(previous))
         controller.adoptMainResource(view.id, resource, task.session.currentTitle.value)
     }
-    void options.taskIndex.index.refresh()
+    if (previous.scheme === 'draft')
+      void options.taskIndex.index.refresh()
   }, () => persistence.flush())
   const inputs = useTaskInputLifecycle({
     api,
@@ -293,7 +292,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
   }
   async function newTask(destination: { spaceId?: string | null, paneId?: string, direction?: SplitDirection } = {}): Promise<void> {
     const { spaceId = null, paneId = center(), direction } = destination
-    await activateTask(draftResource(crypto.randomUUID(), spaceId), labels().newTask, { paneId, direction })
+    await pool.newDraft(spaceId, resource => activateTask(resource, labels().newTask, { paneId, direction }))
   }
   async function prepareNewTaskInput(sourceViewId: string, prepare: (viewId: string) => Promise<boolean>, signal: AbortSignal): Promise<boolean> {
     let accepted = false
@@ -704,7 +703,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     const provider = options.fileOpening?.resolve(target.path, 'standalone').provider
     return revealOpenOfficeDocument(controller, options.resources(), target, { provider, source })
   }
-  return { taskWindows, revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextViews, readingPositions, discardTask, prepareTaskDeletion, activeViewId: activity.viewId, activeTask, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, revealTask, openRecoveredDraft, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
+  return { taskWindows, revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextViews, readingPositions, discardTask, prepareTaskDeletion, activeViewId: activity.viewId, activeTask, readableTask: activity.readable, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, revealTask, openRecoveredDraft, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
     return initialized.value
   }, get navigationVersion() {
     return navigation.version

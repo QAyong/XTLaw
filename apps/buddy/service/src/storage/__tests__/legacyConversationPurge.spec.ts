@@ -8,6 +8,7 @@ import { createConversationArchiveRepository } from '../conversationArchiveRepos
 import { createConversationDeletionRepository } from '../conversationDeletionRepository'
 import { createConversationRepository } from '../conversationRepository'
 import { openBuddyDatabase } from '../database'
+import { BUDDY_SCHEMA_VERSION } from '../schema'
 
 const now = '2026-10-01T00:00:00.000Z'
 const databases: DatabaseSync[] = []
@@ -21,7 +22,7 @@ function fixture() {
   directories.push(home)
   const database = openBuddyDatabase({ databasePath: join(home, 'buddy.sqlite3') })
   databases.push(database)
-  expect(database.prepare('PRAGMA user_version').get()?.user_version).toBe(44)
+  expect(database.prepare('PRAGMA user_version').get()?.user_version).toBe(BUDDY_SCHEMA_VERSION)
   const conversations = createConversationRepository(database)
   const deletion = createConversationDeletionRepository(database)
   const archive = createConversationArchiveRepository(database)

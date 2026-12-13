@@ -1,6 +1,5 @@
 import type { LexoraDesktopApi } from '@buddy-electron/shared/desktopApi'
 import type { LocalConversation, LocalConversationSummary } from '@buddy-shared/conversation/conversationApi'
-import type { LocalRunEvent } from '@buddy-shared/runs/runApi'
 import type { LocalSpace, SpaceChangeNotice } from '@buddy-shared/spaces/spaceApi'
 import type { ApplicationSettings } from '@/modules/settings'
 import { deferred } from '@buddy-tests/deferred'
@@ -45,10 +44,9 @@ function fixture() {
   }]
   const spaceListeners = new Set<(event: SpaceChangeNotice) => void>()
   const conversationListeners = new Set<(conversation: LocalConversation) => void>()
-  const timelineListeners = new Set<() => void>()
-  const questionListeners = new Set<() => void>()
-  const listeners = new Set<(event: LocalRunEvent) => void>()
+  const listeners = new Set<(event: { conversationId: string }) => void>()
   const listCalls: number[] = []
+  const historyCalls: string[][] = []
   const beforeDelete = vi.fn(async () => true)
   const deleted: string[] = []
   const archive = vi.fn(async (id: string) => {
@@ -75,9 +73,16 @@ function fixture() {
         conversationListeners.add(listener)
         return () => conversationListeners.delete(listener)
       },
-      onTimelineChanged: (listener: () => void) => {
-        timelineListeners.add(listener)
-        return () => timelineListeners.delete(listener)
+      onHistoryChanged: (listener: (event: { conversationId: string }) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      getHistoryEntries: async (ids: readonly string[]) => {
+        historyCalls.push([...ids])
+        return savedTasks.filter(task => ids.includes(task.id)).map(conversation => ({
+          conversation,
+          markState: { conversationId: conversation.id, markId: null, unread: false, resultRunId: null, readRevision: 0 },
+        }))
       },
       list: async () => {
         listCalls.push(savedTasks.length)
@@ -100,14 +105,6 @@ function fixture() {
       rename: async () => savedTasks[0],
       moveToSpace: async () => savedTasks[0],
     },
-    chat: { onRunEvent: (listener: (event: LocalRunEvent) => void) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    } },
-    questions: { onChanged: (listener: () => void) => {
-      questionListeners.add(listener)
-      return () => questionListeners.delete(listener)
-    } },
     executions: { list: async () => [], onChanged: () => () => {} },
     taskMarks: { list: async () => [], states: async () => [] },
     workspaceState: { read: async () => null },
@@ -134,14 +131,8 @@ function fixture() {
     selectDefaultModel() {},
     spaceId,
   }))!
-  return { index, archive, listCalls, notifyConversation(conversation: LocalConversation) {
+  return { index, archive, listCalls, historyCalls, notifyConversation(conversation: LocalConversation) {
     conversationListeners.forEach(listener => listener(conversation))
-  }, notifyTimeline() {
-    timelineListeners.forEach(listener => listener())
-  }, notifyQuestion() {
-    questionListeners.forEach(listener => listener())
-  }, notifyRun(event: LocalRunEvent) {
-    listeners.forEach(listener => listener(event))
   }, reviseTask() {
     savedTasks = savedTasks.map(task => ({ ...task, metadataRevision: 5 }))
   }, changeSpace(value: LocalSpace, revision: number) {
@@ -149,7 +140,7 @@ function fixture() {
     for (const listener of spaceListeners) listener({ sourceId: 'source', spaceId: value.id, kind: 'updated', revision })
   }, creation, draftId, errors, owner, persistWorkspaceState, listSpaces, scope, paneScope, spaceId, beforeDelete, deleted, onTaskRemoved, activity(value: LocalConversationSummary['activity']) {
     savedTasks = savedTasks.map(task => ({ ...task, activity: value }))
-    for (const listener of listeners) listener({ type: 'approval.requested', runId: 'run', sequence: 1, payload: {}, createdAt: '2026-09-18T00:00:00Z' })
+    for (const listener of listeners) listener({ conversationId: 'task' })
   } }
 }
 const input = { icon: 'folder' as const, iconColor: 'default' as const, name: 'Created', memoryScope: 'space_only' as const, primaryDirectory: null }
@@ -188,36 +179,19 @@ describe('shared task index ownership', () => {
     expect(f.index.index.spaces.value[0]?.name).toBe('Updated by a tool')
   })
 
-  it('refreshes the sidebar for queued input, answers, supplements and terminal runs', async () => {
+  it('coalesces history notices into one entry lookup without reloading the sidebar or spaces', async () => {
     vi.useFakeTimers()
     const f = fixture()
     await f.index.initialize()
-    const baseline = f.listCalls.length
+    const listBefore = f.listCalls.length
     const spacesBefore = f.listSpaces.mock.calls.length
-    f.notifyTimeline()
+    f.activity('idle')
+    f.activity('awaiting_approval')
     await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 1)
-    f.notifyQuestion()
-    await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 2)
-    const event = (type: string, sequence: number, payload: LocalRunEvent['payload'] = {}): LocalRunEvent => ({ type, runId: 'run', sequence, payload, createdAt: '2026-09-18T00:00:00Z' })
-    f.notifyRun(event('execution.mailbox.sent', 2, { kind: 'supplement', purpose: 'progress', text: 'private' }))
-    f.notifyRun(event('execution.mailbox.sent', 3, { kind: 'supplement', origin: 'user', purpose: 'question_answer' }))
-    await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 2)
-    f.notifyRun(event('execution.mailbox.sent', 4, { kind: 'supplement', origin: 'user' }))
-    await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 3)
-    f.notifyRun(event('execution.mailbox.sent', 5, { kind: 'answer', text: 'private' }))
-    await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 4)
-    f.notifyRun(event('run.completed', 6))
-    await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 5)
-    f.notifyRun(event('run.progress', 7))
-    await vi.advanceTimersByTimeAsync(100)
-    expect(f.listCalls.length).toBe(baseline + 5)
-    expect(f.listSpaces.mock.calls.length).toBe(spacesBefore)
+    expect(f.historyCalls).toEqual([['task']])
+    expect(f.listCalls).toHaveLength(listBefore)
+    expect(f.listSpaces).toHaveBeenCalledTimes(spacesBefore)
+    expect(f.index.index.tasks.value[0]?.activity).toBe('awaiting_approval')
   })
 
   it('keeps activity time when a conversation notice only updates metadata', async () => {

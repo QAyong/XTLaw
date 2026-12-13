@@ -16,7 +16,6 @@ import type { RunRepository } from '../storage/runRepository'
 import type { ConversationMetadataService } from './ConversationMetadataService'
 import { conversationsRpc } from '../../../shared/conversation/conversationApi'
 import { conversationHistoryRpc } from '../../../shared/conversation/conversationHistoryApi'
-
 import { toPublicRunEvent } from '../../../shared/runs/publicRunEvent'
 import { RUN_EVENT_PAGE_LIMITS } from '../../../shared/runs/runEventPageLimits'
 import {
@@ -34,7 +33,7 @@ import {
   parseMessagePageCursor,
 } from './messagePageCursor'
 import { projectRunOutputs } from './projectRunOutputs'
-
+import { readTimelineActivities } from './readTimelineActivities'
 import { readTimelineEventSnapshot } from './timelineEventSnapshot'
 
 type ConversationRpcRepository = Pick<
@@ -150,13 +149,21 @@ export function registerConversationRpc(options: RegisterConversationRpcOptions)
         : null,
     }
   }))
+  disposers.push(registerRuntimeRequest(options.rpc, conversationsRpc.listOutline, (input) => {
+    requireReadableConversation(options, input.conversationId)
+    return options.conversations.listOutline(input.conversationId, input.branchId)
+  }))
   disposers.push(registerRuntimeRequest(options.rpc, conversationsRpc.listTimeline, async (input) => {
     const conversation = requireReadableConversation(options, input.conversationId)
     const branchId = input.branchId ?? requireValue(conversation.activeBranchId)
+    if ((input.anchorMessageId || input.newerCursor) && (input.eventView !== 'reading' || input.cursor || (input.anchorMessageId && input.newerCursor)))
+      throw new BuddyServiceError('VALIDATION_FAILED')
     const readPage = () => options.conversations.listTimelinePage(
       input.conversationId,
       branchId,
       {
+        anchorMessageId: input.anchorMessageId,
+        from: input.newerCursor ? parseConversationTimelineCursor(input.newerCursor, { branchId, conversationId: input.conversationId }) : undefined,
         before: input.cursor
           ? parseConversationTimelineCursor(input.cursor, {
               branchId,
@@ -164,7 +171,8 @@ export function registerConversationRpc(options: RegisterConversationRpcOptions)
             })
           : null,
         limit: input.limit ?? 100,
-        maxContentBytes: input.eventView === 'paged' ? RUN_EVENT_PAGE_LIMITS.bytes : undefined,
+        omitToolMessages: input.eventView === 'reading',
+        maxContentBytes: input.eventView !== undefined ? RUN_EVENT_PAGE_LIMITS.bytes : undefined,
       },
     )
     const readTimeline = () => {
@@ -184,14 +192,20 @@ export function registerConversationRpc(options: RegisterConversationRpcOptions)
     )
     const runIds = runs.map(run => run.id)
     const quarantined = new Set(options.eventLog.getRecoveryFailures?.().map(failure => failure.runId))
-    const snapshot = input.eventView === 'paged'
+    const snapshot = input.eventView !== undefined
       ? readTimelineEventSnapshot(options.database, runIds.filter(id => !quarantined.has(id)))
       : null
+    const summarized = new Set(input.eventView === 'reading'
+      ? runs.flatMap(run =>
+          run.status === 'running' || run.status === 'queued' || quarantined.has(run.id) ? [] : [run.id],
+        )
+      : [])
     const runEvents = snapshot ? [] : options.eventLog.listForRuns(runIds)
     return {
-      ...(snapshot ? { eventWindows: snapshot.eventWindows } : {}),
+      ...(snapshot ? { eventWindows: snapshot.eventWindows.map(window => summarized.has(window.runId) ? { ...window, summarized: true as const } : window) } : {}),
       changeSets: options.changes.listSummariesForRuns(runIds),
       items,
+      ...(page.nextFrom ? { newerCursor: createConversationTimelineCursor({ before: page.nextFrom, branchId, conversationId: input.conversationId }) } : {}),
       nextCursor: page.nextBefore
         ? createConversationTimelineCursor({
             before: page.nextBefore,
@@ -203,7 +217,7 @@ export function registerConversationRpc(options: RegisterConversationRpcOptions)
         snapshot?.outputs ?? runEvents,
         options.artifacts.listForConversation(input.conversationId),
       ),
-      runEvents: runEvents.map(toPublicRunEvent),
+      runEvents: snapshot ? readTimelineActivities(options.database, [...summarized]) : runEvents.map(toPublicRunEvent),
       runs: runs.map(run => toPublicRun(
         quarantined.has(run.id) ? { ...run, errorCode: 'EVENT_LOG_CORRUPTED' } : run,
         options.runInputs.findByRunId(run.id)?.reasoning ?? null,

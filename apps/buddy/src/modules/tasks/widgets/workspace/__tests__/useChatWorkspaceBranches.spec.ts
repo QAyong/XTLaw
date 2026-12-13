@@ -107,7 +107,7 @@ function mountNavigation(withExtension = false) {
     session: {
       activeBranchId,
       activeConversationId: shallowRef('conversation'),
-      listActiveConversationMessages: async () => [],
+      listActiveOutline: async () => [],
     },
     execution: {
       canActivateBranch,

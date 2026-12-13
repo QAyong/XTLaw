@@ -25,7 +25,7 @@ import { connectorNotifications } from '../../shared/connectors/connectorApi'
 import { contextPanelRpc, contextPanelStateSchema } from '../../shared/context-panel/contextPanel'
 import { buddyUserMessageContentV1Schema, getBuddyUserContentActorReferences } from '../../shared/conversation/buddyUserContent'
 import { composerResourcesChanged } from '../../shared/conversation/composerApi'
-import { CONVERSATION_CHANGED, conversationTimelineChanged } from '../../shared/conversation/conversationApi'
+import { CONVERSATION_CHANGED, conversationHistoryChanged, conversationTimelineChanged } from '../../shared/conversation/conversationApi'
 
 import { Emitter } from '../../shared/events/Emitter'
 import { executionsChanged } from '../../shared/executions/executionPresentationApi'
@@ -215,6 +215,7 @@ import { createCommandRequestRepository } from './storage/commandRequestReposito
 import { createComposerDraftRepository } from './storage/composerDraftRepository'
 import { createComposerResourceRepository } from './storage/composerResourceRepository'
 import { createConnectorRepository } from './storage/connectorRepository'
+import { USER_ACTIVITY_MAILBOX_SQL } from './storage/conversationActivity'
 import { createConversationArchiveRepository } from './storage/conversationArchiveRepository'
 import { createConversationDeletionRepository } from './storage/conversationDeletionRepository'
 import { createConversationDirectoryGrantRepository } from './storage/conversationDirectoryGrantRepository'
@@ -235,6 +236,7 @@ import { createRunRepository } from './storage/runRepository'
 import { createSessionReferenceRepository } from './storage/sessionReferenceRepository'
 import { createSkillRepository } from './storage/skillRepository'
 import { createSpaceRepository } from './storage/spaceRepository'
+import { startHistoryBackfill } from './storage/taskHistoryOrder'
 import { createTaskMarkRepository } from './storage/taskMarkRepository'
 import { createThreadBindingRepository } from './storage/threadBindingRepository'
 import { createTurnRequestRepository } from './storage/turnRequestRepository'
@@ -1218,7 +1220,6 @@ export async function startBuddyService(
         questions,
         approvals: approvalsRepository,
         conversations,
-        runs,
         executions: executionRecords,
         mailbox: createMailboxRepository(options.database),
         buddies,
@@ -1674,6 +1675,27 @@ export async function startBuddyService(
 
     await host.start('runtime.rpc', ({ defer }) => {
       const register = (dispose: () => void) => defer(dispose)
+      defer(startHistoryBackfill(options.database, () => record({ event: 'observer.failed', component: 'runtime.task_history', level: 'warn' })))
+      const historyChanged = (conversationId: string) => options.rpc.notify(conversationHistoryChanged.method, { conversationId })
+      const identifyRun = options.database.prepare('SELECT conversation_id FROM runs WHERE id = ?')
+      const userInput = options.database.prepare(`SELECT 1 FROM execution_mailbox_sources activity_mailbox
+        WHERE activity_mailbox.source_run_id = ? AND activity_mailbox.source_sequence = ? AND ${USER_ACTIVITY_MAILBOX_SQL}`)
+      const history = [
+        taskAttention.onDidChange(event => event.conversationIds.forEach(historyChanged)),
+        questions.onDidChange(event => historyChanged(event.conversationId)),
+        chatQueueService.onDidChange(event => historyChanged(event.scope.conversationId)),
+        runLifecycleService.onDidReconcile(event => historyChanged(event.conversationId)),
+        options.eventLog.onDidCommit(({ runId, sequence, type }) => {
+          if (!['run.queued', 'run.started', 'run.completed', 'run.failed', 'run.cancelled', 'approval.requested', 'approval.resolved'].includes(type)
+            && !(type === 'execution.mailbox.sent' && userInput.get(runId, sequence))) {
+            return
+          }
+          const run = identifyRun.get(runId)
+          if (run)
+            historyChanged(String(run.conversation_id))
+        }),
+      ]
+      defer(() => history.forEach(subscription => subscription.dispose()))
       register(registerRuntimeRequest(options.rpc, terminalDirectoryRpc, target => resolveTaskTerminalDirectory({ conversations, drafts: composerDrafts, spaces: spacesRepository, paths }, target)))
       register(registerExtensionConditionRpc({ rpc: options.rpc, tasks: conversations, history: extensionHistory, runs, inputs: runInputs, providers: providerService }))
       register(registerConversationCleanupRpc({ rpc: options.rpc, cleanup: conversationCleanup }))

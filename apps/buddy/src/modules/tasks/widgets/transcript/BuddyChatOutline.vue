@@ -4,7 +4,7 @@ import type { VirtualListInst } from 'naive-ui'
 
 import type { ChatOutlineItem } from '../../model/transcript/chatOutline'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
-import { Chat20Regular, Keyboard20Regular } from '@vicons/fluent'
+import { Chat20Regular, Keyboard20Regular, Wand20Regular } from '@vicons/fluent'
 import { NVirtualList } from 'naive-ui'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 
@@ -14,6 +14,7 @@ import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 const props = defineProps<{
   activeMessageId: string | null
   isLoading: boolean
+  failed?: boolean
   items: ReadonlyArray<ChatOutlineItem>
   language: BuddyLocale
   position: DesktopChatOutlinePosition
@@ -34,7 +35,9 @@ const list = useTemplateRef<VirtualListInst>('list')
 const isExpanded = shallowRef(false)
 const scrollTop = shallowRef(0)
 const virtualItems = computed(() => [...props.items])
-const itemIndexes = computed(() => new Map(props.items.map((item, index) => [item.messageId, index])))
+const activeIndex = computed(() => props.items.findIndex(item => item.messageId === props.activeMessageId
+  || item.answers.some(answer => answer.id === props.activeMessageId)))
+const activeId = computed(() => props.items[activeIndex.value]?.messageId)
 const railItems = computed(() => {
   if (props.items.length <= MAX_RAIL_ITEM_COUNT)
     return props.items
@@ -42,14 +45,13 @@ const railItems = computed(() => {
   const indexes = Array.from({ length: MAX_RAIL_ITEM_COUNT }, (_, index) => (
     Math.round(index * (props.items.length - 1) / (MAX_RAIL_ITEM_COUNT - 1))
   ))
-  const activeIndex = itemIndexes.value.get(props.activeMessageId ?? '') ?? -1
-  if (activeIndex >= 0 && !indexes.includes(activeIndex)) {
+  if (activeIndex.value >= 0 && !indexes.includes(activeIndex.value)) {
     let nearestIndex = 0
     for (let index = 1; index < indexes.length; index += 1) {
-      if (Math.abs(indexes[index] - activeIndex) < Math.abs(indexes[nearestIndex] - activeIndex))
+      if (Math.abs(indexes[index] - activeIndex.value) < Math.abs(indexes[nearestIndex] - activeIndex.value))
         nearestIndex = index
     }
-    indexes[nearestIndex] = activeIndex
+    indexes[nearestIndex] = activeIndex.value
   }
 
   return [...new Set(indexes)]
@@ -146,6 +148,9 @@ function select(messageId: string) {
 </script>
 
 <template>
+  <button v-if="failed" type="button" class="absolute z-4 top-4 right-4 rounded-micro bg-raised px-2 py-1 text-caption text-muted ui-focus-ring" @click="emit('prepare')">
+    {{ t('desktop.tasks.retryHistory') }}
+  </button>
   <aside
     v-if="items.length"
     ref="root"
@@ -180,7 +185,7 @@ function select(messageId: string) {
           <li
             :key="item.messageId"
             class="buddy-chat-outline__item"
-            :class="[`is-${item.kind}`, { 'is-active': item.messageId === activeMessageId }]"
+            :class="[`is-${item.kind}`, { 'is-active': item.messageId === activeId }]"
             :aria-posinset="index + 1"
             :aria-setsize="items.length"
           >
@@ -189,16 +194,29 @@ function select(messageId: string) {
               class="buddy-chat-outline__item-button"
               :data-outline-index="index"
               :aria-label="itemAriaLabel(item)"
-              :aria-current="item.messageId === activeMessageId ? 'location' : undefined"
+              :aria-current="item.messageId === activeId ? 'location' : undefined"
               @click="select(item.messageId)"
               @keydown="handleListKeydown($event, index)"
             >
+              <span v-if="item.kind === 'input'" class="text-muted text-[0.6875rem] tabular-nums">{{ index + 1 }}</span>
               <DesktopIcon
+                v-else
                 class="buddy-chat-outline__role-icon"
                 :component="roleIcon(item)"
                 aria-hidden="true"
               />
               <span class="buddy-chat-outline__text">{{ itemText(item) }}</span>
+            </button>
+            <button
+              v-for="answer in item.answers"
+              :key="answer.id"
+              type="button"
+              class="flex h-full items-center rounded-micro border-0 bg-transparent px-1 text-muted hover:text-accent-text ui-focus-ring cursor-pointer"
+              :aria-label="t('desktop.chat.outlineNavigate', { role: answer.sender.kind === 'assistant' && answer.sender.name || t('desktop.chat.outlineOutput'), text: answer.text || t('desktop.chat.outlineAttachment') })"
+              :title="answer.text || t('desktop.chat.outlineAttachment')"
+              @click="select(answer.id)"
+            >
+              <DesktopIcon :component="Wand20Regular" />
             </button>
           </li>
         </template>
@@ -210,13 +228,13 @@ function select(messageId: string) {
         v-for="item in railItems"
         :key="item.messageId"
         class="buddy-chat-outline__indicator"
-        :class="{ 'is-active': item.messageId === activeMessageId }"
+        :class="{ 'is-active': item.messageId === activeId }"
       >
         <button
           type="button"
           class="buddy-chat-outline__indicator-button"
           :aria-label="itemAriaLabel(item)"
-          :aria-current="item.messageId === activeMessageId ? 'location' : undefined"
+          :aria-current="item.messageId === activeId ? 'location' : undefined"
           @click="select(item.messageId)"
           @mouseenter="expand"
         >

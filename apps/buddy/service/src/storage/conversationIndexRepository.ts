@@ -10,6 +10,7 @@ import { idSchema, timestampSchema } from '../../../shared/runtime/apiValidation
 import { BuddyServiceError, parse } from '../rpc/runtimeRequest'
 import { HISTORY_CANDIDATE_ACTIVITY_SQL } from './conversationActivity'
 import { CONVERSATION_CURRENT_MODEL_SELECTION_SQL, toConversationRecord } from './conversationRecord'
+import { taskActivitySql, taskHistoryReady } from './taskHistoryOrder'
 import { createTaskMarkRepository } from './taskMarkRepository'
 
 export type ConversationActivity = 'idle' | 'running' | 'awaiting_approval'
@@ -116,26 +117,19 @@ function parseHistoryCursor(cursor: string, identity: string): HistoryCursor {
 export function createConversationIndexRepository(
   database: DatabaseSync,
 ): ConversationIndexRepository {
+  const visiblePredicate = database.prepare('PRAGMA table_info(conversations)').all().some(column => column.name === 'archived_at')
+    ? 'conversations.deleted_at IS NULL AND conversations.archived_at IS NULL'
+    : 'conversations.deleted_at IS NULL'
   const marks = createTaskMarkRepository(database)
+  const activitySql = taskActivitySql(database)
   const listRecent = database.prepare(`
-    WITH history_candidates AS MATERIALIZED (
-      SELECT conversations.id, conversations.created_at
-      FROM conversations
-      WHERE conversations.deleted_at IS NULL AND conversations.archived_at IS NULL
-        AND (? = 0 OR conversations.space_id IS ?)
-        AND instr(lower(COALESCE(conversations.title, '')), lower(?)) > 0
-        AND (? IS NULL OR conversations.id != ?)
-    ), task_activity AS MATERIALIZED (${HISTORY_CANDIDATE_ACTIVITY_SQL}),
-    recent_page AS MATERIALIZED (
-      SELECT history_candidates.id, ${HISTORY_ACTIVITY_SQL} AS activity_at
-      FROM history_candidates
-      LEFT JOIN task_activity ON task_activity.conversation_id = history_candidates.id
-      ORDER BY activity_at DESC, history_candidates.created_at DESC, history_candidates.id DESC
-      LIMIT ?
-    )
-    ${summarySelect('recent_page.activity_at')}
-    JOIN recent_page ON recent_page.id = conversations.id
-    ORDER BY recent_page.activity_at DESC, conversations.created_at DESC, conversations.id DESC
+    ${summarySelect(activitySql)}
+    WHERE ${visiblePredicate}
+      AND (? = 0 OR conversations.space_id IS ?)
+      AND instr(lower(COALESCE(conversations.title, '')), lower(?)) > 0
+      AND (? IS NULL OR conversations.id != ?)
+    ORDER BY last_activity_at DESC, conversations.created_at DESC, conversations.id DESC
+    LIMIT ?
   `)
 
   function withMarks(rows: readonly ConversationSummaryRow[]): LocalConversationHistoryItem[] {
@@ -151,10 +145,11 @@ export function createConversationIndexRepository(
       const query = parse(conversationHistoryQuerySchema, input)
       const identity = queryIdentity(query)
       const cursor = query.cursor ? parseHistoryCursor(query.cursor, identity) : null
-      const conditions = ['conversations.deleted_at IS NULL AND conversations.archived_at IS NULL']
+      const indexed = taskHistoryReady(database)
+      const conditions = [visiblePredicate]
       const parameters: SQLInputValue[] = []
       if (query.spaceId !== undefined) {
-        conditions.push('conversations.space_id IS ?')
+        conditions.push(indexed ? 'h.space_id IS ?' : 'conversations.space_id IS ?')
         parameters.push(query.spaceId)
       }
       if (query.kind === 'search') {
@@ -170,14 +165,27 @@ export function createConversationIndexRepository(
         parameters.push(...ids)
       }
       const cursorValues = cursor ? [cursor.lastActivityAt, cursor.createdAt, cursor.id] : []
-      // Creation time is the lower bound of every task activity clock, so this drops rows that cannot fall after the cursor.
+      // The creation time is the lower bound for every task's activity clock.
       const candidateCursor = cursor ? 'AND (conversations.created_at, conversations.created_at, conversations.id) < (?, ?, ?)' : ''
       const limit = query.limit ?? 10
-      const rows = database.prepare(`
+      const joins = query.kind === 'search'
+        ? 'LEFT JOIN spaces ON spaces.id = conversations.space_id AND spaces.revoked_at IS NULL'
+        : 'LEFT JOIN task_attention AS attention ON attention.conversation_id = conversations.id'
+      const ordered = indexed
+        ? `
+        WITH history_page AS MATERIALIZED (
+          SELECT h.conversation_id AS id, h.activity_at
+          FROM task_history_order h CROSS JOIN conversations ON conversations.id = h.conversation_id
+          ${joins}
+          WHERE ${conditions.join(' AND ')}
+          ${cursor ? 'AND (h.activity_at, h.created_at, h.conversation_id) < (?, ?, ?)' : ''}
+          ORDER BY h.activity_at DESC, h.created_at DESC, h.conversation_id DESC
+          LIMIT ?
+        )`
+        : `
         WITH history_candidates AS MATERIALIZED (
           SELECT conversations.id, conversations.created_at FROM conversations
-          LEFT JOIN task_attention AS attention ON attention.conversation_id = conversations.id
-          ${query.kind === 'search' ? 'LEFT JOIN spaces ON spaces.id = conversations.space_id AND spaces.revoked_at IS NULL' : ''}
+          ${joins}
           WHERE ${conditions.join(' AND ')} ${candidateCursor}
         ), task_activity AS MATERIALIZED (${HISTORY_CANDIDATE_ACTIVITY_SQL}),
         history_page AS MATERIALIZED (
@@ -187,11 +195,13 @@ export function createConversationIndexRepository(
           ${cursor ? `WHERE (${HISTORY_ACTIVITY_SQL}, history_candidates.created_at, history_candidates.id) < (?, ?, ?)` : ''}
           ORDER BY activity_at DESC, history_candidates.created_at DESC, history_candidates.id DESC
           LIMIT ?
-        )
+        )`
+      const rows = database.prepare(`
+        ${ordered}
         ${summarySelect('history_page.activity_at')}
         JOIN history_page ON history_page.id = conversations.id
         ORDER BY history_page.activity_at DESC, conversations.created_at DESC, conversations.id DESC
-      `).all(...parameters, ...cursorValues, ...cursorValues, limit + 1) as unknown as ConversationSummaryRow[]
+      `).all(...parameters, ...indexed ? [] : cursorValues, ...cursorValues, limit + 1) as unknown as ConversationSummaryRow[]
       const visible = rows.slice(0, limit)
       const last = visible.at(-1)
       return {
@@ -207,19 +217,8 @@ export function createConversationIndexRepository(
       if (unique.length === 0)
         return []
       const rows = database.prepare(`
-        WITH history_candidates AS MATERIALIZED (
-          SELECT conversations.id, conversations.created_at
-          FROM conversations
-          WHERE conversations.deleted_at IS NULL AND conversations.archived_at IS NULL
-            AND conversations.id IN (${unique.map(() => '?').join(', ')})
-        ), task_activity AS MATERIALIZED (${HISTORY_CANDIDATE_ACTIVITY_SQL}),
-        history_page AS MATERIALIZED (
-          SELECT history_candidates.id, ${HISTORY_ACTIVITY_SQL} AS activity_at
-          FROM history_candidates
-          LEFT JOIN task_activity ON task_activity.conversation_id = history_candidates.id
-        )
-        ${summarySelect('history_page.activity_at')}
-        JOIN history_page ON history_page.id = conversations.id
+        ${summarySelect(activitySql)}
+        WHERE ${visiblePredicate} AND conversations.id IN (${unique.map(() => '?').join(', ')})
       `).all(...unique) as unknown as ConversationSummaryRow[]
       const entries = new Map(withMarks(rows).map(entry => [entry.conversation.id, entry]))
       return unique.flatMap(id => entries.has(id) ? [entries.get(id)!] : [])

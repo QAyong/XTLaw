@@ -59,6 +59,7 @@ export interface UseTaskCapabilityOptions {
   buddyCatalog?: Readonly<Ref<BuddyCatalog | null>>
   index: TaskIndexController
   initialConversation?: LocalConversation | null
+  prepareNewDraft?: () => Promise<void>
   initialTarget: { draftKey?: string, conversationId: string | null, branchId: string | null, pinnedBranchId?: string | null, spaceId: string | null }
   api: LexoraDesktopApi
   applicationSettings: ApplicationSettings
@@ -133,7 +134,8 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   const executionTree = useChatExecutionTree({
     conversationId: activeConversationId,
     branchId: activeBranchId,
-    ready: computed(() => runtimeSupervisor.runtimeState.value.status === 'ready'),
+    ready: computed(() => runtimeSupervisor.runtimeState.value.status === 'ready' && !runSync.isLoadingConversation.value),
+    rootRunIds: computed(() => runs.value.map(run => run.id)),
     api: api.localChat.executions,
     onError: setError,
   })
@@ -208,7 +210,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     activateGlobalDraft,
     activeConversation,
     applyConversation,
-    listActiveConversationMessages,
+    listActiveOutline,
     openConversation,
     refreshBranches,
   } = useChatConversations({
@@ -250,6 +252,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     void refreshBranches().catch(setError)
   })
   const workspacePersistence = useTaskWorkspacePersistence({
+    prepareNewDraft: options.prepareNewDraft,
     beforePersist: composerResources.whenAccepted,
     onDraftRestored: draftModelBinding.restoreOpenedDraft,
     initialModelSelection: draftModelBinding.initialModelSelection,
@@ -405,6 +408,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     .filter(run => run.buddyId === inputActorId.value && run.purpose === 'conversation.compaction')
     .map(run => run.id)))
   const contextUsageTracker = useChatContextUsage({
+    ready: computed(() => !runSync.isLoadingConversation.value && workspacePersistence.restorationState.value === 'ready'),
     actorId: inputActorId,
     runId: inputContextRunId,
     threadId: inputContextThreadId,
@@ -539,7 +543,10 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   }
 
   const pinnedBranchId = computed(() => options.initialTarget.pinnedBranchId ?? null)
+  const freshDraftId = options.prepareNewDraft ? options.initialTarget.draftKey : undefined
+  const freshDraft = computed(() => !!freshDraftId && !activeConversationId.value && drafts.draftId.value === freshDraftId)
   const lifecycle = useTaskLifecycle({
+    fresh: !!freshDraftId,
     api: api.localChat,
     activeConversation,
     pinnedBranchId,
@@ -675,7 +682,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     activeConversationId: readonly(activeConversationId),
     activeSpace: readonly(activeSpace),
     currentTitle: readonly(currentTitle),
-    listActiveConversationMessages,
+    listActiveOutline,
     openConversation,
     spaceId: readonly(spaceId),
   } as const
@@ -749,8 +756,12 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       permissionMode: permissionSettingsState.permissionMode,
       setPermissionMode,
       updateComposerContent: (text: string, content: JSONContent | null) => {
-        if (!isClosing.value)
+        const restoration = workspacePersistence.restorationState.value
+        if (!isClosing.value && (restoration === 'ready'
+          || (restoration === 'restoring' && freshDraft.value)
+          || (restoration === 'failed' && !activeConversationId.value))) {
           drafts.updateComposerContent(text, content)
+        }
       },
     },
     execution: {
@@ -798,6 +809,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     welcomeGreetingEnabled: readonly(welcomeGreetingEnabled),
     welcomeCompanionEnabled: readonly(welcomeCompanionEnabled),
     restoration: {
+      freshDraft,
       state: workspacePersistence.restorationState,
       conflict: workspacePersistence.restorationConflict,
       restore: lifecycle.refreshRuntimeDependentState,
@@ -820,14 +832,20 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       activateCanvasBranch,
       branches: readonly(branches),
       changeSets: readonly(changeSets),
+      hasNewerMessages: runSync.hasNewerMessages,
       hasOlderMessages: readonly(hasOlderMessages),
       isLoadingOlderMessages: readonly(isLoadingOlderMessages),
+      loadActivityDetail: runSync.loadActivityDetail,
+      seekMessage: runSync.seekMessage,
+      showLatest: runSync.showLatest,
+      loadNewerMessages: runSync.loadNewerMessages,
       loadOlderMessages: runSync.loadOlderMessages,
       messages: readonly(messages),
       runEventBuckets: readonly(runEventBuckets),
       runSignalEvents: readonly(runSignalEvents),
       runOutputs: readonly(runOutputs),
       runs: readonly(runs),
+      latestItemId: runSync.latestItemId,
       timelineItems: readonly(timelineItems),
     },
   } as const

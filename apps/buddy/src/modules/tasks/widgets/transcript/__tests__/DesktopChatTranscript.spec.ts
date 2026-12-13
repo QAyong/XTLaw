@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { LocalMessage } from '@buddy-shared/conversation/conversationApi'
+import type { LocalOutlineMessage } from '@buddy-shared/conversation/conversationApi'
 import type { PropType } from 'vue'
 import type { ChatOutlineItem } from '../../../model/transcript/chatOutline'
 import { DEFAULT_DESKTOP_CHAT_PREFERENCES } from '@buddy-electron/shared/desktopApi'
@@ -39,15 +39,15 @@ describe('desktopChatTranscript outline inputs', () => {
       ...fixture.props.value,
       conversationId: 'conversation-2',
       activeBranchId: 'branch-2',
-      loadOutlineMessages: async () => [message('new', 'replacement loader', 'conversation-2')],
+      loadOutlineMessages: async () => [message('new', 'replacement loader')],
     }
 
     await vi.waitFor(() => expect(fixture.output()).toBe('replacement loader'))
   })
 
   it('updates outline refs after task props change and ignores the old task response', async () => {
-    const first = deferred<readonly LocalMessage[]>()
-    const second = deferred<readonly LocalMessage[]>()
+    const first = deferred<readonly LocalOutlineMessage[]>()
+    const second = deferred<readonly LocalOutlineMessage[]>()
     const fixture = mountTranscript(() => first.promise)
     await nextTick()
     expect(fixture.loading()).toBe(true)
@@ -64,14 +64,14 @@ describe('desktopChatTranscript outline inputs', () => {
     await nextTick()
     expect(fixture.output()).toBe('')
     expect(fixture.loading()).toBe(true)
-    second.resolve([message('new', 'current task', 'conversation-2')])
+    second.resolve([message('new', 'current task')])
 
     await vi.waitFor(() => expect(fixture.output()).toBe('current task'))
     expect(fixture.loading()).toBe(false)
   })
 })
 
-function mountTranscript(loadOutlineMessages: () => Promise<readonly LocalMessage[]>) {
+function mountTranscript(loadOutlineMessages: () => Promise<readonly LocalOutlineMessage[]>) {
   const props = shallowRef({
     activeBranchId: 'branch-1',
     actionsDisabled: false,
@@ -116,15 +116,6 @@ function mountTranscript(loadOutlineMessages: () => Promise<readonly LocalMessag
   }
 }
 
-function message(id: string, text: string, conversationId = 'conversation-1'): LocalMessage {
-  return {
-    attachments: [],
-    branchId: conversationId === 'conversation-1' ? 'branch-1' : 'branch-2',
-    content: { text },
-    conversationId,
-    createdAt: '2026-09-08T00:00:00.000Z',
-    id,
-    role: 'user',
-    runId: null,
-  }
+function message(id: string, text: string): LocalOutlineMessage {
+  return { id, text, triggeringMessageId: null, sender: { kind: 'user', deviceId: null, source: 'unknown' } }
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { mergeBackupDatabase, selectBackupDatabase } from '../backupDatabase'
 import { openBuddyDatabase } from '../database'
+import { BUDDY_SCHEMA_VERSION } from '../schema'
 
 const roots: string[] = []
 const databases: DatabaseSync[] = []
@@ -51,7 +52,7 @@ it('keeps lineage in non-task snapshots without leaking archive policy or jobs',
   const reopened = openBuddyDatabase({ databasePath })
   databases.push(reopened)
   expect(reopened.prepare('SELECT lineage FROM buddy_schema_lineage').get()?.lineage).toBe('archive-v42')
-  expect(reopened.prepare('PRAGMA user_version').get()?.user_version).toBe(44)
+  expect(reopened.prepare('PRAGMA user_version').get()?.user_version).toBe(BUDDY_SCHEMA_VERSION)
   expect(reopened.prepare('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -61,6 +62,7 @@ it('restores archived history, policy and durable jobs then restores active-admi
   selectBackupDatabase(source.database, ['tasks'])
   const target = fixture()
   mergeBackupDatabase(target.database, source.database, ['tasks'])
+  expect(target.database.prepare('SELECT conversation_id, activity_at FROM task_history_order').all()).toEqual([{ conversation_id: 'task', activity_at: null }])
   expect(target.database.prepare('SELECT archived_at FROM conversations WHERE id = \'task\'').get()?.archived_at).toBe(now)
   expect(target.database.prepare('SELECT days FROM conversation_archive_policy').get()?.days).toBe(7)
   expect(target.database.prepare('SELECT conversation_id, origin, status FROM conversation_deletion_jobs').all()).toEqual([{ conversation_id: 'removed', origin: 'legacy_removed', status: 'failed' }])

@@ -35,7 +35,7 @@ function fixture(initialConversation?: LocalConversation) {
   const conversations = shallowRef([{ ...conversation('indexed'), activity: 'idle' as const, automationOccurrence: null }])
   const owner = scope.run(() => useChatConversations({
     initialConversation,
-    api: { conversations: { get: () => lookup.promise, listBranches: async () => [], listMessages: async () => ({ items: [], nextCursor: null }) } },
+    api: { conversations: { get: () => lookup.promise, listBranches: async () => [], listOutline: async () => [] } },
     session,
     taskIndexData: { conversations, applyConversation() {}, refreshIndex: async () => {} },
     clearError() {},

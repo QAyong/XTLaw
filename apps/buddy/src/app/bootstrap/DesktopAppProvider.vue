@@ -320,7 +320,7 @@ const navigation = useDesktopNavigation({
   ready,
   isReady: () => lifecycle.dataReady.value,
   activeViewId: workbench.activeViewId,
-  activeBranchId: computed(() => selectedTask.value?.workspace.session.activeBranchId.value ?? null),
+  activeBranchId: computed(() => workbench.readableTask.value?.workspace.session.activeBranchId.value ?? null),
   session: {
     activeTaskId: workbench.activeTaskId,
     spaceId: computed(() => selectedTask.value?.session.spaceId.value ?? (workbench.activeResource.value?.data.spaceId as string | null | undefined) ?? null),
@@ -333,7 +333,7 @@ const navigation = useDesktopNavigation({
   showSiteNotice: stores.siteFeed.show,
   getRun: api.localChat.runs.get,
   activateRunBranch: async (run) => {
-    const task = selectedTask.value
+    const task = workbench.readableTask.value
     if (task?.session.activeTaskId.value !== run.conversationId)
       return false
     return task.workspace.session.activeBranchId.value === run.branchId

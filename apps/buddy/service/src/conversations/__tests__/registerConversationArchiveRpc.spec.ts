@@ -10,6 +10,7 @@ import { createConversationArchiveRepository } from '../../storage/conversationA
 import { createConversationDeletionRepository } from '../../storage/conversationDeletionRepository'
 import { createConversationRepository } from '../../storage/conversationRepository'
 import { openBuddyDatabase } from '../../storage/database'
+import { BUDDY_SCHEMA_VERSION } from '../../storage/schema'
 import { ConversationArchiveService } from '../ConversationArchiveService'
 import { ConversationCleanupService } from '../ConversationCleanupService'
 import { ConversationLifecycleService } from '../ConversationLifecycleService'
@@ -120,10 +121,10 @@ describe('legacy conversation archive RPC', () => {
     expect(existsSync(archived)).toBe(true)
   })
 
-  it('archives, restores, saves policy and deletes through the local v44 runtime lifecycle', async () => {
+  it('archives, restores, saves policy and deletes through the local runtime lifecycle', async () => {
     const f = fixture()
     const directory = f.seed('task')
-    expect(f.database.prepare('PRAGMA user_version').get()!.user_version).toBe(44)
+    expect(f.database.prepare('PRAGMA user_version').get()!.user_version).toBe(BUDDY_SCHEMA_VERSION)
     const initial = f.target('task')
     await expect(f.invoke('archive', initial)).resolves.toBe(true)
     expect(existsSync(directory)).toBe(true)

@@ -46,6 +46,7 @@ describe('conversation history repositories', () => {
     add('edit', 'revised', 'user', 6)
     fork('again', 'edit', 7)
     add('again', 'revision', 'user', 8)
+    expect(conversations.listOutline(conversationId, 'again').map(item => item.id)).toEqual(['question', 'hidden', 'revision'])
     const versions = conversations.listBranches(conversationId, { navigation: true })
     expect(Object.fromEntries(versions.map(b => [b.id, b.navigation]))).toMatchObject({
       draft: { kind: 'empty' },
@@ -73,6 +74,7 @@ describe('conversation history repositories', () => {
     expect(stored.every(row => !JSON.parse(String(row.content_json)).phase)).toBe(true)
     const page = f.conversations.listTimelinePage('conversation', 'branch', { limit: 100 })
     expect(page.items.map(item => item.id)).toEqual(['goal', 'actor-comment', 'actor-tool', 'actor-final'])
+    expect(f.conversations.listOutline('conversation', 'branch').map(item => item.id)).toEqual(['goal', 'actor-final'])
     expect(page.items.flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.content] : [])).toEqual([
       { text: 'Checking', phase: 'commentary' },
       { text: 'Reading', phase: 'commentary' },

@@ -7,13 +7,13 @@ import { copyEventSnapshot } from '@buddy-shared/events/eventSnapshot'
 import { effectScope, watch } from 'vue'
 import { createUserQuestionInteractionState } from '@/modules/tasks'
 import { resourceKey } from '@/workbench/common/workbench'
-import { parseTaskResource, taskResource } from './taskResource'
+import { draftResource, parseTaskResource, taskResource } from './taskResource'
 
 interface TaskWorkspacePoolOptions {
   conversations: Pick<UseTaskCapabilityOptions['api']['localChat']['conversations'], 'get' | 'listBranches'>
-  index: { ensureConversation: (id: string) => Promise<void>, applyConversation: UseTaskCapabilityOptions['index']['data']['applyConversation'] }
+  index: Pick<UseTaskCapabilityOptions['index']['data'], 'applyConversation'>
   onDraftCommitted?: UseTaskCapabilityOptions['onDraftCommitted']
-  createTask: (options: Pick<UseTaskCapabilityOptions, 'initialTarget' | 'initialConversation' | 'questionInteraction' | 'onDraftCommitted'>) => TaskCapability
+  createTask: (options: Pick<UseTaskCapabilityOptions, 'initialTarget' | 'initialConversation' | 'questionInteraction' | 'onDraftCommitted' | 'prepareNewDraft'>) => TaskCapability
 }
 
 export interface TaskWorkspaceChange {
@@ -35,6 +35,7 @@ export class TaskWorkspacePool {
   readonly #preparing = new Set<{ key: string }>()
   readonly #loading = new Map<string, Promise<TaskCapability>>()
   readonly #adopt: (previous: ResourceRef, task: TaskCapability, resource: TaskWorkspaceResource) => void
+  readonly #newDrafts = new Set<string>()
   #disposed = false
   #retained: Set<string> | null = null
 
@@ -72,6 +73,17 @@ export class TaskWorkspacePool {
     return !this.#retained || this.#retained.has(key) || [...this.#preparing].some(reservation => reservation.key === key)
   }
 
+  async newDraft(spaceId: string | null, open: (resource: ReturnType<typeof draftResource>) => Promise<unknown>) {
+    const id = crypto.randomUUID()
+    this.#newDrafts.add(id)
+    try {
+      await open(draftResource(id, spaceId))
+    }
+    finally {
+      this.#newDrafts.delete(id)
+    }
+  }
+
   open(resource: ResourceRef): Promise<TaskCapability> {
     const target = parseTaskResource(copyEventSnapshot(resource))
     if (!target)
@@ -92,7 +104,8 @@ export class TaskWorkspacePool {
   }
 
   async #load(resource: TaskWorkspaceResource, current: () => boolean): Promise<TaskCapability> {
-    if (resource.scheme === 'draft')
+    const fresh = resource.scheme === 'draft' && this.#newDrafts.has(resource.id)
+    if (resource.scheme === 'draft' && !fresh)
       await this.prepareLayout()
     const conversation = resource.scheme === 'task' ? await this.#options.conversations.get(resource.id) : null
     if (!current() || (resource.scheme === 'task' && !conversation) || this.#disposed || conversation?.deletedAt || !this.#isRetained(resourceKey(resource)))
@@ -104,10 +117,8 @@ export class TaskWorkspacePool {
       if (!current() || !branches.some(branch => branch.id === requestedBranchId && branch.conversationId === conversation.id))
         throw new Error('TASK_BRANCH_UNAVAILABLE')
     }
-    if (conversation) {
-      await this.#options.index.ensureConversation(conversation.id)
-      this.#options.index.applyConversation(conversation)
-    }
+    if (conversation)
+      this.#options.index.applyConversation(conversation, false)
     if (!current() || this.#disposed || !this.#isRetained(resourceKey(resource)))
       throw new Error('TASK_UNAVAILABLE')
     const selected = conversation && branchId ? taskResource(conversation.id, branchId) : resource
@@ -130,6 +141,7 @@ export class TaskWorkspacePool {
     let currentResource = resource
     const task = scope.run(() => this.#options.createTask({
       questionInteraction: this.#questionInteraction,
+      prepareNewDraft: fresh ? this.prepareLayout : undefined,
       initialConversation: conversation,
       initialTarget: {
         draftKey: resource.scheme === 'draft' ? resource.id : undefined,
@@ -156,8 +168,8 @@ export class TaskWorkspacePool {
     const entry = { task, scope, ready: false, resource }
     this.#entries.set(resourceKey(resource), entry)
     try {
-      await task.initialize()
-      if (this.#disposed || this.#entries.get(resourceKey(currentResource))?.task !== task || task.workspace.restoration.state.value !== 'ready')
+      await task.initialize(conversation || fresh ? 'reading' : 'interactive')
+      if (this.#disposed || this.#entries.get(resourceKey(currentResource))?.task !== task || (!conversation && !fresh && task.workspace.restoration.state.value !== 'ready'))
         throw new Error('TASK_RESTORATION_FAILED')
       if (selectedKey !== resourceKey(currentResource) && this.#entries.has(selectedKey)) {
         const shared = (await reuse())!

@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ConversationHistoryQuery } from '../../../../shared/conversation/conversationHistoryApi'
 import { Buffer } from 'node:buffer'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createConversationRepository } from '../conversationRepository'
 import { openBuddyDatabase } from '../database'
 import { createRunRepository } from '../runRepository'
+import { resetTaskHistoryOrder, startHistoryBackfill, taskHistoryReady } from '../taskHistoryOrder'
 
 const databases: DatabaseSync[] = []
 const time = (minute: number) => new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString()
@@ -64,6 +65,27 @@ function fixture() {
 }
 
 describe('conversation activity time', () => {
+  it('keeps page cursors valid across backfill and includes concurrent user activity', async () => {
+    const f = fixture()
+    resetTaskHistoryOrder(f.database)
+    expect(taskHistoryReady(f.database)).toBe(false)
+    f.message('early-input', 20)
+    const query = { kind: 'search', query: 'task', limit: 1 } as const
+    const first = f.conversations.listHistory(query)
+    expect(first.items[0]?.conversation.id).toBe('old')
+    const stop = startHistoryBackfill(f.database, (error) => {
+      throw error
+    })
+    try {
+      await vi.waitFor(() => expect(taskHistoryReady(f.database)).toBe(true))
+      expect(f.conversations.listHistory(query)).toEqual(first)
+      expect(f.conversations.listHistory({ ...query, cursor: first.nextCursor! }).items.map(item => item.conversation.id)).toEqual(['new'])
+    }
+    finally {
+      stop()
+    }
+  })
+
   it.each(['completed', 'cancelled'] as const)('orders %s by the root terminal fact without rewriting metadata', (status) => {
     const f = fixture()
     f.message('input', 1)

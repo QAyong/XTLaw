@@ -9,6 +9,7 @@ import type { TaskIndexData } from './task-index/useTaskIndexData'
 import { readonly, shallowRef } from 'vue'
 
 interface TaskLifecycleOptions {
+  fresh?: boolean
   api: LocalChatApi
   activeConversation: Readonly<Ref<LocalConversation | null>>
   pinnedBranchId?: Readonly<Ref<string | null>>
@@ -34,11 +35,9 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
   let initialization: Promise<void> | null = null
   let runtimeRefresh: Promise<void> | null = null
 
-  function initialize(): Promise<void> {
-    if (initialization)
-      return initialization
-    initialization = loadInitialState()
-    return initialization
+  function initialize(mode: 'reading' | 'interactive' = 'interactive'): Promise<void> {
+    initialization ??= loadInitialState()
+    return mode === 'reading' ? initialization : initialization.then(() => initialLoad)
   }
 
   async function loadInitialState() {
@@ -46,28 +45,32 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     options.clearError()
     const navigation = options.session.generation()
     const modelSelection = JSON.stringify(options.taskModels.currentSelection())
-    try {
-      const navigationReady = options.taskIndex.initialize()
-      const [restored] = await Promise.all([
-        options.workspacePersistence.restore(navigationReady),
-        navigationReady.then(() => refreshConversationContent(navigation)).catch((error) => {
-          if (!isDisposed)
-            options.onError(error)
-        }),
-      ])
-      if (restored)
+    const navigationReady = options.taskIndex.initialize()
+    const branchReady = options.session.activeConversationId.value && !options.session.activeBranchId.value
+      ? navigationReady.then(() => selectBranch(navigation))
+      : Promise.resolve()
+    const restored = options.workspacePersistence.restore(Promise.all([navigationReady, branchReady])).then((success) => {
+      if (success)
         restoreConversationModel(navigation, modelSelection)
-    }
-    catch (error) {
+    }).catch((error) => {
       if (!isDisposed)
         options.onError(error)
+    })
+    const hasConversation = !!options.session.activeConversationId.value
+    const branches = hasConversation ? branchReady.then(() => refreshBranches(navigation)) : Promise.resolve()
+    const content = hasConversation
+      ? branchReady.then(() => refreshTimeline(navigation))
+      : options.fresh ? Promise.resolve() : restored
+    void Promise.allSettled([content, restored, branches]).then(() => {
+      if (!isDisposed)
+        hasCompletedInitialLoad.value = true
+      resolveInitialLoad()
+    })
+    try {
+      await content
     }
     finally {
       isLoading.value = false
-      if (!hasCompletedInitialLoad.value) {
-        hasCompletedInitialLoad.value = true
-        resolveInitialLoad()
-      }
     }
   }
 
@@ -105,16 +108,33 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     }
   }
 
-  async function refreshConversationContent(navigation: number) {
+  function selectBranch(navigation: number) {
+    if (!isDisposed && options.session.isCurrent(navigation) && options.session.activeConversationId.value) {
+      options.session.setActiveBranch(options.pinnedBranchId?.value
+        ?? options.activeConversation.value?.activeBranchId ?? options.session.activeBranchId.value)
+    }
+  }
+
+  async function refreshBranches(navigation: number) {
     if (isDisposed || !options.session.isCurrent(navigation) || !options.session.activeConversationId.value)
       return
-    const pinned = options.pinnedBranchId?.value
-    if (!pinned)
-      options.session.setActiveBranch(options.activeConversation.value?.activeBranchId ?? null)
-    await Promise.all([
-      options.refreshBranches(),
-      options.runSync.refreshActiveConversation({ waitForEvents: false }),
-    ])
+    try {
+      await options.refreshBranches()
+    }
+    catch (error) {
+      if (!isDisposed && options.session.isCurrent(navigation))
+        options.onError(error)
+    }
+  }
+
+  async function refreshTimeline(navigation: number) {
+    if (!isDisposed && options.session.isCurrent(navigation) && options.session.activeBranchId.value)
+      await options.runSync.refreshActiveConversation({ waitForEvents: false })
+  }
+
+  async function refreshConversationContent(navigation: number) {
+    selectBranch(navigation)
+    await Promise.all([refreshBranches(navigation), refreshTimeline(navigation)])
   }
 
   const sourceRevisions = new Map<string, number>()

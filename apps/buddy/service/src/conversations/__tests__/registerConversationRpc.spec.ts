@@ -249,6 +249,32 @@ describe('registerConversationRpc', () => {
     expect(conversations.listMessages('conversation-1', 'branch-1').map(message => message.id))
       .toEqual(['message-user', 'message-tool', 'message-assistant', 'public-child-answer'])
     expect(conversations.findMessageById('private-child-task')).toBeNull()
+    const append = database.prepare('INSERT INTO run_events(run_id,sequence,event_type,payload_json,created_at) VALUES (?,?,?,?,?)')
+    const presentation = { card: 'generic', description: null, argumentNames: [], output: 'tool details', truncated: false }
+    append.run(run.id, 1, 'tool.completed', JSON.stringify({ ...toolEvent.payload, presentation }), toolEvent.createdAt)
+    append.run(run.id, 2, 'output.produced', JSON.stringify(outputEvent.payload), outputEvent.createdAt)
+    append.run(run.id, 3, 'message.block.completed', JSON.stringify({ kind: 'reasoning', messageId: 'message-assistant', contentIndex: 0, content: 'reasoning details' }), outputEvent.createdAt)
+    append.run(run.id, 4, 'message.block.delta', JSON.stringify({ kind: 'reasoning', messageId: 'interrupted', contentIndex: 0, delta: ' ' }), outputEvent.createdAt)
+    append.run(run.id, 5, 'session.recovery.degraded', JSON.stringify({ missingAttachmentCount: 2 }), outputEvent.createdAt)
+    const outline = await harness.invoke('conversations.listOutline', { conversationId: run.conversationId, branchId: run.branchId })
+    expect(outline).toMatchObject([
+      { id: 'message-user', sender: { kind: 'user', deviceId: null, source: 'unknown' } },
+      { id: 'message-assistant', triggeringMessageId: 'message-user', sender: { kind: 'assistant' } },
+      { id: 'public-child-answer', triggeringMessageId: 'message-user', sender: { kind: 'assistant', actorId: actor.id } },
+    ])
+    const reading = await harness.invoke('conversations.listTimeline', { conversationId: run.conversationId, eventView: 'reading', limit: 2 })
+    expect(reading).toMatchObject({
+      eventWindows: [{ runId: run.id, throughSequence: 5, count: 5, summarized: true }],
+      items: [{ id: 'message-user' }, { id: 'message-assistant' }, { id: 'public-child-answer' }],
+      outputs: [{ runId: run.id, artifacts: [{ artifactId: 'artifact-1' }] }],
+      runEvents: [
+        { sequence: 1, detailDeferred: true, payload: { presentation: { card: 'generic', output: null } } },
+        { sequence: 3, detailDeferred: true, payload: { kind: 'reasoning', contentIndex: 0 } },
+        { sequence: 4, detailDeferred: true, payload: { kind: 'reasoning', messageId: 'interrupted' } },
+        { sequence: 5, type: 'session.recovery.degraded', payload: { missingAttachmentCount: 2 } },
+      ],
+    })
+    expect(JSON.stringify(reading)).not.toMatch(/tool details|reasoning details|Stored tool result/)
     database.prepare('UPDATE runs SET root_run_id = id WHERE id = ?').run(child.id)
     await expect(harness.invoke('conversations.listTimeline', { conversationId: 'conversation-1', limit: 2 })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
   })
@@ -278,6 +304,10 @@ it('reads archived details, models, members and usage without permitting writes 
   await expect(harness.invoke('conversations.listBranches', scope)).resolves.toMatchObject([{ id: 'archived-branch' }])
   await expect(harness.invoke('conversations.listMessages', scope)).resolves.toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: 'answer' })]) })
   await expect(harness.invoke('conversations.listTimeline', scope)).resolves.toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: 'answer' })]) })
+  const outlineScope = { ...scope, branchId: 'archived-branch' }
+  await expect(harness.invoke('conversations.listOutline', outlineScope)).resolves.toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'answer', text: 'Archived answer', triggeringMessageId: 'input' }),
+  ]))
   await expect(harness.invoke('conversations.listMembers', scope)).resolves.toMatchObject([{ actorId: 'default' }])
   await expect(harness.invoke('conversations.getModelControls', scope)).resolves.toMatchObject({ next: { actorId: 'default', isMember: true } })
   await expect(harness.invoke('conversations.getTree', scope)).resolves.toMatchObject({ nodes: expect.arrayContaining([expect.objectContaining({ runId: 'historical-run', metadata: expect.objectContaining({ usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 } }) })]) })
@@ -293,6 +323,7 @@ it('reads archived details, models, members and usage without permitting writes 
   conversations.markDeleted('archived', now)
   for (const method of ['get', 'listBranches', 'listMessages', 'listTimeline', 'listMembers', 'getModelControls', 'getTree'])
     await expect(harness.invoke(`conversations.${method}`, scope)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+  await expect(harness.invoke('conversations.listOutline', outlineScope)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
   await expect(harness.invoke('conversations.listTimeline', { ...scope, eventView: 'paged' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
   await expect(harness.invoke('conversations.getNodeDetail', { ...scope, kind: 'answer', runId: 'historical-run' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
 })

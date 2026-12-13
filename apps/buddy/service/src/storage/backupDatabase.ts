@@ -3,6 +3,7 @@ import type { BackupScope } from '../../../shared/storage/backupScope'
 import { storageError } from '../../../platform/storage/storageFiles'
 import { backupIdentityTables, backupMergeColumns, backupTables, backupTableScopes, databaseRowScope } from './backupDatabasePolicy'
 import { reconcileRestoredTaskState } from './restoreTaskState'
+import { resetTaskHistoryOrder } from './taskHistoryOrder'
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
 function columns(database: DatabaseSync, table: string) {
@@ -58,6 +59,8 @@ export function selectBackupDatabase(database: DatabaseSync, scopes: readonly Ba
     for (const table of tables) {
       database.exec(`DELETE FROM ${quote(table)} WHERE rowid NOT IN (SELECT id FROM temp.${quote(`keep_${table}`)}); DROP TABLE temp.${quote(`keep_${table}`)}`)
     }
+    if (tables.includes('task_history_order'))
+      resetTaskHistoryOrder(database)
     if (!scopes.includes('tasks'))
       database.exec('UPDATE conversation_branches SET forked_from_message_id = NULL')
     if (database.prepare('PRAGMA foreign_key_check').all().length)
@@ -76,6 +79,7 @@ export function mergeBackupDatabase(target: DatabaseSync, source: DatabaseSync, 
   const restoredProviders = new Set<string>()
   target.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE')
   try {
+    const targetTables = new Set(target.prepare('SELECT name FROM sqlite_master WHERE type = \'table\'').all().map(row => row.name))
     const triggers = target.prepare('SELECT name, sql FROM sqlite_master WHERE type = \'trigger\' AND (sql LIKE \'%AFTER %\' OR name IN (\'runs_require_active_conversation\', \'runs_retry_requires_active_conversation\'))').all()
     for (const trigger of triggers)
       target.exec(`DROP TRIGGER ${quote(String(trigger.name))}`)
@@ -118,6 +122,8 @@ export function mergeBackupDatabase(target: DatabaseSync, source: DatabaseSync, 
         }
       }
     }
+    if (targetTables.has('task_history_order'))
+      resetTaskHistoryOrder(target)
     for (const trigger of triggers)
       target.exec(String(trigger.sql))
     const invalidateProvider = target.prepare('DELETE FROM provider_resolution_checkpoints WHERE provider_id = ?')

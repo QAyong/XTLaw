@@ -253,6 +253,15 @@ export function createExecutionRepository(database: DatabaseSync) {
   }
 
   return {
+    waitingRunIds(conversationId: string): string[] {
+      return database.prepare(`SELECT r.id FROM runs r
+        JOIN execution_state e ON e.run_id = r.id JOIN runs root ON root.id = r.root_run_id
+        JOIN execution_state root_state ON root_state.run_id = root.id
+        JOIN conversations c ON c.id = r.conversation_id
+        WHERE r.conversation_id = ? AND r.status = 'running' AND e.phase = 'waiting' AND e.cancel_requested_at IS NULL
+          AND root.status IN ('queued', 'running') AND root_state.phase NOT IN ('closing', 'closed') AND root_state.cancel_requested_at IS NULL
+          AND c.deleted_at IS NULL`).all(conversationId).map(row => String(row.id))
+    },
     find,
     listAttachments,
     assertNoForwardFallback,

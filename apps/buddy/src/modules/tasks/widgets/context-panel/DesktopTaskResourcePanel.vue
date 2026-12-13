@@ -5,6 +5,7 @@ import type { TaskChatWorkspace } from '@/modules/tasks/contracts'
 import type { TaskContextTab } from '@/modules/tasks/model/context-panel/taskContextPanel'
 import type { TaskResourcePanel } from '@/modules/tasks/state/context-panel/useTaskResourcePanel'
 import type { WorkbenchView } from '@/workbench/common/workbench'
+import { WindowNew20Regular } from '@vicons/fluent'
 import { computed, onScopeDispose, shallowReactive, watchEffect } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { useFileOpening } from '@/modules/files'
@@ -12,9 +13,8 @@ import { resourceOpenTarget } from '@/modules/tasks/model/context-panel/resource
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
 import { contentWindows } from '@/platform/desktop/contentWindows'
 import ContentWindowScope from '@/platform/desktop/ContentWindowScope.vue'
-import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
-import { DetachWindowIcon } from '@/shared/ui/icon/windowTransferIcons'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
+import WorkbenchResourcePanelAction from '@/workbench/browser/WorkbenchResourcePanelAction.vue'
 import { presentContextTab } from './contextTabPresentation'
 import DesktopContextResourceGroup from './DesktopContextResourceGroup.vue'
 import DesktopFileSpacePicker from './DesktopFileSpacePicker.vue'
@@ -121,9 +121,14 @@ watchEffect(() => {
       <DesktopContextResourceGroup :data-browser-context-window="entry?.nativeName" data-workbench-context :group-id="id" :host-window="entry?.window ?? mainWindow" :tabs="tabs" :windows="windows" :browser-api="browserApi" :views="views" :can-select-file="canSelectFile" :panel="panel" :context="context" :language="language" :visible="!!entry || visible" :maximized="entry ? undefined : maximized" @toggle-maximize="emit('toggleMaximize')" @focus-tab="emit('focusTab', $event)">
         <template v-if="!entry" #header-actions="bindings">
           <slot name="header-actions" v-bind="bindings">
-            <button type="button" class="grid h-8 w-8 place-items-center rounded-icon border-0 bg-transparent p-0 text-muted hover:bg-hover disabled:opacity-40 ui-focus-ring" data-testid="context-window-detach-group" :disabled="!!bindings.detachGroup.disabledReason" :aria-label="t(bindings.detachGroup.empty ? 'desktop.context.detachPanel' : 'desktop.context.detachGroup')" :title="bindings.detachGroup.disabledReason || t(bindings.detachGroup.empty ? 'desktop.context.detachPanel' : 'desktop.context.detachGroup')" @click="bindings.detachGroup.run">
-              <DesktopIcon :component="DetachWindowIcon" />
-            </button>
+            <WorkbenchResourcePanelAction
+              :icon="WindowNew20Regular"
+              :label="t(bindings.detachGroup.empty ? 'desktop.context.detachPanel' : 'desktop.context.detachGroup')"
+              :disabled="!!bindings.detachGroup.disabledReason"
+              :disabled-reason="bindings.detachGroup.disabledReason"
+              data-testid="context-window-detach-group"
+              @click="bindings.detachGroup.run"
+            />
           </slot>
           <DesktopResourceOpenMenu :target="openTarget" :context="context" :language="language" />
         </template>

@@ -22,6 +22,7 @@ import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { ContentWindowPointerSensor } from './contentWindowPointerSensor'
 import { useResourcePanelMenu } from './useResourcePanelMenu'
 import WorkbenchLauncherIcon from './WorkbenchLauncherIcon.vue'
+import WorkbenchResourcePanelAction from './WorkbenchResourcePanelAction.vue'
 import WorkbenchResourcePanelTab from './WorkbenchResourcePanelTab.vue'
 
 const props = withDefaults(defineProps<{
@@ -251,14 +252,14 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
         </div>
       </ContentWindowPopover>
       <div v-if="maximized !== undefined || $slots.headerActions || $slots['header-actions']" class="desktop-task-context-panel__header-actions">
-        <ContentWindowTooltip v-if="maximized !== undefined" :delay="350">
-          <template #trigger>
-            <button class="desktop-task-context-panel__add desktop-task-context-panel__maximize" type="button" data-testid="context-panel-maximize" :aria-label="t(maximized ? 'desktop.context.restore' : 'desktop.context.maximize')" :aria-pressed="maximized" @click="emit('toggleMaximize')">
-              <DesktopIcon :component="maximized ? ArrowMinimize20Regular : ArrowMaximize20Regular" />
-            </button>
-          </template>
-          {{ t(maximized ? 'desktop.context.restore' : 'desktop.context.maximize') }}
-        </ContentWindowTooltip>
+        <WorkbenchResourcePanelAction
+          v-if="maximized !== undefined"
+          :icon="maximized ? ArrowMinimize20Regular : ArrowMaximize20Regular"
+          :label="t(maximized ? 'desktop.context.restore' : 'desktop.context.maximize')"
+          data-testid="context-panel-maximize"
+          :aria-pressed="maximized"
+          @click="emit('toggleMaximize')"
+        />
         <slot v-if="$slots.headerActions" name="headerActions" />
         <slot v-else name="header-actions" />
       </div>

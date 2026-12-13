@@ -7,7 +7,7 @@ import { Folder20Regular } from '@vicons/fluent'
 import { NDropdown, useMessage } from 'naive-ui'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
-import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
+import WorkbenchResourcePanelAction from '@/workbench/browser/WorkbenchResourcePanelAction.vue'
 
 const props = defineProps<{
   target: ResourceOpenTarget | null
@@ -79,15 +79,14 @@ async function execute(action: string) {
 
 <template>
   <NDropdown v-model:show="menuOpen" trigger="click" placement="bottom-end" size="small" :options="options" :disabled="!target || busy" @select="execute">
-    <button class="desktop-resource-open" :class="{ 'is-open': menuOpen }" type="button" data-testid="resource-open-menu" :disabled="!target || busy" :aria-label="t('desktop.context.openCurrentResource')" :title="t('desktop.context.openCurrentResource')" aria-haspopup="menu" :aria-expanded="menuOpen">
-      <DesktopIcon :component="Folder20Regular" />
-    </button>
+    <WorkbenchResourcePanelAction
+      :icon="Folder20Regular"
+      :label="t('desktop.context.openCurrentResource')"
+      :active="menuOpen"
+      :disabled="!target || busy"
+      data-testid="resource-open-menu"
+      aria-haspopup="menu"
+      :aria-expanded="menuOpen"
+    />
   </NDropdown>
 </template>
-
-<style scoped>
-.desktop-resource-open { display: grid; width: 2rem; height: 2rem; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--buddy-icon-button-radius); background: transparent; color: var(--buddy-text-secondary); cursor: pointer; }
-.desktop-resource-open:hover:not(:disabled), .desktop-resource-open.is-open { background: var(--buddy-state-hover); color: var(--buddy-text-strong); }
-.desktop-resource-open:disabled { color: var(--buddy-text-muted); cursor: default; }
-.desktop-resource-open:focus-visible { outline: 2px solid var(--buddy-focus-ring); outline-offset: -2px; }
-</style>

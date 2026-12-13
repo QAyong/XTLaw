@@ -166,7 +166,8 @@ it('places optional header actions to the right of maximize without moving the a
     expect(add.parentElement).toBe(element.querySelector('header'))
     expect(add.previousElementSibling?.classList.contains('desktop-task-context-panel__tabs-scroll')).toBe(true)
     const maximize = element.querySelector('[data-testid="context-panel-maximize"]')!
-    expect(maximize.nextElementSibling).toBe(element.querySelector('[data-test-open]'))
+    const actions = element.querySelector('.desktop-task-context-panel__header-actions')!
+    expect([...actions.querySelectorAll('button')]).toEqual([maximize, element.querySelector('[data-test-open]')])
   }
   finally {
     app.unmount()
@@ -192,8 +193,10 @@ it('adds maximize and restore without changing the add-tab placement', async () 
     const button = element.querySelector<HTMLButtonElement>('[data-testid="context-panel-maximize"]')!
     expect(add.parentElement).toBe(element.querySelector('header'))
     expect(add.previousElementSibling?.classList.contains('desktop-task-context-panel__tabs-scroll')).toBe(true)
-    expect(add.nextElementSibling).toBe(button.parentElement)
-    expect(button.parentElement?.classList.contains('desktop-task-context-panel__header-actions')).toBe(true)
+    const actions = button.closest('.desktop-task-context-panel__header-actions')
+    expect(actions).not.toBeNull()
+    expect(add.nextElementSibling).toBe(actions)
+    expect(button.hasAttribute('title')).toBe(false)
     expect(button.getAttribute('aria-pressed')).toBe('false')
     button.click()
     await nextTick()

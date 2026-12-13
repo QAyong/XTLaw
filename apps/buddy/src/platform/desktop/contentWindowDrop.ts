@@ -65,7 +65,7 @@ export function nearSourceStrip(origin: ContentDragOrigin, point: Point) {
 type DropMode = 'tear-off' | 'explicit'
 const blocked = '[aria-modal="true"], dialog, [role="dialog"], [role="menu"], .n-dropdown-menu, .n-modal-mask, [data-content-window-overlays]'
 
-function taskDrop(origin: ContentDragOrigin, host: ContentDragWindow, hit: Element, point: Point, same: boolean, mode: DropMode): ContentDragHit {
+function taskDrop(origin: ContentDragOrigin, host: ContentDragWindow, hit: Element, point: Point, same: boolean): ContentDragHit {
   const slot = same && origin.source.pinnedInsertion?.(point, hit)
   if (slot)
     return { type: 'pinned', point, slot }
@@ -76,10 +76,8 @@ function taskDrop(origin: ContentDragOrigin, host: ContentDragWindow, hit: Eleme
     return space ? { type: 'local', point, hit: space.element, commit: space.commit } : stay
   }
   const drop = nearestDropZone(hit)
-  if (drop?.zone.kind !== 'task')
+  if (drop?.zone.kind !== 'task' || drop.zone.newWindow)
     return stay
-  if (drop.zone.newWindow)
-    return mode === 'tear-off' && same && host.kind === 'main' ? { type: 'local', point, hit: drop.element, commit: () => origin.source.move(null, {}) } : stay
   const pane = drop.element.closest<HTMLElement>('[data-pane-id]')
   const paneId = pane?.dataset.paneId
   if (!pane || !paneId || (same && paneId === origin.paneId))
@@ -135,7 +133,7 @@ export function resolveContentDrop(origin: ContentDragOrigin, host: ContentDragW
     return { type: 'invalid' }
   const same = host.window === origin.host.window && !origin.liveDetached?.()
   return origin.source.kind === 'task'
-    ? taskDrop(origin, host, hit, point, same, mode)
+    ? taskDrop(origin, host, hit, point, same)
     : contextDrop(origin, host, hit, point, same, mode)
 }
 

@@ -449,26 +449,6 @@ it.each([
   expect(source.move.mock.calls).toEqual(valid ? [[null, { placement }]] : [])
 })
 
-it('offers a new window target inside the main window during task drags', async () => {
-  const { drag, source, pointer, send, tick } = fixture()
-  const zone = element(document, document.body, rect(120, 170, 80, 40))
-  onTestFinished(() => zone.remove())
-  vContentWindowDrop.mounted(zone, { value: { kind: 'task', newWindow: true } })
-  document.elementFromPoint = vi.fn(() => zone)
-  drag.start(pointer('pointerdown', -75, 50), { ...source, kind: 'task' })
-  expect(drag.showTaskDetach.value).toBe(false)
-  send('pointermove', 100, 268)
-  tick()
-  await flush()
-  tick()
-  expect(drag.showTaskDetach.value).toBe(true)
-  expect(zone.dataset.contentDropActive).toBe('')
-  send('pointerup', 100, 268)
-  await flush()
-  expect(source.move).toHaveBeenCalledExactlyOnceWith(null, {})
-  expect(drag.showTaskDetach.value).toBe(false)
-})
-
 it('routes one captured history gesture by its release point to a space, a pane, or a new window', async () => {
   const { drag, source, api, pointer, send, tick, handle, placement } = fixture()
   const history = element(document, document.body, rect(0, 0, 120, 220))

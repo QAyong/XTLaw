@@ -9,6 +9,13 @@ import { Emitter } from '../../../shared/events/Emitter'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
 import { withTransaction } from '../storage/database'
 
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    // 让出宏任务，使 chat.cancel 等 RPC 能在整批清理结束前被调度；unref 避免 timer 阻止进程退出。
+    setTimeout(resolve, 0).unref()
+  })
+}
+
 export class ConversationArchiveConflictError extends Error {
   readonly code: 'OBJECT_DELETED' | 'SOURCE_CHANGED'
 
@@ -168,6 +175,9 @@ export class ConversationArchiveService {
       catch (error) {
         this.#options.onError(error)
       }
+      if (this.#stopping)
+        break
+      await yieldToEventLoop()
     }
   }
 

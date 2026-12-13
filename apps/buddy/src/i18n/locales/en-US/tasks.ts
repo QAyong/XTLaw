@@ -236,6 +236,7 @@ export default {
   'desktop.context.browserShowFileInFolder': 'Open containing folder',
   'desktop.context.browserOpenDevTools': 'Open page developer tools',
   'desktop.context.browserStop': 'Stop loading',
+  'desktop.context.browserReturnControl': 'Return control',
   'desktop.context.browserTakeControl': 'Pause and take over',
   'desktop.context.browserTakingControl': 'Taking control…',
   'desktop.context.browserToolbar': 'Browser toolbar',

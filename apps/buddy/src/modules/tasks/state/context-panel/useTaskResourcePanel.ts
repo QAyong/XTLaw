@@ -51,7 +51,7 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   closeFiles?: (tabId: string) => Promise<boolean>
   revealOpenOfficeDocument?: (target: FileTarget, source?: ContextPanelSource) => boolean
   closeContextViews?: (tabIds: readonly string[], signal?: AbortSignal, windowId?: string) => Promise<boolean>
-  browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'navigate'> & Partial<Pick<DesktopBrowserApi, 'onDetachedPageClosed' | 'listDetachedSessions'>>
+  browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'navigate'> & Partial<Pick<DesktopBrowserApi, 'setManualTabTask' | 'onDetachedPageClosed' | 'listDetachedSessions'>>
 }
 
 // Office files open in a document plugin tab beside the file manager, so the file manager keeps its tree for browsing.

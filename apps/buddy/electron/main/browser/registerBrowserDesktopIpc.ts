@@ -10,11 +10,13 @@ import { browserClearDataInputSchema, browserClearDataResultSchema, browserDataS
 import {
   browserAttachGuestInputSchema,
   browserEnsureSessionInputSchema,
+  browserManualTabTaskInputSchema,
   browserMovePresentationInputSchema,
   browserNavigateInputSchema,
   browserOpenArtifactInputSchema,
   browserOpenFileInputSchema,
   browserPresentationInputSchema,
+  browserReturnControlInputSchema,
   browserSessionInputSchema,
   browserSetProfileModeInputSchema,
   browserSetSurfaceInputSchema,
@@ -260,6 +262,10 @@ export function registerBrowserDesktopIpc(
     takeHumanControl(host, sessionId)
     return desktopBrowserStateSchema.parse(await host.setProfileMode(sessionId, profileMode))
   })
+  handle(DESKTOP_IPC_CHANNELS.browserSetManualTabTask, (host, input) => {
+    const { sessionId, conversationId } = browserManualTabTaskInputSchema.parse(input)
+    host.setManualTabTask(sessionId, conversationId)
+  })
   handle(DESKTOP_IPC_CHANNELS.browserSetSurface, (host, input) => {
     host.setSurface(browserSetSurfaceInputSchema.parse(input))
   })
@@ -283,6 +289,11 @@ export function registerBrowserDesktopIpc(
       return false
     shell.showItemInFolder(path)
     return true
+  })
+  handle(DESKTOP_IPC_CHANNELS.browserReturnControl, (host, input) => {
+    const { sessionId, controlEpoch } = browserReturnControlInputSchema.parse(input)
+    requireWorkbenchSurface(sessionId)
+    return desktopBrowserStateSchema.parse(host.returnToAgent(sessionId, controlEpoch))
   })
   handle(DESKTOP_IPC_CHANNELS.browserTakeControl, (host, input) => {
     const { sessionId } = browserSessionInputSchema.parse(input)

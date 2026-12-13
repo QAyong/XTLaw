@@ -4,7 +4,7 @@ import type { TaskBrowserContextTab } from '../../model/context-panel/taskContex
 import type { BrowserToolbarBusyAction, BrowserToolbarMenuActionKey } from './browserToolbarMenu'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { DesktopBrowserGuestSurfaceHost } from '@/platform/browser/browserGuestSurface'
-import { Dismiss16Regular, Pause16Regular } from '@vicons/fluent'
+import { Dismiss16Regular, Pause16Regular, Play16Regular } from '@vicons/fluent'
 import { useMessage } from 'naive-ui'
 import { computed, shallowRef, toRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
@@ -39,6 +39,7 @@ const emit = defineEmits<{ presented: [tabId: string | null], detachTab: [] }>()
 const { t } = useBuddyI18n(() => props.language)
 const message = useMessage()
 const browserTab = toRef(() => props.tab)
+const controlBar = useTemplateRef<HTMLElement>('controlBar')
 const surfaceElement = useTemplateRef<HTMLElement>('surfaceElement')
 const presentations = computed(() => props.guestHost.presentations)
 const location = computed(() => props.state ? presentations.value?.location(props.state.sessionId) ?? 'main' : 'main')
@@ -56,6 +57,7 @@ const browserView = useBrowserContextSurface({
   sessionReady: (state, key) => props.sessionReady(state, key),
   guestHost: props.guestHost,
   surfaceElement,
+  controlBar,
 })
 const { address, openAddress, updateAddress } = useBrowserAddress(browserView.state, browserView.navigate)
 const browserState = browserView.state
@@ -139,11 +141,16 @@ function revealDownload(): void {
   void browserView.revealDownload()
 }
 const controlAnnouncement = shallowRef('')
-watch(() => browserState.value?.controller, (controller, previous) => {
-  if (controller === 'agent')
+const controlState = computed(() => browserState.value?.workState ?? (browserState.value?.controller === 'agent' ? 'working' : null))
+const paused = computed(() => controlState.value === 'user_controlled')
+const controlLabel = computed(() => paused.value ? t('desktop.context.browserReturnControl') : browserView.isTakingControl.value ? t('desktop.context.browserTakingControl') : t('desktop.context.browserTakeControl'))
+watch(controlState, (state, previous) => {
+  if (state === 'working')
     controlAnnouncement.value = t('desktop.context.browserAgentControlling')
-  else if (previous === 'agent')
+  else if (state === 'user_controlled' || (previous === 'working' && !browserState.value?.owner?.turn))
     controlAnnouncement.value = t('desktop.context.browserAgentPaused')
+  else
+    controlAnnouncement.value = ''
 })
 const busyAction = computed<BrowserToolbarBusyAction | null>(() => browserView.isSwitchingProfile.value
   ? 'profile'
@@ -206,7 +213,7 @@ function browserMenu(action: BrowserToolbarMenuActionKey) {
   <WorkbenchPanelContent v-else-if="browserTab">
     <template #toolbar>
       <div v-if="displayReady" class="relative min-w-0 flex-1" :inert="moving">
-        <DesktopBrowserToolbar :can-detach="canDetach" :responsive="responsive.active.value" :responsive-busy="responsive.busy.value" :picking="picker.picking.value" :pick-label="t('desktop.context.browserPickElement')" :pick-disabled="!selectionReferences || browserState?.status !== 'ready' || browserState?.controller === 'agent' || busyAction !== null" :address="address" :busy-action="busyAction" :language="language" :state="browserState" @back="browserView.goBack" @forward="browserView.goForward" @navigate="openAddress" @reload="browserView.reload" @stop="browserView.stop" @update:address="updateAddress" @menu="browserMenu" @zoom="setZoom" @pick="picker.toggle" />
+        <DesktopBrowserToolbar :can-detach="canDetach" :responsive="responsive.active.value" :responsive-busy="responsive.busy.value" :picking="picker.picking.value" :pick-label="t('desktop.context.browserPickElement')" :pick-disabled="!selectionReferences || browserState?.status !== 'ready' || controlState === 'working' || busyAction !== null" :address="address" :busy-action="busyAction" :language="language" :state="browserState" @back="browserView.goBack" @forward="browserView.goForward" @navigate="openAddress" @reload="browserView.reload" @stop="browserView.stop" @update:address="updateAddress" @menu="browserMenu" @zoom="setZoom" @pick="picker.toggle" />
         <DesktopBrowserLoadingBar :key="browserTab.id" :loading="browserView.isLoading.value" :failed="browserFailed" :language="language" />
       </div>
     </template>
@@ -243,33 +250,31 @@ function browserMenu(action: BrowserToolbarMenuActionKey) {
           <DesktopIcon aria-hidden="true" :component="Dismiss16Regular" />
         </button>
       </div>
-      <div
-        v-if="browserState?.controller === 'agent'"
-        class="desktop-browser-context-surface__control"
-        data-testid="browser-agent-control"
-      >
-        <span class="desktop-browser-context-surface__control-state">
-          <span class="desktop-browser-context-surface__control-indicator" aria-hidden="true" />
-          {{ t('desktop.context.browserAgentControlling') }}
-        </span>
-        <button
-          class="desktop-browser-context-surface__take-control"
-          data-testid="browser-take-control"
-          type="button"
-          :aria-label="t(browserView.isTakingControl.value
-            ? 'desktop.context.browserTakingControl'
-            : 'desktop.context.browserTakeControl')"
-          :aria-busy="browserView.isTakingControl.value"
-          :disabled="browserView.isTakingControl.value"
-          @click="browserView.takeControl"
+      <div v-if="controlState" class="desktop-browser-context-surface__control-anchor">
+        <div
+          ref="controlBar"
+          class="desktop-browser-context-surface__control"
+          data-testid="browser-agent-control"
         >
-          <DesktopIcon aria-hidden="true" :component="Pause16Regular" />
-          <span>
-            {{ t(browserView.isTakingControl.value
-              ? 'desktop.context.browserTakingControl'
-              : 'desktop.context.browserTakeControl') }}
+          <span class="desktop-browser-context-surface__control-state">
+            <span class="desktop-browser-context-surface__control-indicator" aria-hidden="true" />
+            {{ paused ? t('desktop.context.browserAgentPaused') : t('desktop.context.browserAgentControlling') }}
           </span>
-        </button>
+          <button
+            class="desktop-browser-context-surface__take-control"
+            :data-testid="paused ? 'browser-return-control' : 'browser-take-control'"
+            type="button"
+            :aria-label="controlLabel"
+            :aria-busy="browserView.isTakingControl.value"
+            :disabled="browserView.isTakingControl.value"
+            @click="browserView.takeControl"
+          >
+            <DesktopIcon aria-hidden="true" :component="paused ? Play16Regular : Pause16Regular" />
+            <span>
+              {{ controlLabel }}
+            </span>
+          </button>
+        </div>
       </div>
       <span
         class="desktop-browser-context-surface__announcement"
@@ -344,8 +349,15 @@ function browserMenu(action: BrowserToolbarMenuActionKey) {
   background: var(--buddy-surface-base);
 }
 
-.desktop-browser-context-surface__control {
+.desktop-browser-context-surface__control-anchor {
   position: relative;
+  flex: none;
+  height: 0;
+}
+
+.desktop-browser-context-surface__control {
+  position: absolute;
+  inset: 0 0 auto;
   z-index: 2;
   display: flex;
   min-width: 0;

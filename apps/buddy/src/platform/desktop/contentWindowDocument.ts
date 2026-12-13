@@ -17,13 +17,15 @@ export function prepareWindowDocument(child: Window, title: string) {
   return { shell, dispose: mirrorContentWindow(document, shell) }
 }
 
-export function prepareContentWindow(child: Window, kind: 'context' | 'task', id: string, title: string) {
+export function prepareContentWindow(child: Window, kind: 'context' | 'task', id: string, title: string, nativeFrame = false) {
   const { shell, dispose } = prepareWindowDocument(child, title)
   const doc = shell.ownerDocument
   shell.dataset.contentWindow = kind
   shell.dataset.contentWindowId = id
   const root = doc.createElement('div')
-  root.className = 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-1 border-solid border-border bg-canvas text-fg'
+  root.className = nativeFrame
+    ? 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas text-fg'
+    : 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-1 border-solid border-border bg-canvas text-fg'
   const overlay = doc.createElement('div')
   overlay.dataset.contentWindowOverlays = ''
   shell.append(root, overlay)

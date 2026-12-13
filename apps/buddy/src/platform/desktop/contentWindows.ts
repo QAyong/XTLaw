@@ -1,8 +1,10 @@
 import type { ContentWindowKind, ContentWindowOpenOptions, ContentWindowPlacement, DesktopWindowState, LexoraDesktopApi } from '@buddy-electron/shared/desktopApi'
 import type { Ref } from 'vue'
+import { resolveDesktopWindowControls } from '@buddy-electron/shared/desktopWindowControls'
 import { readonly, shallowReadonly, shallowRef } from 'vue'
 import { prepareContentWindow } from './contentWindowDocument'
 import { requireDesktopApi } from './desktopApi'
+import { loadDesktopAppInfo } from './desktopCapabilities'
 
 export interface ContentWindow {
   readonly id: string
@@ -134,12 +136,16 @@ export class ContentWindows {
     placement?: ContentWindowPlacement,
     options?: ContentWindowOpenOptions,
   ): Promise<ContentWindow> {
-    const name = await requireDesktopApi().contentWindows.reserve(kind, placement, options)
+    const [name, platform] = await Promise.all([
+      requireDesktopApi().contentWindows.reserve(kind, placement, options),
+      loadDesktopAppInfo().then(info => info.platform, () => null),
+    ])
     const child = window.open('about:blank', name)
     if (!child || child.closed)
       throw new Error('CONTENT_WINDOW_UNAVAILABLE')
     try {
-      const { root, overlay, dispose } = prepareContentWindow(child, kind, id, title)
+      const nativeFrame = platform !== null && resolveDesktopWindowControls(platform) !== 'custom'
+      const { root, overlay, dispose } = prepareContentWindow(child, kind, id, title, nativeFrame)
       const titleRef = shallowRef(title)
       const entry: ContentWindow = { id, kind, nativeName: name, window: child, root, overlay, title: readonly(titleRef) }
       this.#titles.set(entry, titleRef)

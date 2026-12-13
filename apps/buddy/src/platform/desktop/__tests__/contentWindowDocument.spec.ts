@@ -161,3 +161,18 @@ it('shares live theme and sheet updates until the last subscriber leaves, then s
   expect(second.doc.head.querySelector('style')!.textContent).toBe('.two{}')
   expect(third.doc.head.querySelector('style')!.textContent).toBe('.four{}')
 })
+
+it('omits the outer border for native-frame windows while keeping it for custom frames', () => {
+  const customFrame = document.body.appendChild(document.createElement('iframe'))
+  const nativeFrame = document.body.appendChild(document.createElement('iframe'))
+  const custom = prepareContentWindow(customFrame.contentWindow!, 'task', 'custom', 'Custom')
+  const native = prepareContentWindow(nativeFrame.contentWindow!, 'task', 'native', 'Native', true)
+  cleanup.push(() => {
+    custom.dispose()
+    native.dispose()
+    customFrame.remove()
+    nativeFrame.remove()
+  })
+  expect(custom.root.classList.contains('border-1')).toBe(true)
+  expect(native.root.classList.contains('border-1')).toBe(false)
+})

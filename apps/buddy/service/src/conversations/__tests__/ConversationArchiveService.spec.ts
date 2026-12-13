@@ -103,7 +103,7 @@ describe('conversation archive lifecycle', () => {
     f.conversations.markDeleted('legacy', '2026-10-01T00:00:00.000Z')
     await expect(f.service.deletePermanently({ conversationId: 'task', expectedRevision: f.conversations.findById('task')!.metadataRevision })).resolves.toBe(true)
     await f.lifecycle.settleDeletion('task').catch(() => {})
-    expect(f.repository.list({ kind: 'deleting' }).items).toMatchObject([{ id: 'task', deletionStatus: 'failed' }])
+    expect(f.repository.list({ kind: 'deleting' }).items).toMatchObject([{ id: 'task', deletionStatus: 'failed', errorCode: 'OPERATION_FAILED' }])
     expect(existsSync(directory)).toBe(true)
     fail = false
     await f.lifecycle.recover('legacy')
@@ -128,6 +128,30 @@ describe('conversation archive lifecycle', () => {
     await f.lifecycle.settleDeletion('legacy')
     expect(existsSync(legacy)).toBe(false)
     expect(existsSync(active)).toBe(true)
+    await f.service.dispose()
+    await f.lifecycle.dispose()
+  })
+
+  it.each(['shutdown', 'policy'])('stops before the next archive on %s', async (action) => {
+    const f = fixture()
+    const ids = ['expired-a', 'expired-b', 'expired-c']
+    const paths = ids.map(id => f.seed(id))
+    for (const id of ids) f.repository.archive(id, '2026-11-01T00:00:00.000Z')
+    f.service.setPolicy(7)
+    const first = Promise.withResolvers<void>()
+    f.lifecycle.onDidCleanup((event) => {
+      if (event.status === 'completed')
+        first.resolve()
+    })
+    const sweeping = f.service.sweep()
+    await first.promise
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (action === 'shutdown')
+      f.service.stopAccepting()
+    else
+      f.service.setPolicy(0)
+    await sweeping
+    expect(paths.map(existsSync)).toEqual([false, true, true])
     await f.service.dispose()
     await f.lifecycle.dispose()
   })

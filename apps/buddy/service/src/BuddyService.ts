@@ -1867,6 +1867,7 @@ export async function startBuddyService(
     return {
       startMaintenance: () => options.eventLog.startMaintenance({ isBusy }),
       async dispose() {
+        conversationArchive.stopAccepting()
         try {
           await options.eventLog.stopMaintenance()
         }
@@ -1877,6 +1878,7 @@ export async function startBuddyService(
       prepareIdleShutdown() {
         if (isBusy())
           return false
+        conversationArchive.stopAccepting()
         void options.eventLog.stopMaintenance().catch(() => record({ event: 'runtime.maintenance.stop_failed', level: 'error' }))
         void composerDraftService.dispose()
         void chatTurnService.dispose()

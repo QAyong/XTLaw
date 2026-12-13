@@ -10,6 +10,8 @@ export interface ConversationPurgeOptions {
   home: string
 }
 
+export class RecordedConversationPurgeError extends ConversationPurgeError {}
+
 export class ConversationPurgeService {
   private readonly paths: BuddyDataPaths
   private readonly repository: ConversationPurgeRepository
@@ -38,7 +40,7 @@ export class ConversationPurgeService {
     catch (error) {
       const code = error instanceof ConversationPurgeError ? error.code : 'CONVERSATION_PURGE_FAILED'
       this.deletion.failed(id, code, new Date().toISOString())
-      throw new ConversationPurgeError(code, { cause: error })
+      throw new RecordedConversationPurgeError(code, { cause: error })
     }
   }
 

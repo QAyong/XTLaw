@@ -114,6 +114,7 @@ const { authChallenge, language } = providerSettings
     <template #default="{ scrollElement }">
       <DesktopProviderDetail
         v-if="provider"
+        :key="providerId"
         :provider-id="providerId"
         :provider-settings="providerSettings"
         :scroll-element="scrollElement"

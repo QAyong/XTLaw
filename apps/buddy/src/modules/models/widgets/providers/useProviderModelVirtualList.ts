@@ -50,6 +50,17 @@ function measuredRowSize(
   return instance.itemSizeCache.get(key) ?? instance.options.estimateSize(index)
 }
 
+export function providerModelRange(range: Range, index?: number) {
+  const next = defaultRangeExtractor(range)
+  if (index === undefined)
+    return next
+  // Keep both Tab destinations mounted when focus is outside the viewport.
+  const retained = new Set(next)
+  for (let i = Math.max(0, index - 1); i <= Math.min(range.count - 1, index + 1); i++)
+    retained.add(i)
+  return [...retained].sort((left, right) => left - right)
+}
+
 export function useProviderModelVirtualList(options: {
   enabled: () => boolean
   scrollElement: () => HTMLElement | null
@@ -79,11 +90,7 @@ export function useProviderModelVirtualList(options: {
       measureElement: measuredRowSize,
       overscan: OVERSCAN,
       rangeExtractor: (range: Range) => {
-        const next = defaultRangeExtractor(range)
-        const index = focused === null ? undefined : indexes.value.get(focused)
-        if (index === undefined || next.includes(index))
-          return next
-        return [...next, index].sort((left, right) => left - right)
+        return providerModelRange(range, focused === null ? undefined : indexes.value.get(focused))
       },
       scrollMargin: scrollMargin.value,
     }

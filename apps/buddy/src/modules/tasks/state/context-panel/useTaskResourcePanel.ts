@@ -62,6 +62,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   let canOpenInGroup: (tab: TaskContextTab, groupId: string) => boolean = () => true
   const taskContext = useTaskContextPanel({
     ...options,
+    findBrowserTab,
     focusContextGroup: id => focusWindow(id),
     canOpenInGroup: (tab, groupId) => canOpenInGroup(tab, groupId),
   })
@@ -121,6 +122,9 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   let disposed = false
   const browserSessions = useTaskBrowserSessions({ ...options, context: taskContext, closingTabs })
   const { browserStates, updateBrowserState, retainBrowserSession, ensureBrowserSession } = browserSessions
+  function findBrowserTab(sessionId: string) {
+    return Object.entries(browserStates.value).find(([, state]) => state.sessionId === sessionId)?.[0]
+  }
   const activeBrowserState = computed(() => {
     const tab = taskContext.activeTab.value
     return tab?.kind === 'browser' ? browserStates.value[tab.id] ?? null : null

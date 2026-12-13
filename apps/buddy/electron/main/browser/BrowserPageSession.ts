@@ -124,6 +124,21 @@ const HUMAN_ACTION_TTL_MS = 1_000
 
 export class BrowserPageSession {
   manualTaskId?: string
+  manualClaim?: { conversationId: string, owner: BrowserPageOwner }
+
+  get owner() {
+    return this.state.owner ?? this.manualClaim?.owner
+  }
+
+  get conversationId() {
+    return this.manualClaim?.conversationId ?? this.state.conversationId
+  }
+
+  runtimeState(): DesktopBrowserState {
+    const state = snapshot(this.state)
+    return this.manualClaim ? { ...state, ...this.manualClaim } : state
+  }
+
   readonly tabId: string
   readonly pendingRequests = new Set<Promise<void>>()
   readonly networkAuthorization = new BrowserNetworkAuthorization()
@@ -141,6 +156,7 @@ export class BrowserPageSession {
   readonly #destroyedPages = new WeakSet<BrowserPage>()
   #backgroundThrottling = true
   documentVersion = 0
+  locationRevision = 0
   elementPicker: BrowserElementPicker | null = null
   #activeDownloads = new Set<BrowserDownloadItem>()
   #noticeSequence = 0
@@ -829,6 +845,8 @@ export class BrowserPageSession {
         }
         const previousUrl = this.state.url
         const nextUrl = normalizeBrowserUrl(url)
+        if (previousUrl !== nextUrl)
+          this.locationRevision += 1
         if (!nextUrl || !sameDocumentPath(previousUrl, nextUrl)) {
           this.invalidateElementReferences()
           this.semanticDriver?.invalidateDocument()

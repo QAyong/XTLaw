@@ -103,7 +103,7 @@ export class BuddyDefinitionResolver {
       kind: buddy.kind,
       name: buddy.name,
       description: buddy.description,
-      revision: buddy.revision,
+      revision: buddy.executionRevision ?? buddy.revision,
       settings: {
         ...buddy.settings,
         limits: { fileAccess: input.fileAccessLimit === 'read_only' ? 'read_only' : buddy.settings.limits.fileAccess },
@@ -122,7 +122,7 @@ export class BuddyDefinitionResolver {
 
   #validateCaptured(input: ResolveBuddyDefinitionInput, definition: BuddyExecutionDefinition, memberModelSelection: InteractiveModelSelection | null) {
     const current = this.options.buddies.get(definition.id)
-    if (current.revision !== definition.revision)
+    if ((current.executionRevision ?? current.revision) !== definition.revision)
       throw new BuddyServiceError('BUDDY_CONFLICT')
     for (const id of definition.settings.npcTeamEnabled ? definition.settings.npcIds : []) {
       const npc = this.options.buddies.get(id)

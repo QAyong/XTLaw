@@ -73,17 +73,25 @@ test('onboarding keeps one upload slot and preserves saved profile when setup is
   await screen.getByLabel('伙伴名称', { exact: true }).fill('同行')
   await screen.getByRole('button', { name: '下一步', exact: true }).click()
   await expect(screen.getByRole('heading', { name: '让伙伴开始思考' })).toBeVisible()
-  const profile = await page.evaluate(async () => {
-    const catalog = await window.lexoraDesktop.localChat.buddies.list()
-    return catalog.buddies.find(buddy => buddy.id === catalog.defaultBuddyId)
+  const { summary, profile } = await page.evaluate(async () => {
+    const api = window.lexoraDesktop.localChat.buddies
+    const catalog = await api.list()
+    return { summary: catalog.buddies.find(buddy => buddy.id === catalog.defaultBuddyId), profile: await api.get(catalog.defaultBuddyId) }
   })
+  expect(summary.avatar).toMatch(/^image:[a-f0-9]{64}$/)
+  expect(summary.avatar).toBe(profile.avatar)
+  expect(summary).not.toHaveProperty('customAvatars')
+  expect(summary.settings).not.toHaveProperty('instructions')
   expect(profile.customAvatars).toHaveLength(1)
   expect(profile.avatar).toBe(profile.customAvatars[0])
   await instance.stop()
   ;({ page } = await instance.launch())
   screen = page.getByTestId('desktop-onboarding')
   await expect(screen.getByLabel('伙伴名称', { exact: true })).toHaveValue('同行')
-  await expect(screen.getByRole('button', { name: '自定义', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const custom = screen.getByRole('button', { name: '自定义', exact: true })
+  await expect(custom).toHaveAttribute('aria-pressed', 'true')
+  await expect(custom.locator('img')).toHaveAttribute('src', `xtlaw-avatar://image/${profile.avatar.slice(6)}`)
+  await expect.poll(() => custom.locator('img').evaluate(image => image.naturalWidth)).toBe(256)
   await page.evaluate(async () => {
     const api = window.lexoraDesktop.localChat.buddies
     const catalog = await api.list()

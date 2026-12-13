@@ -56,12 +56,16 @@ it('edits through the registered tools, hides avatar bytes and preserves concurr
   }
   const updated = await f.call('update', { buddyId: 'default', expectedRevision: f.initial.revision, name: '小海', avatarPath: 'avatar.png' })
   expect(updated.details).toEqual({ ok: true })
-  expect(service.get('default')).toMatchObject({ name: '小海', revision: f.initial.revision + 1, avatar: expect.stringMatching(/^data:image\/png;base64,/) })
+  expect(service.get('default')).toMatchObject({ name: '小海', revision: f.initial.revision + 1, avatar: expect.stringMatching(/^image:[a-f0-9]{64}$/) })
   const avatar = service.get('default').avatar!
+  expect(service.readAvatar(avatar)?.mimeType).toBe('image/png')
   expect(service.get('default').customAvatars).toEqual([avatar])
   const snapshot = await f.call('get', { buddyId: 'default' })
   expect(JSON.stringify(snapshot)).toContain('hasCustomAvatar')
-  for (const result of [updated, snapshot, await f.call('list', {})]) {
+  const list = await f.call('list', {})
+  expect(JSON.stringify(list)).not.toContain('base64')
+  expect(JSON.stringify(list)).not.toContain('instructions')
+  for (const result of [updated, snapshot]) {
     expect(JSON.stringify(result)).toContain('customAvatarCount')
     expect(JSON.stringify(result)).not.toContain('base64')
     expect(JSON.stringify(result)).not.toContain('customAvatars')

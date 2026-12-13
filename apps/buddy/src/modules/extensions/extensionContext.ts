@@ -1,4 +1,4 @@
-import type { LocalBuddy } from '@buddy-shared/buddies/buddyApi'
+import type { BuddySummary } from '@buddy-shared/buddies/buddyApi'
 import type { LocalConnector } from '@buddy-shared/connectors/connectorApi'
 import type { WorkbenchContextSnapshot } from '@buddy-shared/workbench/workbenchContext'
 import type { Ref } from 'vue'
@@ -30,7 +30,7 @@ export interface ExtensionContext {
   /** Where the connectors and sub-agents that market packages added stand now, so cards can say what still needs setting up. */
   capabilityStatus?: {
     connectors: Readonly<Ref<readonly LocalConnector[]>>
-    buddies: Readonly<Ref<readonly LocalBuddy[]>>
+    buddies: Readonly<Ref<readonly BuddySummary[]>>
     defaultBuddyId: Readonly<Ref<string | null>>
     loadConnectors: () => unknown
   }

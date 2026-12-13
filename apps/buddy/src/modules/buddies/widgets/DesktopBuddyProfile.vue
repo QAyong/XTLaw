@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { buddySettingsSchema } from '@buddy-shared/buddies/buddySettings'
 import { NAlert, NButton, NModal, NScrollbar, NSkeleton, NSwitch, NTooltip, useMessage } from 'naive-ui'
-import { computed, onScopeDispose, shallowRef } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useDesktopUi } from '@/shared/ui/desktopUiContext'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
@@ -15,6 +15,7 @@ import BuddyProfileDialog from './BuddyProfileDialog.vue'
 import BuddySettingsEditor from './BuddySettingsEditor.vue'
 
 const props = defineProps<{ buddyId: string }>()
+const emit = defineEmits<{ draftChange: [changed: boolean] }>()
 const { api, ready } = useBuddiesContext()
 const { language } = useDesktopUi()
 const labels = computed(() => buddyLabels(language.value))
@@ -27,6 +28,8 @@ onScopeDispose(() => disposed = true)
 const { settings, busy: saving, error: settingsError, changed, save, reset } = useBuddySettings(buddy)
 const valid = computed(() => buddySettingsSchema.safeParse(settings.value).success)
 const disabled = computed(() => !ready.value || busy.value || saving.value || !buddy.value || !!buddy.value.deletedAt)
+
+watch(changed, value => emit('draftChange', value), { immediate: true })
 
 function canLeave() {
   if (!changed.value)
@@ -93,7 +96,7 @@ async function profileSaved() {
                   class="buddy-icon-button buddy-profile-header__remove"
                   quaternary
                   size="small"
-                  :disabled="disabled || isDefault"
+                  :disabled="disabled || isDefault || changed"
                   :aria-label="labels.delete"
                   @click="request('delete')"
                 >
@@ -106,14 +109,14 @@ async function profileSaved() {
                 </NButton>
               </span>
             </template>
-            {{ isDefault ? labels.defaultDeleteHint : labels.delete }}
+            {{ isDefault ? labels.defaultDeleteHint : changed ? labels.saveOrDiscard : labels.delete }}
           </NTooltip>
         </div>
 
         <span class="w-px h-[14px] bg-border" aria-hidden="true" />
 
         <div class="flex items-center gap-2" data-testid="buddy-settings-actions">
-          <NButton v-if="changed || settingsError" size="tiny" quaternary :disabled="disabled" @click="reset()">
+          <NButton v-if="changed || settingsError" size="tiny" quaternary :disabled="busy || saving" @click="reset()">
             {{ labels.discard }}
           </NButton>
           <NButton class="buddy-settings-save" size="tiny" type="primary" :disabled="disabled || !changed || !valid" :loading="saving" @click="saveSettings">

@@ -44,6 +44,8 @@ import { BUDDY_V41_USER_QUESTIONS_SCHEMA_SQL } from './migrations/v41UserQuestio
 import { BUDDY_V42_CONVERSATION_ARCHIVE_SCHEMA_SQL } from './migrations/v42ConversationArchive'
 import { BUDDY_V46_TASK_HISTORY_SQL } from './migrations/v46TaskHistory'
 import { BUDDY_V47_TASK_ACTIVITY_SQL } from './migrations/v47TaskActivity'
+import { BUDDY_V48_AVATAR_IMAGES_SQL } from './migrations/v48BuddyAvatarImages'
+import { BUDDY_V49_EXECUTION_REVISION_SQL } from './migrations/v49BuddyExecutionRevision'
 
 export interface BuddySchemaMigration {
   foreignKeys?: 'off'
@@ -51,7 +53,7 @@ export interface BuddySchemaMigration {
   version: number
 }
 
-export const BUDDY_SCHEMA_VERSION = 49 as const
+export const BUDDY_SCHEMA_VERSION = 51 as const
 
 export const BUDDY_SCHEMA_MIGRATIONS: readonly BuddySchemaMigration[] = [
   { sql: BUDDY_V1_INITIAL_SCHEMA_SQL, version: 1 },
@@ -109,4 +111,6 @@ export const BUDDY_SCHEMA_MIGRATIONS: readonly BuddySchemaMigration[] = [
   // Reserve local 45–47 for the skipped upstream v43–45. Future ports need forward migrations.
   { sql: BUDDY_V46_TASK_HISTORY_SQL, version: 48 },
   { sql: BUDDY_V47_TASK_ACTIVITY_SQL, version: 49 },
+  { sql: BUDDY_V48_AVATAR_IMAGES_SQL, version: 50 },
+  { sql: BUDDY_V49_EXECUTION_REVISION_SQL, version: 51 },
 ]

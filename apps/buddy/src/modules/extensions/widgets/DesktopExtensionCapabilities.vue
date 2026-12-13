@@ -23,7 +23,7 @@ const subagents = computed(() => props.manifest.contributes.subagents.map((subag
   const id = marketSubagentId(props.manifest.id, subagent.id)
   const row = capabilityStatus?.buddies.value.find(item => item.id === id)
   const actor = capabilityStatus?.buddies.value.find(item => item.id === capabilityStatus?.defaultBuddyId.value)
-  const state = !row ? 'removed' : actor?.settings.npcIds.includes(id) ? 'delegated' : 'idle'
+  const state = !row ? 'removed' : actor?.settings.npcIds?.includes(id) ? 'delegated' : 'idle'
   return { id, name: subagent.name, buddyId: row?.id, label: state === 'removed' ? labels.value.setupRemoved : state === 'delegated' ? labels.value.delegated : labels.value.notDelegated, type: state === 'delegated' ? 'success' as const : 'default' as const }
 }))
 onMounted(() => void capabilityStatus?.loadConnectors())

@@ -13,7 +13,7 @@ import { isExecutionProfileWithin } from '../../../shared/permissions/executionP
 import { buddyExecutionDefinitionSchema } from '../buddies/BuddyExecutionDefinition'
 import { freezeConversationMemberModel } from './conversationMemberRepository'
 import { createConversationPublicationRepository } from './conversationPublicationRepository'
-import { withTransaction } from './database'
+import { buddyExecutionColumn, withTransaction } from './database'
 import { createExecutionPublicContext } from './executionPublicContext'
 import { createExecutionWorkRepository } from './executionWorkRepository'
 import { createRunInputRepository } from './runInputRepository'
@@ -92,6 +92,7 @@ export function executionFence(record: ExecutionStateRecord, root: ExecutionStat
 }
 
 export function createExecutionRepository(database: DatabaseSync) {
+  const executionColumn = buddyExecutionColumn(database)
   const runs = createRunRepository(database)
   const threads = createThreadBindingRepository(database)
   const inputs = createRunInputRepository(database)
@@ -361,7 +362,7 @@ export function createExecutionRepository(database: DatabaseSync) {
         if (listTree(root.run.id).length - 1 >= MAX_CHILD_ATTEMPTS_PER_ROOT)
           throw new ExecutionAdmissionError('budget_exceeded')
         const snapshot = buddyExecutionDefinitionSchema.parse(input.run.actorSnapshot)
-        const target = database.prepare('SELECT kind, revision, enabled, deleted_at, settings_json FROM buddies WHERE id = ?').get(input.run.buddyId)
+        const target = database.prepare(`SELECT kind, ${executionColumn} AS revision, enabled, deleted_at, settings_json FROM buddies WHERE id = ?`).get(input.run.buddyId)
         if (!target || target.enabled !== 1 || target.deleted_at !== null || target.revision !== snapshot.revision
           || target.kind !== snapshot.kind || JSON.stringify(buddySettingsSchema.parse(JSON.parse(target.settings_json as string))) !== JSON.stringify(snapshot.settings) || snapshot.id !== input.run.buddyId
           || input.run.provider !== snapshot.model.providerId || input.run.model !== snapshot.model.modelId

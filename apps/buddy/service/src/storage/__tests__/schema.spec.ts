@@ -326,9 +326,14 @@ describe('buddy schema', { timeout: MIGRATION_TEST_TIMEOUT }, () => {
 
     const migrated = openBuddyDatabase({ databasePath })
     const after = migrated.prepare('SELECT * FROM buddies ORDER BY id').all()
-    expect(after.map(({ custom_avatars_json: gallery, ...profile }) => {
-      expect(JSON.parse(gallery as string)).toEqual(profile.avatar ? [avatar] : [])
-      return profile
+    const images = migrated.prepare('SELECT id, mime_type, hex(bytes) AS raw FROM buddy_avatar_images').all()
+    expect(images).toEqual([{ id: expect.stringMatching(/^image:[a-f0-9]{64}$/), mime_type: 'image/png', raw: '000000' }])
+    expect(after.map(({ custom_avatars_json: gallery, execution_revision: executionRevision, ...profile }) => {
+      expect(executionRevision).toBe(profile.revision)
+      expect(JSON.parse(gallery as string)).toEqual(profile.avatar ? [images[0]!.id] : [])
+      if (profile.avatar)
+        expect(profile.avatar).toBe(images[0]!.id)
+      return { ...profile, avatar: profile.avatar ? avatar : null }
     })).toEqual(before)
     expect(migrated.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
     expect(migrated.prepare('PRAGMA foreign_key_check').all()).toEqual([])

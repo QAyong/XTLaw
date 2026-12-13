@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { LocalBuddy } from '@buddy-shared/buddies/buddyApi'
+import type { BuddySummary } from '@buddy-shared/buddies/buddyApi'
+import { isBuddyNpcBindable } from '@buddy-shared/buddies/buddyAvailability'
 import {
   CheckmarkCircle20Filled,
   Dismiss20Regular,
@@ -21,7 +22,7 @@ import BuddyAvatar from './BuddyAvatar.vue'
 
 const props = defineProps<{
   show: boolean
-  buddies: readonly LocalBuddy[]
+  buddies: readonly BuddySummary[]
   selectedIds: readonly string[]
   disabled: boolean
 }>()
@@ -44,7 +45,8 @@ watch(() => props.show, (open) => {
 })
 
 const candidates = computed(() =>
-  props.buddies.filter(b => b.kind === 'npc' && !b.deletedAt),
+  props.buddies.filter(buddy => isBuddyNpcBindable(buddy)
+    || (buddy.kind === 'npc' && props.selectedIds.includes(buddy.id))),
 )
 
 const filteredCandidates = computed(() => {
@@ -148,10 +150,10 @@ function confirm() {
                     </div>
                     <div class="mt-1 flex items-center gap-1.5 flex-wrap">
                       <NTag size="tiny" :bordered="false" class="uppercase text-[10px]">
-                        {{ npc.settings.model ? npc.settings.model.modelId : labels.preferredModel }}
+                        {{ npc.settings.model ? npc.settings.model.modelId : labels.npcModelDefault }}
                       </NTag>
-                      <span v-if="npc.settings.tools.mode === 'selected'" class="text-[11px] text-muted">
-                        {{ npc.settings.tools.ids.length }} {{ labels.tools }}
+                      <span v-if="npc.settings.selectedToolCount !== undefined" class="text-[11px] text-muted">
+                        {{ labels.toolCount(npc.settings.selectedToolCount) }}
                       </span>
                     </div>
                   </div>
@@ -195,7 +197,7 @@ function confirm() {
           </span>
         </div>
         <div class="flex items-center gap-2">
-          <NButton size="small" :disabled="disabled" @click="emit('update:show', false)">
+          <NButton size="small" @click="emit('update:show', false)">
             <template #icon>
               <DesktopIcon :component="Dismiss20Regular" />
             </template>

@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { BackupScope } from '../../../shared/storage/backupScope'
 import { storageError } from '../../../platform/storage/storageFiles'
 import { backupIdentityTables, backupMergeColumns, backupTables, backupTableScopes, databaseRowScope } from './backupDatabasePolicy'
+import { pruneBuddyAvatars } from './buddyAvatarImages'
 import { reconcileRestoredTaskState } from './restoreTaskState'
 import { resetTaskHistoryOrder } from './taskHistoryOrder'
 
@@ -43,6 +44,11 @@ export function selectBackupDatabase(database: DatabaseSync, scopes: readonly Ba
         added += Number(database.prepare(`INSERT OR IGNORE INTO temp.keep_buddies SELECT parent.rowid FROM buddies parent JOIN ${quote(table!)} child ON child.${quote(field!)} = parent.id JOIN temp.${quote(`keep_${table}`)} kept ON kept.id = child.rowid`).run().changes)
       }
       added += Number(database.prepare(`INSERT OR IGNORE INTO temp.keep_buddies SELECT parent.rowid FROM buddies parent JOIN buddies child JOIN temp.keep_buddies kept ON kept.id = child.rowid JOIN json_each(child.settings_json, '$.npcIds') npc ON npc.value = parent.id`).run().changes)
+      if (tables.includes('buddy_avatar_images') && !scopes.includes('buddies')) {
+        added += Number(database.prepare(`INSERT OR IGNORE INTO temp.keep_buddy_avatar_images
+          SELECT image.rowid FROM buddies b JOIN temp.keep_buddies kept ON kept.id = b.rowid
+          JOIN json_each(b.custom_avatars_json) item JOIN buddy_avatar_images image ON image.id = item.value`).run().changes)
+      }
       for (const table of tables) {
         const relations = database.prepare(`PRAGMA foreign_key_list(${quote(table)})`).all() as { id: number, seq: number, table: string, from: string, to: string | null }[]
         for (const id of new Set(relations.map(item => item.id))) {
@@ -122,6 +128,8 @@ export function mergeBackupDatabase(target: DatabaseSync, source: DatabaseSync, 
         }
       }
     }
+    if (targetTables.has('buddy_avatar_images'))
+      pruneBuddyAvatars(target)
     if (targetTables.has('task_history_order'))
       resetTaskHistoryOrder(target)
     for (const trigger of triggers)

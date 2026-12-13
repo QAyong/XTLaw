@@ -61,9 +61,6 @@ const toolTags = computed(() => {
 
 function updateToolMode(mode: 'all' | 'selected' | 'none') {
   if (mode === 'selected') {
-    const existingIds = settings.value.tools.mode === 'selected' ? settings.value.tools.ids : []
-    const initialIds = existingIds.length ? existingIds : toolCatalog.value.map(t => t.id)
-    settings.value.tools = { mode: 'selected', ids: initialIds }
     showToolDialog.value = true
   }
   else {
@@ -72,9 +69,14 @@ function updateToolMode(mode: 'all' | 'selected' | 'none') {
 }
 
 // The dialog lists single tools, so a connector-wide id is shown as the tools it covers; saving writes them out one by one.
-const dialogSelectedIds = computed(() => settings.value.tools.mode === 'selected'
-  ? [...new Set([...settings.value.tools.ids.filter(id => connectorOfToolsId(id) === null), ...selectedTools.value.map(tool => tool.id)])]
-  : [])
+const dialogSelectedIds = computed(() => {
+  const tools = settings.value.tools
+  if (tools.mode === 'all')
+    return toolCatalog.value.map(tool => tool.id)
+  if (tools.mode === 'none')
+    return []
+  return [...new Set([...tools.ids.filter(id => connectorOfToolsId(id) === null), ...selectedTools.value.map(tool => tool.id)])]
+})
 
 function onSaveTools(ids: string[]) {
   if (!ids.length)
@@ -82,6 +84,14 @@ function onSaveTools(ids: string[]) {
   else
     settings.value.tools = { mode: 'selected', ids }
 }
+
+const initialSkills = computed(() => {
+  const skills = settings.value.skills
+  if (skills.mode !== 'all')
+    return skills.mode === 'selected' ? skills.ids : []
+  const available = skillCatalog.value.filter(skill => skill.status === 'available').map(skill => skill.id)
+  return [...new Set([...available, ...settings.value.requiredSkills])]
+})
 
 const skillSummary = computed(() => {
   if (settings.value.skills.mode === 'all')
@@ -103,9 +113,6 @@ const skillTags = computed(() => {
 
 function updateSkillMode(mode: 'all' | 'selected' | 'none') {
   if (mode === 'selected') {
-    const existingIds = settings.value.skills.mode === 'selected' ? settings.value.skills.ids : []
-    const initialIds = existingIds.length ? existingIds : skillCatalog.value.filter(s => s.status === 'available').map(s => s.id)
-    settings.value.skills = { mode: 'selected', ids: initialIds }
     showSkillDialog.value = true
   }
   else {
@@ -116,19 +123,8 @@ function updateSkillMode(mode: 'all' | 'selected' | 'none') {
 }
 
 function onSaveSkills(selectedIds: string[], requiredIds: string[]) {
-  if (settings.value.skills.mode === 'all') {
-    settings.value.requiredSkills = requiredIds
-  }
-  else {
-    if (!selectedIds.length) {
-      settings.value.skills = { mode: 'none' }
-      settings.value.requiredSkills = []
-    }
-    else {
-      settings.value.skills = { mode: 'selected', ids: selectedIds }
-      settings.value.requiredSkills = requiredIds.filter(id => selectedIds.includes(id))
-    }
-  }
+  settings.value.skills = selectedIds.length ? { mode: 'selected', ids: selectedIds } : { mode: 'none' }
+  settings.value.requiredSkills = requiredIds.filter(id => selectedIds.includes(id))
 }
 </script>
 
@@ -226,7 +222,7 @@ function onSaveSkills(selectedIds: string[], requiredIds: string[]) {
     <BuddySkillSelectionDialog
       v-model:show="showSkillDialog"
       :skill-catalog="skillCatalog"
-      :selected-skill-ids="settings.skills.mode === 'selected' ? settings.skills.ids : skillCatalog.map(s => s.id)"
+      :selected-skill-ids="initialSkills"
       :required-skill-ids="settings.requiredSkills"
       :disabled="disabled"
       @save="onSaveSkills"

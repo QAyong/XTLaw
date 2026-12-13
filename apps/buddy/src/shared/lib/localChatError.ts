@@ -35,6 +35,7 @@ export function resolveLocalChatErrorMessage(error: unknown, language: BuddyLoca
     BUDDY_NOT_ACTOR: 'desktop.error.buddyNotActor',
     BUDDY_NOT_MEMBER: 'desktop.error.buddyNotMember',
     BUDDY_LEADER_PROTECTED: 'desktop.error.buddyLeaderProtected',
+    BUDDY_GALLERY_FULL: 'onboarding.galleryFull',
     BUDDY_INVALID_NPC_BINDING: 'desktop.error.buddyInvalidNpcBinding',
     BUDDY_CAPABILITY_UNAVAILABLE: 'desktop.error.buddyCapabilityUnavailable',
     BUDDY_BUILTIN_PROTECTED: 'desktop.error.buddyBuiltinProtected',

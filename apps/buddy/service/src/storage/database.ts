@@ -13,6 +13,7 @@ import { BUDDY_PROVIDER_RESOLUTION_TRIGGER_NAMES } from './migrations/v39Provide
 import { BUDDY_EVENT_MAINTENANCE_TRIGGER_NAMES } from './migrations/v40EventMaintenance'
 import { BUDDY_ARCHIVE_TRIGGER_NAMES, BUDDY_SCHEMA_LINEAGE } from './migrations/v42ConversationArchive'
 import { TASK_HISTORY_TRIGGERS } from './migrations/v46TaskHistory'
+import { migrateBuddyAvatars } from './migrations/v48BuddyAvatarImages'
 
 import {
   BUDDY_SCHEMA_MIGRATIONS,
@@ -217,11 +218,30 @@ function assertCurrentSchema(database: DatabaseSync, version: number = BUDDY_SCH
   const triggers = new Set((database.prepare('SELECT name FROM sqlite_master WHERE type = \'trigger\'').all() as Array<{ name: string }>).map(row => row.name))
   if ([...BUDDY_RUN_EVENT_CHECKPOINT_TRIGGER_NAMES, ...BUDDY_PROVIDER_RESOLUTION_TRIGGER_NAMES, ...BUDDY_EVENT_MAINTENANCE_TRIGGER_NAMES, ...BUDDY_ARCHIVE_TRIGGER_NAMES].some(name => !triggers.has(name)))
     throw new BuddyDatabaseVersionError('incomplete checkpoint invalidation schema')
+  if (version >= 50)
+    assertAvatarSchema(database)
+  if (version >= 51)
+    assertBuddyExecutionSchema(database)
   if (version >= 48) {
     const columns = database.prepare('PRAGMA table_info(task_history_order)').all().map(row => row.name)
     if (!['conversation_id', 'space_id', 'created_at', 'activity_at'].every(name => columns.includes(name)) || !TASK_HISTORY_TRIGGERS.every(name => triggers.has(name)))
       throw new BuddyDatabaseVersionError('incomplete task history schema')
   }
+}
+
+export function buddyExecutionColumn(database: DatabaseSync) {
+  return database.prepare('SELECT 1 FROM pragma_table_info(\'buddies\') WHERE name = \'execution_revision\'').get() ? 'execution_revision' : 'revision'
+}
+
+function assertBuddyExecutionSchema(database: DatabaseSync): void {
+  if (buddyExecutionColumn(database) !== 'execution_revision')
+    throw new BuddyDatabaseVersionError('incomplete buddy execution schema')
+}
+
+function assertAvatarSchema(database: DatabaseSync): void {
+  const columns = database.prepare('PRAGMA table_info(buddy_avatar_images)').all().map(row => row.name)
+  if (!['id', 'mime_type', 'bytes'].every(name => columns.includes(name)))
+    throw new BuddyDatabaseVersionError('incomplete buddy avatar schema')
 }
 
 function applyMigration(database: DatabaseSync, migration: BuddySchemaMigration): void {
@@ -231,6 +251,8 @@ function applyMigration(database: DatabaseSync, migration: BuddySchemaMigration)
   try {
     withTransaction(database, () => {
       database.exec(migration.sql)
+      if (migration.version === 50)
+        migrateBuddyAvatars(database)
       if (suspendForeignKeys)
         assertForeignKeysIntact(database)
       database.exec(`PRAGMA user_version = ${migration.version}`)

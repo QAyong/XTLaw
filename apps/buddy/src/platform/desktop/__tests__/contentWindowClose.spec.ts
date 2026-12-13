@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { describeBuddyCapabilities, resolveBuddyPlatform } from '@buddy-shared/platform'
 import { deferred } from '@buddy-tests/deferred'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ContentWindows } from '../contentWindows'
@@ -18,7 +19,11 @@ async function fixture() {
   const release = vi.fn(async () => {
     child.dispatchEvent(new Event('pagehide'))
   })
-  vi.stubGlobal('lexoraDesktop', { contentWindows: { reserve: async () => 'native', release } })
+  const platform = resolveBuddyPlatform('win32')
+  vi.stubGlobal('lexoraDesktop', {
+    app: { getInfo: async () => ({ platform: platform.id, capabilities: describeBuddyCapabilities(platform) }) },
+    contentWindows: { reserve: async () => 'native', release },
+  })
   vi.spyOn(window, 'open').mockReturnValue(child)
   const entry = await host.open('task', 'Task', 'logical')
   const unexpected = vi.fn()

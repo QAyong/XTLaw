@@ -71,6 +71,7 @@ function initialPlacement(geometry: ContentWindowDragGeometry, point: Point): Co
 
 export function createChromeTabDrag() {
   const active = shallowRef(false)
+  const showTaskDetach = shallowRef(false)
   const supported = shallowRef(false)
   let hosts: readonly ContentDragWindow[] = []
   let preview: Preview | null = null
@@ -218,6 +219,7 @@ export function createChromeTabDrag() {
         if (!api)
           doc!.documentElement.removeAttribute('data-task-drag-cursor')
         resourceTab?.removeAttribute('data-tab-lifted')
+        showTaskDetach.value = false
         active.value = false
         source.onDragActive?.(false)
         source.clearPreview?.()
@@ -439,6 +441,7 @@ export function createChromeTabDrag() {
         }
         resourceTab?.setAttribute('data-tab-lifted', '')
         suppressClick.set(doc!, down.pointerId)
+        showTaskDetach.value = source.kind === 'task' && host!.kind === 'main'
         active.value = true
         source.onDragActive?.(true)
       }
@@ -611,7 +614,7 @@ export function createChromeTabDrag() {
     disposeGesture = close
   }
 
-  return { active: readonly(active), supported: readonly(supported), configure, start }
+  return { active: readonly(active), showTaskDetach: readonly(showTaskDetach), supported: readonly(supported), configure, start }
 }
 
 export const chromeTabDrag = createChromeTabDrag()

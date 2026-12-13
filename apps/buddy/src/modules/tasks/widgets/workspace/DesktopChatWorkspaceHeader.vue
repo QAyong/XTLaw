@@ -72,8 +72,10 @@ const { t } = useBuddyI18n(() => props.language)
 
 .desktop-chat-workspace-header__copy {
   display: grid;
+  height: 100%;
   min-width: 0;
   flex: 1;
+  align-items: center;
   gap: 0.05rem;
   user-select: none;
 

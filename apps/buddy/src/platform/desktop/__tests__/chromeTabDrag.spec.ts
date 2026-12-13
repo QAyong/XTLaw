@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { ContentWindowDragSession, ContentWindowPlacement } from '@buddy-electron/shared/desktopApi'
+import type { TabDragSource } from '../chromeTabDrag'
 import type { ContentDragWindow } from '../contentWindowDrop'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createChromeTabDrag } from '../chromeTabDrag'
@@ -421,6 +422,91 @@ it('transfers into the projected pane of a second task window using the same fiv
     await flush()
     expect(source.move).toHaveBeenLastCalledWith('group', { paneId: 'detached-pane', position })
   }
+})
+
+it('offers a new window target inside the main window during task drags', async () => {
+  const { drag, source, pointer, send, tick } = fixture()
+  const zone = element(document, document.body, rect(120, 170, 80, 40))
+  onTestFinished(() => zone.remove())
+  vContentWindowDrop.mounted(zone, { value: { kind: 'task', newWindow: true } })
+  document.elementFromPoint = vi.fn(() => zone)
+  drag.start(pointer('pointerdown', -75, 50), { ...source, kind: 'task' })
+  expect(drag.showTaskDetach.value).toBe(false)
+  send('pointermove', 100, 268)
+  tick()
+  await flush()
+  tick()
+  expect(drag.showTaskDetach.value).toBe(true)
+  expect(zone.dataset.contentDropActive).toBe('')
+  send('pointerup', 100, 268)
+  await flush()
+  expect(source.move).toHaveBeenCalledExactlyOnceWith(null, {})
+  expect(drag.showTaskDetach.value).toBe(false)
+})
+
+it('routes one captured history gesture by its release point to a space, a pane, or a new window', async () => {
+  const { drag, source, api, pointer, send, tick, handle, placement } = fixture()
+  const history = element(document, document.body, rect(0, 0, 120, 220))
+  history.dataset.taskHistory = ''
+  handle.dataset.taskId = 'task-one'
+  history.append(handle)
+  const space = element(document, history, rect(0, 40, 120, 32))
+  const spaceLabel = space.appendChild(document.createElement('span'))
+  const pane = element(document, document.body, rect(120, 40, 200, 160))
+  pane.dataset.paneId = 'pane'
+  vContentWindowDrop.mounted(pane, { value: { kind: 'task', paneId: 'pane' } })
+  const commit = vi.fn()
+  const taskSpaceDrop = vi.fn((hit: Element) => space.contains(hit) ? { element: space, commit } : null)
+  const showTaskReturn = vi.fn()
+  const taskSource: TabDragSource = {
+    ...source,
+    kind: 'task',
+    taskSpaceDrop,
+    showTaskReturn,
+    planTaskReturn: (targetId, position) => ({ targetId, position, ratio: 0.5 }),
+  }
+  document.elementFromPoint = vi.fn((x, y) => x >= 120 ? pane : y >= 40 ? spaceLabel : handle)
+  onTestFinished(() => {
+    history.remove()
+    pane.remove()
+  })
+  const down = () => drag.start(pointer('pointerdown', -75, 50), taskSource)
+  const overSpace = async () => {
+    down()
+    send('pointermove', -25, 93)
+    tick()
+    await flush()
+    tick()
+    expect(space.dataset.contentDropActive).toBe('')
+  }
+
+  await overSpace()
+  send('pointerup', -25, 93)
+  expect(commit).toHaveBeenCalledOnce()
+  expect(space.dataset.contentDropActive).toBeUndefined()
+  expect(source.move).not.toHaveBeenCalled()
+
+  await overSpace()
+  send('pointermove', 55, 180)
+  tick()
+  expect(space.dataset.contentDropActive).toBeUndefined()
+  expect(showTaskReturn).toHaveBeenLastCalledWith({ targetId: 'pane', position: 'left', ratio: 0.5 })
+  send('pointerup', 55, 180)
+  await flush()
+  expect(source.move).toHaveBeenLastCalledWith('main', { paneId: 'pane', position: 'left' })
+
+  await overSpace()
+  send('pointerup', 303, 120)
+  await flush()
+  expect(api.endDragPreview).toHaveBeenLastCalledWith('ticket', { x: 303, y: 120 }, undefined, false)
+  expect(source.move.mock.calls).toEqual([['main', { paneId: 'pane', position: 'left' }], [null, { placement }]])
+
+  await overSpace()
+  send('keydown', -25, 93, { key: 'Escape' })
+  send('pointerup', 303, 120)
+  expect(commit).toHaveBeenCalledOnce()
+  expect(source.move).toHaveBeenCalledTimes(2)
+  expect(space.dataset.contentDropActive).toBeUndefined()
 })
 
 it('gives same-window pinned insertion priority, validates the release again and never detaches a canceled row', async () => {

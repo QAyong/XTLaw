@@ -159,6 +159,7 @@ useDragDropMonitor({
   <div
     ref="row"
     class="desktop-task-space-row"
+    :data-task-space-drop="reorderTarget ? undefined : space.id"
     :class="{
       'is-dragging': dragging,
       'is-drop-after': dropPosition === 'after',
@@ -263,7 +264,8 @@ useDragDropMonitor({
     opacity: 0.48;
   }
 
-  &.is-move-target {
+  &.is-move-target,
+  &[data-task-space-drop][data-content-drop-active] {
     background: var(--buddy-nav-hover);
     outline: 1px solid var(--buddy-accent-solid);
     outline-offset: -1px;

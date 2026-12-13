@@ -5,7 +5,7 @@ import type { TaskSidebarActivity } from '../../contracts'
 
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { DesktopTaskPinnedDropPosition } from '@/modules/tasks/widgets/task-index/taskPinnedItems'
-import type { ContentDragMove, PinnedInsertion } from '@/platform/desktop/contentWindowDrop'
+import type { ContentDragMove, PinnedInsertion, TaskSpaceDrop } from '@/platform/desktop/contentWindowDrop'
 import { Archive20Regular, MoreHorizontal20Regular } from '@vicons/fluent'
 import { NDropdown, NTooltip } from 'naive-ui'
 import { computed, h, shallowRef, useId, useTemplateRef, watch } from 'vue'
@@ -43,6 +43,7 @@ const props = withDefaults(defineProps<{
   reorderable?: boolean
   reorderTarget?: boolean
   pinnedInsertion?: PinnedInsertion
+  taskSpaceDrop?: TaskSpaceDrop
   title: string
 }>(), {
   moveToSpaceAvailable: undefined,
@@ -78,8 +79,8 @@ const relativeTimeLabel = computed(() => (
   formatTaskRelativeTime(props.occurredAt, props.now, props.language)
 ))
 const moveToSpaceByDrag = computed(() => props.moveToSpaceAvailable && !props.reorderable)
-const { pointerDown, dragStart, startPointer, native: useNativeHistoryDrag } = useTaskTitleDrag(
-  () => moveToSpaceByDrag.value ? undefined : moveWindow.value,
+const { pointerDown, dragStart, startPointer, native: nativeHistoryDrag } = useTaskTitleDrag(
+  () => moveWindow.value,
   () => props.title,
   () => {
     const source = location.value?.source
@@ -89,8 +90,12 @@ const { pointerDown, dragStart, startPointer, native: useNativeHistoryDrag } = u
   {
     get pinnedInsertion() { return props.pinnedInsertion },
     get subtitle() { return relativeTimeLabel.value },
+    taskSpaceDrop: hit => moveToSpaceByDrag.value ? props.taskSpaceDrop?.(hit) ?? null : null,
   },
 )
+// Leave the dnd-kit space drop available when the desktop does not capture the pointer.
+const useNativeHistoryDrag = computed(() => !moveToSpaceByDrag.value && nativeHistoryDrag.value)
+
 function findTaskPreviewElement() {
   const source = location.value?.source
   if (!source || !('viewId' in source))
@@ -262,7 +267,7 @@ useTaskHistoryDrag({
         type="button"
         :aria-busy="loading || undefined"
         @pointerdown.capture="pointerDown"
-        @dragstart="dragStart"
+        @dragstart="useNativeHistoryDrag ? dragStart($event) : $event.preventDefault()"
         @click="emit('open')"
       >
         <span v-if="opening" class="desktop-task-row__opening" aria-hidden="true"><DesktopRingSpinner /></span>

@@ -11,6 +11,7 @@ export type ContentDragMove = (target: string | null, zone: ContentDragDestinati
 type Point = ContentWindowDragPoint
 type Edge = 'before' | 'after'
 export type PinnedInsertion = (point: Point, hit: Element | null) => { element: HTMLElement, edge: Edge, commit: () => void } | null
+export type TaskSpaceDrop = (hit: Element) => { element: HTMLElement, commit: () => void } | null
 
 export interface ContentDragSource {
   kind: ContentDragKind
@@ -20,6 +21,7 @@ export interface ContentDragSource {
   move: ContentDragMove
   detachOnOutsideDrop?: boolean
   pinnedInsertion?: PinnedInsertion
+  taskSpaceDrop?: TaskSpaceDrop
   planTaskReturn?: (paneId: string, position: DropPosition, hostId: string) => PaneReturnPlan | null
   showTaskReturn?: (plan: PaneReturnPlan) => void
   localHover?: (point: Point, hit: Element | null) => void
@@ -43,7 +45,7 @@ export function contentDragOrigin(source: ContentDragSource, host: ContentDragWi
 export type ContentDragOrigin = ReturnType<typeof contentDragOrigin>
 
 export type ContentDrop
-  = | { type: 'local', point: Point, hit: Element }
+  = | { type: 'local', point: Point, hit: Element, commit?: () => void }
     | { type: 'pinned', point: Point, slot: NonNullable<ReturnType<PinnedInsertion>> }
     | { type: 'target', id: string, nativeName: string, zone: ContentDragDestination, point: Point, element: Element, edge?: Edge | null, taskPreview?: PaneReturnPlan }
     | { type: 'new-window', element: Element, zone: DropZone }
@@ -63,17 +65,21 @@ export function nearSourceStrip(origin: ContentDragOrigin, point: Point) {
 type DropMode = 'tear-off' | 'explicit'
 const blocked = '[aria-modal="true"], dialog, [role="dialog"], [role="menu"], .n-dropdown-menu, .n-modal-mask, [data-content-window-overlays]'
 
-function taskDrop(origin: ContentDragOrigin, host: ContentDragWindow, hit: Element, point: Point, same: boolean): ContentDragHit {
+function taskDrop(origin: ContentDragOrigin, host: ContentDragWindow, hit: Element, point: Point, same: boolean, mode: DropMode): ContentDragHit {
   const slot = same && origin.source.pinnedInsertion?.(point, hit)
   if (slot)
     return { type: 'pinned', point, slot }
 
   const stay = { type: 'stay', point, host } as const
-  if (hit.closest('[data-task-history]'))
-    return stay
+  if (hit.closest('[data-task-history]')) {
+    const space = same && origin.source.taskSpaceDrop?.(hit)
+    return space ? { type: 'local', point, hit: space.element, commit: space.commit } : stay
+  }
   const drop = nearestDropZone(hit)
-  if (drop?.zone.kind !== 'task' || drop.zone.newWindow)
+  if (drop?.zone.kind !== 'task')
     return stay
+  if (drop.zone.newWindow)
+    return mode === 'tear-off' && same && host.kind === 'main' ? { type: 'local', point, hit: drop.element, commit: () => origin.source.move(null, {}) } : stay
   const pane = drop.element.closest<HTMLElement>('[data-pane-id]')
   const paneId = pane?.dataset.paneId
   if (!pane || !paneId || (same && paneId === origin.paneId))
@@ -129,7 +135,7 @@ export function resolveContentDrop(origin: ContentDragOrigin, host: ContentDragW
     return { type: 'invalid' }
   const same = host.window === origin.host.window && !origin.liveDetached?.()
   return origin.source.kind === 'task'
-    ? taskDrop(origin, host, hit, point, same)
+    ? taskDrop(origin, host, hit, point, same, mode)
     : contextDrop(origin, host, hit, point, same, mode)
 }
 
@@ -150,8 +156,14 @@ export function previewContentDrop(source: ContentDragSource, hit: ContentDragHi
     mark()
   }
   else if (hit.type === 'local') {
-    source.localHover?.(hit.point, hit.hit)
-    mark()
+    if (hit.commit) {
+      source.clearPreview?.()
+      mark(hit.hit)
+    }
+    else {
+      source.localHover?.(hit.point, hit.hit)
+      mark()
+    }
   }
   else {
     source.clearPreview?.()
@@ -166,7 +178,7 @@ export function previewContentDrop(source: ContentDragSource, hit: ContentDragHi
 
 export function commitContentDrop(source: ContentDragSource, hit: ContentDrop) {
   switch (hit.type) {
-    case 'local': return source.localDrop?.(hit.point, hit.hit)
+    case 'local': return hit.commit ? hit.commit() : source.localDrop?.(hit.point, hit.hit)
     case 'pinned': return hit.slot.commit()
     case 'target': return source.move(hit.id, hit.zone)
     case 'new-window': return source.move(null, hit.zone)

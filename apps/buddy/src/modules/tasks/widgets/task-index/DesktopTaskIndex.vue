@@ -84,6 +84,7 @@ function markBindings(conversationId: string) {
 const taskMoveTargetId = shallowRef<string | null>(null)
 const taskMoveTarget = computed(() => props.tasks.find(task => task.id === taskMoveTargetId.value) ?? null)
 const taskMoveBusy = computed(() => Boolean(taskMoveTargetId.value && props.pendingConversationIds?.includes(taskMoveTargetId.value)))
+const sidebarElement = useTemplateRef<HTMLElement>('sidebarElement')
 const moveTargets = computed(() => props.spaces
   .filter(space => space.revokedAt === null)
   .map(space => ({ id: space.id, name: space.name })))
@@ -97,6 +98,15 @@ function taskMenuBindings(task: LocalConversationSummary) {
         ...archiveBindings,
         moveToSpaceAvailable: moveTargets.value.length > 0 && task.activity === 'idle' && !props.pendingConversationIds?.includes(task.id),
         onMoveToSpace: () => taskMoveTargetId.value = task.id,
+        taskSpaceDrop: (hit: Element) => {
+          const element = hit.closest<HTMLElement>('[data-task-space-drop]')
+          const spaceId = element?.dataset.taskSpaceDrop
+          if (!element || !spaceId || element.closest('[data-task-history]') !== sidebarElement.value)
+            return null
+          if (!moveTargets.value.some(space => space.id === spaceId))
+            return null
+          return { element, commit: () => void moveDroppedTask(task.id, spaceId) }
+        },
       }
     : archiveBindings
 }
@@ -179,7 +189,6 @@ const {
   tasks: toRef(props, 'tasks'),
 })
 
-const sidebarElement = useTemplateRef<HTMLElement>('sidebarElement')
 const pinnedInsertion = (key: string) => pinnedHistoryInsertion(() => sidebarElement.value, key, reorderPinnedItem)
 const unreadLabel = computed(() => t('desktop.marks.unread'))
 

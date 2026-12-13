@@ -1,5 +1,5 @@
 import type { WorkbenchContext } from './workbenchContext'
-import type { ContentDragMove, PinnedInsertion } from '@/platform/desktop/contentWindowDrop'
+import type { ContentDragMove, PinnedInsertion, TaskSpaceDrop } from '@/platform/desktop/contentWindowDrop'
 import type { DropPosition, PaneReturnPlan } from '@/workbench/common/workbench'
 import { inject } from 'vue'
 import { useContentTabDrag } from '@/platform/desktop/useContentTabDrag'
@@ -36,7 +36,7 @@ export function useTaskTitleDrag(
   title: () => string,
   viewId?: () => string,
   previewElement?: () => HTMLElement | null,
-  extra?: { pinnedInsertion?: PinnedInsertion, reuseWindow?: () => boolean, subtitle?: string },
+  extra?: { pinnedInsertion?: PinnedInsertion, reuseWindow?: () => boolean, subtitle?: string, taskSpaceDrop?: TaskSpaceDrop },
 ) {
   const workbench = inject(workbenchKey, null)
   return useContentTabDrag(() => {

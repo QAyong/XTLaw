@@ -88,6 +88,8 @@ const showLoading = useDelayedLoading(() => !props.failed, 180)
 
 .desktop-task-loading__copy {
   display: grid;
+  height: 100%;
+  align-items: center;
   min-width: 0;
   flex: 1;
   font-size: 0.88rem;

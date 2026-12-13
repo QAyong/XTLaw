@@ -1,8 +1,11 @@
-import type { VNodeChild } from 'vue'
 // @vitest-environment jsdom
+import type { VNodeChild } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, h } from 'vue'
+import { computed, createApp, h, shallowRef } from 'vue'
+import { taskWindowActionsKey } from '@/modules/tasks/taskWindowActions'
+import { useTaskTitleDrag } from '@/workbench/browser/useTaskTitleDrag'
 import DesktopTaskRow from '../DesktopTaskRow.vue'
+import { useTaskHistoryDrag } from '../useTaskHistoryDrag'
 
 vi.mock('@/modules/tasks/taskContext', () => ({
   useTaskEnvironment: () => ({
@@ -10,7 +13,8 @@ vi.mock('@/modules/tasks/taskContext', () => ({
     conversationExport: { busy: { value: false }, copy: async () => true },
   }),
 }))
-vi.mock('../useTaskHistoryDrag', () => ({ useTaskHistoryDrag: () => {} }))
+vi.mock('../useTaskHistoryDrag', () => ({ useTaskHistoryDrag: vi.fn() }))
+vi.mock('@/workbench/browser/useTaskTitleDrag', () => ({ useTaskTitleDrag: vi.fn() }))
 vi.mock('naive-ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('naive-ui')>()
   const { defineComponent, h: createElement } = await import('vue')
@@ -49,7 +53,16 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function mount() {
+async function mount(options: { canMoveToSpace?: boolean } = {}) {
+  const canMoveToSpace = shallowRef(options.canMoveToSpace)
+  const taskSpaceDrop = vi.fn(() => null)
+  const move = vi.fn(async () => true)
+  vi.mocked(useTaskTitleDrag).mockImplementation(moveAction => ({
+    native: computed(() => Boolean(moveAction())),
+    pointerDown: vi.fn(),
+    dragStart: vi.fn(),
+    startPointer: vi.fn(() => true),
+  }))
   const archived = vi.fn()
   const deleted = vi.fn()
   const root = document.createElement('div')
@@ -64,13 +77,17 @@ async function mount() {
     now: Date.now(),
     occurredAt: '2026-11-01T00:00:00Z',
     title: '测试任务',
+    moveToSpaceAvailable: canMoveToSpace.value,
+    taskSpaceDrop,
     onArchive: archived,
     onDelete: deleted,
   }) })
+  if (options.canMoveToSpace !== undefined)
+    app.provide(taskWindowActionsKey, { move, locate: resource => ({ source: { resource }, windowId: null }) })
   app.mount(root)
   cleanups.push(() => app.unmount())
   await Promise.resolve()
-  return { root, archived, deleted }
+  return { root, archived, deleted, move, taskSpaceDrop, canMoveToSpace }
 }
 
 it('replaces the inline trash action with direct archive and keeps its existing row position', async () => {
@@ -94,4 +111,25 @@ it('keeps permanent deletion at the bottom of the shared menu and routes it to t
   deleteAction.click()
   expect(f.deleted).toHaveBeenCalledOnce()
   expect(f.archived).not.toHaveBeenCalled()
+})
+
+it('enables window dragging for space-movable history while keeping the dnd-kit fallback', async () => {
+  const { root, move, taskSpaceDrop, canMoveToSpace } = await mount({ canMoveToSpace: true })
+  const button = root.querySelector<HTMLButtonElement>('.desktop-task-sidebar__task')!
+  const [moveAction, , , , extra] = vi.mocked(useTaskTitleDrag).mock.lastCall!
+  const [historyDrag] = vi.mocked(useTaskHistoryDrag).mock.lastCall!
+  expect(button.draggable).toBe(false)
+  expect(historyDrag.keyboardOnly?.()).toBe(false)
+  expect(historyDrag.data()).toMatchObject({ moveTaskId: 'task-one', startPointer: undefined })
+  extra?.taskSpaceDrop?.(button)
+  expect(taskSpaceDrop).toHaveBeenCalledExactlyOnceWith(button)
+  const destination = { dropInOpener: { x: -20, y: 50 } }
+  await moveAction()?.(null, destination)
+  expect(move).toHaveBeenCalledExactlyOnceWith({ resource: { scheme: 'task', id: 'task-one', data: {} } }, null, destination)
+
+  canMoveToSpace.value = false
+  await Promise.resolve()
+  expect(button.draggable).toBe(true)
+  expect(extra?.taskSpaceDrop?.(button)).toBeNull()
+  expect(taskSpaceDrop).toHaveBeenCalledOnce()
 })

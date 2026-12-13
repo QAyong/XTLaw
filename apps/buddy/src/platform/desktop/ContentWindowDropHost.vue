@@ -12,7 +12,10 @@ const props = defineProps<{ language: string, platform?: string }>()
 const { t } = useBuddyI18n(() => props.language)
 const hosts = computed<readonly ContentDragWindow[]>(() => [{ id: 'main', kind: 'main', window }, ...contentWindows.windows.value])
 const active = contentWindowDrag.session
+const dropKind = computed(() => chromeTabDrag.showTaskDetach.value ? 'task' : active.value?.source.kind)
 const destinations = computed(() => hosts.value.filter((host) => {
+  if (chromeTabDrag.showTaskDetach.value)
+    return host.kind === 'main'
   const session = active.value
   if (session?.source.kind !== 'context' || host.kind === 'task')
     return false
@@ -48,14 +51,14 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <template v-if="active">
+  <template v-if="dropKind">
     <Teleport v-for="host in destinations" :key="host.id" :to="host.window.document.body">
       <div class="fixed z-9999 bottom-5 inset-x-0 flex justify-center pointer-events-none select-none" role="status">
-        <div v-if="host.window !== active.host.window" v-content-window-drop="{ kind: active.source.kind }" data-content-drop="window" data-browser-occluder class="content-window-drop flex min-h-10 items-center gap-2 px-3 rounded-control bg-raised text-strong shadow-raised pointer-events-auto">
+        <div v-if="active && host.window !== active.host.window" v-content-window-drop="{ kind: dropKind }" data-content-drop="window" data-browser-occluder class="content-window-drop flex min-h-10 items-center gap-2 px-3 rounded-control bg-raised text-strong shadow-raised pointer-events-auto">
           <DesktopIcon :component="host.kind === 'main' ? ReturnToMainWindowIcon : ExistingWindowIcon" :size="18" aria-hidden="true" />
           {{ t(host.kind === 'main' ? 'desktop.window.returnDrop' : 'desktop.window.mergeDrop') }}
         </div>
-        <div v-else v-content-window-drop="{ kind: active.source.kind, newWindow: true }" data-content-drop="new" data-browser-occluder class="content-window-drop flex min-h-10 items-center gap-2 px-3 rounded-control bg-raised text-strong shadow-raised pointer-events-auto">
+        <div v-else v-content-window-drop="{ kind: dropKind, newWindow: true }" data-content-drop="new" data-browser-occluder class="content-window-drop flex min-h-10 items-center gap-2 px-3 rounded-control bg-raised text-strong shadow-raised pointer-events-auto">
           <DesktopIcon :component="DetachWindowIcon" :size="18" aria-hidden="true" />
           {{ t('desktop.window.newDrop') }}
         </div>

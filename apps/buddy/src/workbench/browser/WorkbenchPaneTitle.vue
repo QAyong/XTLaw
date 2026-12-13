@@ -44,7 +44,11 @@ const { isDragging } = useDraggable({
 
 <style scoped>
 .workbench-pane-title {
-  display: block;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  align-items: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

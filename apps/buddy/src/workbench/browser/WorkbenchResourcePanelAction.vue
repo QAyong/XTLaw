@@ -36,7 +36,7 @@ defineProps({
           :aria-label="label"
           :aria-description="disabled ? disabledReason : undefined"
         >
-          <DesktopIcon :component="icon" size="1.25rem" aria-hidden="true" />
+          <DesktopIcon :component="icon" size="1rem" aria-hidden="true" />
         </button>
       </span>
     </template>

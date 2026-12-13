@@ -5,7 +5,7 @@ import type { BuddyPermissionMode } from '@buddy-shared/permissions/permissionMo
 import type { SpeechProvider } from '@buddy-shared/speech/speechApi'
 import type { JSONContent } from '@tiptap/core'
 import type { DesktopChatComposerProps } from './typing'
-import type { ChatComposerSubmitPayload, ChatPromptContextOption } from '@/modules/prompt-input'
+import type { ChatComposerContextOptions, ChatComposerSubmitPayload, ChatPromptContextOption } from '@/modules/prompt-input'
 import type { WorkbenchMenuSelection } from '@/shared/ui/contributions/workbenchUiContext'
 import { getBuddyUserContentActorReferences } from '@buddy-shared/conversation/buddyUserContent'
 import { EditorContent } from '@tiptap/vue-3'
@@ -31,7 +31,6 @@ import DesktopComposerSubmitActions from './DesktopComposerSubmitActions.vue'
 import DesktopComposerToolbar from './DesktopComposerToolbar.vue'
 
 const props = defineProps<DesktopChatComposerProps>()
-
 const emit = defineEmits<{
   attach: []
   retryResource: [resourceId: string]
@@ -44,10 +43,13 @@ const emit = defineEmits<{
   updateModel: [value: string]
   updateServiceTier: [value: BuddyServiceTier | null]
 }>()
+
 defineSlots<{
   leadingContext?: () => unknown
   accessory?: () => unknown
 }>()
+
+const deepSearch = defineModel<boolean>('deepSearch', { required: true })
 
 const { t } = useBuddyI18n(() => props.language)
 const resourceStrip = useTemplateRef('resourceStrip')
@@ -72,8 +74,6 @@ const {
   isLoadingContext,
   contextLoadFailed,
   contextOptions,
-  deepSearch,
-  setDeepSearch,
   navigateDirectory,
   leaveSessions,
   sessionScope,
@@ -94,6 +94,7 @@ const {
 } = useChatComposer({
   pasteTextAsAttachment: toRef(props, 'pasteTextAsAttachment'),
   chineseInputTriggers: toRef(props, 'chineseInputTriggers'),
+  deepSearch,
   canSend: computed(() => props.canSend && !speech.busy.value),
   composerContent: toRef(props, 'composerContent'),
   draft: toRef(props, 'draft'),
@@ -147,6 +148,28 @@ const suggestionOptions = computed(() => suggestions.value.map(({ option }) => o
 const chooserVisible = computed(() => !sourceMenuOpen.value && Boolean(
   activeTrigger.value && (activeTrigger.value.kind === 'mention' || activeTrigger.value.kind === 'skill' || suggestions.value.length || isLoadingContext.value),
 ))
+const pending = computed(() => activeTrigger.value?.kind === 'mention' && !sessionScope.value && !suggestionOptions.value.length
+  && (isLoadingContext.value || contextOptions.value.directory?.scan === 'scanning'))
+const showLoading = shallowRef(false)
+watch(pending, (waiting, _, onCleanup) => {
+  showLoading.value = false
+  if (waiting) {
+    const timer = setTimeout(() => {
+      showLoading.value = true
+    }, 90)
+    onCleanup(() => clearTimeout(timer))
+  }
+}, { immediate: true })
+
+const suggestionView = computed<Pick<ChatComposerContextOptions, 'directory'> & { options: readonly ChatPromptContextOption[] } | undefined>((previous) => {
+  if (pending.value && !showLoading.value)
+    return previous?.directory ? previous : undefined
+  return {
+    directory: activeTrigger.value?.kind === 'mention' ? contextOptions.value.directory : undefined,
+    options: suggestionOptions.value,
+  }
+})
+
 const suggestionEmptyLabel = computed(() => {
   if (contextLoadFailed.value)
     return t('desktop.chat.sourcePickerLoadFailed')
@@ -291,6 +314,8 @@ function captureDraft(): WorkbenchMenuSelection {
       >
         <template #chooser>
           <ChatComposerSourcePicker
+            v-if="suggestionView"
+            :stale="pending && !showLoading"
             :active-index="activeSuggestionIndex"
             keyboard-navigation
             :accessible-label="t('desktop.chat.sourcePickerSuggestions')"
@@ -298,13 +323,13 @@ function captureDraft(): WorkbenchMenuSelection {
             :language="language"
             :loading="isLoadingContext"
             :loading-label="t('desktop.chat.loadingContext')"
-            :options="suggestionOptions"
-            :directory="activeTrigger?.kind === 'mention' ? contextOptions.directory : undefined"
+            :options="suggestionView.options"
+            :directory="suggestionView.directory"
             :deep-search="deepSearch"
             :session-scope="sessionScope"
             :has-more-sessions="contextOptions.hasMoreSessions"
             @leave-sessions="leaveSessions"
-            @deep-search-change="setDeepSearch"
+            @deep-search-change="deepSearch = $event"
             @navigate="navigateDirectory"
             @highlight="activeSuggestionIndex = $event"
             @enter-directory="selectSuggestion($event, 'complete')"

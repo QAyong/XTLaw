@@ -116,6 +116,7 @@ async function mountFlow() {
         editorKey: draftId,
         pasteTextAsAttachment,
         chineseInputTriggers: shallowRef(false),
+        deepSearch: shallowRef(false),
         resources: resources.resources,
         selectedModel: shallowRef(null),
         selectedEffort: shallowRef(null),

@@ -730,6 +730,10 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       isSelectingFiles: readonly(isSelectingFiles),
       interaction: composerInteractions.interaction,
       listContextOptions,
+      async setDeepSearch(deepSearch: boolean) {
+        if (!await applicationSettings.updateSettings({ desktop: { chat: { deepSearch } } }))
+          errorMessage.value = t('desktop.settings.saveFailed')
+      },
       models: modelProviders.models,
       isLoadingModel: actorModel.isLoading,
       isUpdatingModel,

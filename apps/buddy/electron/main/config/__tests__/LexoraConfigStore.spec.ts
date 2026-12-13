@@ -28,6 +28,7 @@ async function createConfigStore(content?: string) {
 
 describe('lexoraConfigStore', () => {
   it('defaults Chinese input triggers on and preserves an explicit opt-out across updates and restarts', async () => {
+    expect(DEFAULT_DESKTOP_CHAT_PREFERENCES.deepSearch).toBe(false)
     expect(DEFAULT_DESKTOP_CHAT_PREFERENCES.chineseInputTriggers).toBe(true)
     const { store, configPath } = await createConfigStore()
     expect((await store.read()).desktop.chat.chineseInputTriggers).toBe(true)
@@ -38,11 +39,11 @@ describe('lexoraConfigStore', () => {
     expect((await store.read()).desktop.chat.chineseInputTriggers).toBe(true)
     expect(await readFile(configPath, 'utf8')).toBe(legacyContent)
 
-    await store.update({ desktop: { chat: { chineseInputTriggers: false } } })
+    await store.update({ desktop: { chat: { chineseInputTriggers: false, deepSearch: true } } })
     await store.update({ desktop: { language: 'en-US' } })
-    expect((await new LexoraConfigStore({ configPath }).read()).desktop.chat.chineseInputTriggers).toBe(false)
+    expect((await new LexoraConfigStore({ configPath }).read()).desktop.chat).toMatchObject({ chineseInputTriggers: false, deepSearch: true })
     expect(parse(await readFile(configPath, 'utf8'))).toMatchObject({
-      desktop: { chat: { chinese_input_triggers: false, paste_text_as_attachment: false, future: true } },
+      desktop: { chat: { chinese_input_triggers: false, deep_search: true, paste_text_as_attachment: false, future: true } },
     })
   })
 

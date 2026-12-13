@@ -15,6 +15,46 @@ afterEach(() => {
 })
 
 describe('conversation history repositories', () => {
+  it('links successive edits across a hidden tool message and leaves draft branches out of navigation', () => {
+    const { database, conversations } = createExecutionStorageFixture()
+    databases.push(database)
+    const conversationId = 'conversation'
+    const at = (i: number) => new Date(Date.parse('2026-10-12T00:00:00.000Z') + i).toISOString()
+    const add = (branchId: string, id: string, role: 'user' | 'assistant' | 'tool', i: number) => conversations.createMessage({
+      conversationId,
+      branchId,
+      id,
+      role,
+      runId: role === 'user' ? null : 'root',
+      content: { text: id },
+      createdAt: at(i),
+    })
+    add('branch', 'question', 'user', 0)
+    add('branch', 'hidden', 'assistant', 1)
+    add('branch', 'tool', 'tool', 2)
+    add('branch', 'original', 'user', 3)
+    const fork = (id: string, parentBranchId: string, i: number) => conversations.createBranch({
+      conversationId,
+      id,
+      parentBranchId,
+      forkedFromMessageId: 'hidden',
+      activate: false,
+      createdAt: at(i),
+    })
+    fork('draft', 'branch', 4)
+    fork('edit', 'branch', 5)
+    add('edit', 'revised', 'user', 6)
+    fork('again', 'edit', 7)
+    add('again', 'revision', 'user', 8)
+    const versions = conversations.listBranches(conversationId, { navigation: true })
+    expect(Object.fromEntries(versions.map(b => [b.id, b.navigation]))).toMatchObject({
+      draft: { kind: 'empty' },
+      edit: { kind: 'input', inputId: 'revised', forkBranchId: 'branch', originalInputId: 'original' },
+      again: { kind: 'input', inputId: 'revision', forkBranchId: 'branch', originalInputId: 'original' },
+    })
+    expect(conversations.listBranches(conversationId).every(b => !('navigation' in b))).toBe(true)
+  })
+
   it('reads actor message phases through their public source without rewriting historical messages', () => {
     const f = createExecutionStorageFixture()
     databases.push(f.database)

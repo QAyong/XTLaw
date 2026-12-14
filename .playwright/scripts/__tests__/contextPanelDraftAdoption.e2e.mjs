@@ -31,6 +31,7 @@ test('first send with a browser reference preserves the open resource panel and 
   try {
     const { app, page, diagnostics } = await instance.launch()
     await useSyntheticCredentialStorage({ app, page })
+    const origin = `http://127.0.0.1:${server.address().port}`
     await page.evaluate(async (baseUrl) => {
       await window.lexoraDesktop.settings.update({ desktop: { contextPanelMode: 'task' } })
       const providers = window.lexoraDesktop.localChat.providers

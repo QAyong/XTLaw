@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareContentWindow } from '../contentWindowDocument'
 
@@ -23,7 +25,16 @@ it('permits only extension frames in resource windows and no frames in task wind
   for (const kind of ['context', 'task'] as const) {
     const { doc } = openChild(kind)
     const policy = doc.head.querySelector('meta')!.content
-    expect(policy).toContain('script-src \'none\'')
+    if (kind === 'context') {
+      const source = doc.querySelector('script')!.textContent!
+      const hash = `'sha256-${createHash('sha256').update(source).digest('base64')}'`
+      expect(policy).toContain(`script-src ${hash};`)
+      expect(readFileSync('index.html', 'utf8')).toContain(`script-src 'self' ${hash};`)
+    }
+    else {
+      expect(policy).toContain('script-src \'none\'')
+      expect(doc.querySelector('script')).toBeNull()
+    }
     expect(policy).toContain(kind === 'context' ? 'frame-src lexora-extension:;' : 'frame-src \'none\';')
   }
 })

@@ -212,6 +212,8 @@ it('moves the frame between documents when the surface element changes windows a
   expect(surface.session!.token).toBe(token)
   expect(disposedLayouts).toHaveBeenCalledOnce()
 
+  const relay = vi.fn()
+  Object.defineProperty(childDocument, 'postExtensionMessage', { value: relay })
   const secondWindow = second.contentWindow!
   await post(window, secondWindow, token)
   expect(viewRequest).not.toHaveBeenCalled()
@@ -221,6 +223,7 @@ it('moves the frame between documents when the surface element changes windows a
   await post(childWindow, secondWindow, token)
   expect(viewRequest).toHaveBeenCalledTimes(1)
   expect(viewRequest).toHaveBeenLastCalledWith(input.viewId, surface.session!.generation, token, 'test.method', {})
+  expect(relay).toHaveBeenCalledWith(second, expect.objectContaining({ channel: 'lexora-extension', token, ok: true }))
 
   // child window -> main
   surface.ready = true

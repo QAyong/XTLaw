@@ -61,7 +61,12 @@ function isOverlay(surface: ExtensionSurface) {
   return !!item?.manifest.permissions.windowEffects && (!!surface.anchor || item.manifest.contributes.views.some(view => view.id === surface.input.viewType && view.location === 'window-overlay'))
 }
 function send(token: string, frame: Frame, data: ExtensionViewHostMessage) {
-  frame.element.contentWindow?.postMessage({ channel: 'lexora-extension', token, ...data }, '*')
+  const message = { channel: 'lexora-extension', token, ...data }
+  const owner = frame.element.ownerDocument as Document & { postExtensionMessage?: (element: HTMLIFrameElement, message: unknown) => void }
+  if (owner === document)
+    frame.element.contentWindow?.postMessage(message, '*')
+  else
+    owner.postExtensionMessage?.(frame.element, message)
 }
 function notify(_token: string, frame: Frame, event: ExtensionViewNotification) {
   frame.projection.publish(event)

@@ -100,7 +100,7 @@ export function spaceTaskBrowserTab(
 }
 
 export function agentBrowserTab(source: ContextPanelSource): TaskBrowserContextTab {
-  const browserKey = browserAgentTabId(source.runId)
+  const browserKey = browserAgentTabId(source.runId, source.tabId)
   return {
     conversationId: source.conversationId,
     scope: taskContextPanelScope(source.conversationId),
@@ -112,7 +112,7 @@ export function agentBrowserTab(source: ContextPanelSource): TaskBrowserContextT
 }
 
 export function isAgentBrowserTab(tab: TaskContextTab): boolean {
-  return tab.kind === 'browser' && !!tab.source && tab.browserKey === browserAgentTabId(tab.source.runId)
+  return tab.kind === 'browser' && !!tab.source && tab.browserKey === browserAgentTabId(tab.source.runId, tab.source.tabId)
 }
 
 export function browserTabId(conversationId: string | null, browserKey?: string): string {
@@ -129,6 +129,8 @@ export function taskContextPanelScope(conversationId: string): ContextPanelScope
 }
 
 export function contextTabSource(tab: TaskContextTab | null): ContextPanelSource | null {
+  if (tab?.kind === 'browser' && tab.source)
+    return { ...tab.source }
   const source = tab?.kind === 'changes' ? tab.changeSet ?? tab.source : tab?.source
   return source ? { conversationId: source.conversationId, runId: source.runId } : null
 }

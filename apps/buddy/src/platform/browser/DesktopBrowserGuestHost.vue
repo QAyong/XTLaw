@@ -184,13 +184,16 @@ async function present(entry: BrowserGuestEntry): Promise<void> {
   const pageId = surface?.pageId ?? entry.pageId
   if (!pageId)
     return
-  const { bounds, clip } = entry.geometry
+  const { bounds, clip: viewport } = entry.geometry
   const doc = entry.element.ownerDocument
   if (surface && (entry.measuredSurface !== surface || surface.element.ownerDocument !== doc))
     return
   const selected = location === 'main' && !!surface && entry.geometry.visible
+  const bottom = selected ? surface.controlBar?.getBoundingClientRect().bottom : undefined
+  const inset = bottom === undefined ? 0 : Math.min(viewport.height, Math.max(0, bottom - viewport.y))
+  const clip = { ...viewport, y: viewport.y + inset, height: viewport.height - inset }
   const covered = selected && browserSurfaceOccluded(clip, doc)
-  const visible = selected && !covered
+  const visible = selected && clip.height > 0 && !covered
   const geometry = JSON.stringify({ pageId, bounds, clip, visible, covered })
   if (entry.previous?.geometry === geometry && entry.previous.surface === surface)
     return

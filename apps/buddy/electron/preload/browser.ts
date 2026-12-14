@@ -103,6 +103,10 @@ export function createBrowserApi(): Pick<LexoraDesktopApi, 'browser'> {
         DESKTOP_IPC_CHANNELS.browserSetProfileMode,
         { profileMode, sessionId },
       ),
+      setManualTabTask: (sessionId: string, conversationId: string) => ipcRenderer.invoke(
+        DESKTOP_IPC_CHANNELS.browserSetManualTabTask,
+        { sessionId, conversationId },
+      ),
       setSurface: (input: DesktopBrowserSetSurfaceInput) => ipcRenderer.invoke(
         DESKTOP_IPC_CHANNELS.browserSetSurface,
         { sessionId: input.sessionId, visible: input.visible },
@@ -114,6 +118,10 @@ export function createBrowserApi(): Pick<LexoraDesktopApi, 'browser'> {
       showFileInFolder: (sessionId: string): Promise<boolean> => ipcRenderer.invoke(
         DESKTOP_IPC_CHANNELS.browserShowFileInFolder,
         { sessionId },
+      ),
+      returnToAgent: (sessionId: string, controlEpoch: number): Promise<DesktopBrowserState> => ipcRenderer.invoke(
+        DESKTOP_IPC_CHANNELS.browserReturnControl,
+        { sessionId, controlEpoch },
       ),
       takeControl: (sessionId: string): Promise<DesktopBrowserState> => ipcRenderer.invoke(
         DESKTOP_IPC_CHANNELS.browserTakeControl,

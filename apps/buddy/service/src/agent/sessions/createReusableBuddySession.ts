@@ -446,6 +446,9 @@ export function createReusableBuddySession(
       options.setCodemodeTextModel?.(preferences.codemodeTextModel)
       options.setCodemodeModelConcurrency?.(preferences.codemodeModelConcurrency)
       options.runContext.current = {
+        branchId: input.branchId,
+        generation: input.generation,
+        onRelease: new Set(),
         actorIdentity: input.actorIdentity ? Object.freeze({ ...input.actorIdentity }) : undefined,
         deferQueuedInputs: input.deferQueuedInputs,
         flushProjectedEvents: input.flushProjectedEvents,
@@ -479,11 +482,14 @@ export function createReusableBuddySession(
         options.runContext.current = null
         throw error
       }
-      return () => {
+      return async () => {
         applySessionSettings('off')
         if (options.runContext.current?.runId === input.runId) {
           turnRetryLimit = undefined
+          const cleanup = options.runContext.current.onRelease
           options.runContext.current = null
+          if (cleanup?.size)
+            await Promise.allSettled(Array.from(cleanup, release => release()))
         }
       }
     },

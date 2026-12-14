@@ -7,9 +7,11 @@ import type { BrowserPageOwner } from '../../../shared/browser/session'
 import type { BrowserFileSelectionOptions } from './browserHumanActions'
 import type { BrowserOperationGuard } from './BrowserOperationGuard'
 import type { BrowserDownloadItem, BrowserFileChooserRequest, BrowserSecurityPage, BrowserSecuritySession } from './BrowserSecurityPolicy'
+import { randomUUID } from 'node:crypto'
 import { DESKTOP_BROWSER_ERROR_CODES } from '../../../shared/browser/browserDesktopApi'
 import { browserViewportSchema } from '../../../shared/browser/browserDesktopSchemas'
 import { browserZoomFactorSchema, stepBrowserZoom } from '../../../shared/browser/browserPreferences'
+import { BrowserActionCursor } from './BrowserActionCursor'
 import { BrowserDebugger } from './BrowserDebugger'
 import { BrowserElementPicker } from './BrowserElementPicker'
 import { browserFaviconOrigin } from './browserFaviconCache'
@@ -21,6 +23,7 @@ import { BrowserSecurityPolicy, isLoopbackBrowserUrl } from './BrowserSecurityPo
 import { SemanticBrowserDriver } from './SemanticBrowserDriver'
 
 export interface BrowserPage extends BrowserSecurityPage {
+  executeJavaScriptInIsolatedWorld?: WebContents['executeJavaScriptInIsolatedWorld']
   debugger: BrowserSecurityPage['debugger'] & Pick<WebContents['debugger'], 'on' | 'off'>
   isCurrentlyAudible: () => boolean
   getBackgroundThrottling: () => boolean
@@ -67,6 +70,7 @@ export interface BrowserSessionState {
   zoomFactor: number
   canGoBack: boolean
   canGoForward: boolean
+  workState?: 'working' | 'user_controlled'
   controller: 'human' | 'agent'
   controlEpoch: number
   conversationId: string | null
@@ -119,6 +123,24 @@ const BLOCKED_NOTICE_DEDUPE_MS = 3_000
 const HUMAN_ACTION_TTL_MS = 1_000
 
 export class BrowserPageSession {
+  manualTaskId?: string
+  manualClaim?: { conversationId: string, owner: BrowserPageOwner }
+
+  get owner() {
+    return this.state.owner ?? this.manualClaim?.owner
+  }
+
+  get conversationId() {
+    return this.manualClaim?.conversationId ?? this.state.conversationId
+  }
+
+  runtimeState(): DesktopBrowserState {
+    const state = snapshot(this.state)
+    return this.manualClaim ? { ...state, ...this.manualClaim } : state
+  }
+
+  readonly tabId: string
+  readonly pendingRequests = new Set<Promise<void>>()
   readonly networkAuthorization = new BrowserNetworkAuthorization()
   actionTail = Promise.resolve()
   activeNavigationSequence: number | null = null
@@ -134,6 +156,7 @@ export class BrowserPageSession {
   readonly #destroyedPages = new WeakSet<BrowserPage>()
   #backgroundThrottling = true
   documentVersion = 0
+  locationRevision = 0
   elementPicker: BrowserElementPicker | null = null
   #activeDownloads = new Set<BrowserDownloadItem>()
   #noticeSequence = 0
@@ -153,6 +176,7 @@ export class BrowserPageSession {
   #activity: BrowserPageActivity | null = null
   pageReady = createBrowserPageDeferred()
   securityPolicy: BrowserSecurityPolicy | null = null
+  readonly cursor = new BrowserActionCursor()
   semanticDriver: SemanticBrowserDriver | null = null
   shouldClearBootstrapHistory = true
   readonly state: BrowserSessionState
@@ -162,6 +186,7 @@ export class BrowserPageSession {
   constructor(options: BrowserPageSessionOptions) {
     this.#options = options
     this.state = options.state
+    this.tabId = this.state.owner?.tabId ?? `t${randomUUID().replaceAll('-', '').slice(0, 12)}`
     this.descriptor = options.descriptor
   }
 
@@ -406,6 +431,11 @@ export class BrowserPageSession {
     page.setZoomMode('isolated')
     page.setZoomFactor(this.state.zoomFactor)
     this.semanticDriver = new SemanticBrowserDriver({
+      cursor: {
+        visible: () => this.page === page && this.state.visible && this.state.workState === 'working',
+        show: point => this.cursor.show(page, point),
+        clear: () => this.cursor.clear(),
+      },
       connection: this.#connection,
       createId: this.#options.createId,
       page,
@@ -815,6 +845,8 @@ export class BrowserPageSession {
         }
         const previousUrl = this.state.url
         const nextUrl = normalizeBrowserUrl(url)
+        if (previousUrl !== nextUrl)
+          this.locationRevision += 1
         if (!nextUrl || !sameDocumentPath(previousUrl, nextUrl)) {
           this.invalidateElementReferences()
           this.semanticDriver?.invalidateDocument()
@@ -1051,6 +1083,7 @@ export class BrowserPageSession {
       this.semanticDriver?.dispose()
     }
     catch {}
+    void this.cursor.clear()
     this.semanticDriver = null
     for (const removeListener of this.#listeners) {
       try {

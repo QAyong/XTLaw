@@ -540,7 +540,7 @@ function createFixture(onOpening?: () => Promise<void>) {
     open: vi.fn(),
   }
   const tools = new Map<string, ToolDefinition>()
-  createBrowserExtension({ service: service as never, onOpening }).factory({
+  createBrowserExtension({ workspace: { resolve: async () => ({ service }) as never, list: async () => [], claim: vi.fn() }, onOpening }).factory({
     on() {},
     registerTool(tool: ToolDefinition) {
       tools.set(tool.name, tool)

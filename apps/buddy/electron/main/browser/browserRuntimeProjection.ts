@@ -1,13 +1,38 @@
 import type { BrowserErrorCode, BrowserRecoveryAction } from '../../../shared/browser'
 import type { DesktopBrowserState } from '../../../shared/browser/browserDesktopApi'
+import type { BrowserTabSummary } from '../../../shared/browser/results'
+import type { BrowserPageSession, BrowserSessionState } from './BrowserPageSession'
 import { browserStateSnapshotSchema } from '../../../shared/browser'
 import { redactBrowserRuntimeUrl } from './browserPrivacy'
+
+export function projectUserTab(session: BrowserPageSession): BrowserTabSummary {
+  const { sessionId, pageId, controlEpoch, title, url, visible, status } = session.state
+  return {
+    tabId: session.tabId,
+    visible,
+    workState: 'idle',
+    canControl: false,
+    reason: 'user_tab',
+    title,
+    url: redactBrowserRuntimeUrl(url),
+    status,
+    target: { sessionId, pageId, documentVersion: session.documentVersion, locationRevision: session.locationRevision, controlEpoch },
+  }
+}
+
+export function projectBrowserTab(state: BrowserSessionState, tabId: string, reason?: Exclude<Extract<BrowserTabSummary, { canControl: false }>['reason'], 'user_tab'>): BrowserTabSummary {
+  const { visible, workState = 'idle', title, url, status } = state
+  if (reason || workState === 'user_controlled')
+    return { tabId, visible, workState, canControl: false, reason: reason ?? 'user_controlled' }
+  return { tabId, visible, workState, canControl: true, ...(!state.owner && { userTab: true }), title, status, url: redactBrowserRuntimeUrl(url) }
+}
 
 export function projectBrowserState(state: DesktopBrowserState) {
   return browserStateSnapshotSchema.parse({
     ...(state.owner ? { owner: state.owner } : {}),
     canGoBack: state.canGoBack,
     canGoForward: state.canGoForward,
+    ...(state.workState ? { workState: state.workState } : {}),
     controller: state.controller,
     controlEpoch: state.controlEpoch,
     conversationId: state.conversationId,
@@ -37,6 +62,8 @@ export function browserRecovery(
   fallback: BrowserRecoveryAction | null,
 ): BrowserRecoveryAction | null {
   switch (code) {
+    case 'BROWSER_TAB_REQUIRED':
+    case 'BROWSER_TAB_GONE': return 'list_tabs'
     case 'BROWSER_CONTROL_REQUIRED':
     case 'BROWSER_DIALOG_PENDING':
     case 'BROWSER_HUMAN_INPUT_REQUIRED':

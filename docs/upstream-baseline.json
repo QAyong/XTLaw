@@ -1,4 +1,4 @@
 {
   "lastChecked": "ea0435c3fba15180be6fa3802eaaebe858657867",
-  "note": "已检查到该提交，但 b54c468c 未移植，其余按 docs/archive/upstream/upstream-20261116-integration.md 记录处理；不表示本区间全部已移植。后续独立窗口 17181648 已按 docs/upstream/upstream-20261213-integration.md 单独处理，2026-12-14 六项按 docs/upstream/upstream-20261214-integration.md 单独移植，历史任务及伙伴头像两轮见 docs/upstream/upstream-20261214-history-buddies.md，#820 部分移植见 docs/upstream/upstream-20261214-drafts.md，浏览器两项见 docs/upstream/upstream-20261214-browser.md，Pi 1.10.0 见 docs/upstream/upstream-20261214-pi.md，历史缺口仍保留。每轮集成后更新；自动预备分支会随分支一起推进。"
+  "note": "已检查到该提交，但 b54c468c 未移植，其余按 docs/archive/upstream/upstream-20261116-integration.md 记录处理；不表示本区间全部已移植。后续独立窗口 17181648 已按 docs/upstream/upstream-20261213-integration.md 单独处理，2026-12-14 六项按 docs/upstream/upstream-20261214-integration.md 单独移植，历史任务及伙伴头像两轮见 docs/upstream/upstream-20261214-history-buddies.md，#820 部分移植见 docs/upstream/upstream-20261214-drafts.md，浏览器两项见 docs/upstream/upstream-20261214-browser.md，Pi 1.10.0 见 docs/upstream/upstream-20261214-pi.md，联合验证与回退见 docs/upstream/upstream-20261214-joint.md，历史缺口仍保留。每轮集成后更新；自动预备分支会随分支一起推进。"
 }

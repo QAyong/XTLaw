@@ -332,6 +332,7 @@ export default {
   'desktop.context.newWindow': '新窗口',
   'desktop.context.mainPanel': '主资源栏',
   'desktop.context.moveTabTo': '将标签移至{title}',
+  'desktop.context.saveBeforeMove': '插件文档有未保存的更改，请保存后再移动到其他窗口。',
   'desktop.context.detachGroup': '在新窗口打开整组标签',
   'desktop.context.detachPanel': '在新窗口打开',
   'desktop.context.groupPrivate': '此组含无痕浏览标签。可单独移出其他标签。',

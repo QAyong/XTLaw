@@ -49,6 +49,7 @@ import { useDesktopShellState } from '../shell/useDesktopShellState'
 import { closeConfirmations, confirmViewClose } from '../workbench/closeConfirmation'
 import { createWorkbenchDataPort } from '../workbench/createWorkbenchDataPort'
 import { desktopWorkbenchKey } from '../workbench/desktopWorkbenchContext'
+import { createContextMovePreparation } from '../workbench/prepareContextMove'
 import { registerResourceContributions } from '../workbench/registerResourceContributions'
 import { useDesktopKeybindings } from '../workbench/useDesktopKeybindings'
 import { useDesktopWorkbench } from '../workbench/useDesktopWorkbench'
@@ -226,6 +227,11 @@ const resources = useTaskResourcePanel({
   },
   revealOpenOfficeDocument: workbench.revealOpenOfficeDocument,
   closeContextViews: workbench.closeContextViews,
+  prepareContextMove: createContextMovePreparation(
+    () => Object.values(workbench.controller.layout.views),
+    extensionViews,
+    () => message.warning(translateBuddy(stores.applicationSettings.language.value, 'desktop.context.saveBeforeMove')),
+  ),
   changeSets: computed(() => selectedTask.value?.workspace.transcript.changeSets.value ?? []),
   runOutputs: computed(() => selectedTask.value?.workspace.transcript.runOutputs.value ?? []),
   onError: error => message.error(error ? resolveLocalChatErrorMessage(error, stores.applicationSettings.language.value) : translateBuddy(stores.applicationSettings.language.value, 'desktop.context.controlFailed')),

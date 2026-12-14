@@ -334,6 +334,7 @@ export default {
   'desktop.context.newWindow': 'New Window',
   'desktop.context.mainPanel': 'Main Resource Panel',
   'desktop.context.moveTabTo': 'Move Tab to {title}',
+  'desktop.context.saveBeforeMove': 'Save changes to the plugin document before moving it to another window.',
   'desktop.context.detachGroup': 'Open tab group in a new window',
   'desktop.context.detachPanel': 'Open in a new window',
   'desktop.context.groupPrivate': 'This group contains a private tab. You can move other tabs individually.',

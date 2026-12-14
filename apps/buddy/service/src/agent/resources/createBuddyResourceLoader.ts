@@ -55,7 +55,6 @@ export function createBuddySettingsManager(): SettingsManager {
       provider: { maxRetries: 0 },
     },
     enableAnalytics: false,
-    enableInstallTelemetry: false,
     extensions: [],
     packages: [],
     prompts: [],

@@ -4,7 +4,7 @@ import type { BuddySessionExtensionServices } from '../../extensions/createBuddy
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createAssistantMessageEventStream, getCurrentTools, InMemoryCredentialStore } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream, getCurrentSystemMessage, getCurrentTools, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_RUNTIME_PREFERENCES } from '../../../../../shared/runtime/runtimePreferences'
@@ -50,7 +50,7 @@ describe('codemode model tools in real Pi AgentSession + QuickJS', () => {
 
     // 2. Configured LLM text model with shared concurrency = 2:
     //    - Not a top-level tool (codemode-only exposure)
-    //    - Listed in codemode tool declaration
+    //    - Listed in the CodeMode system section
     //    - Parallel Promise.all of 3 calls runs at most 2 concurrently, without `reasoning`
     //    - QuickJS receives structured objects directly and usage is recorded as purpose: 'tool'
     fixture.apply({
@@ -84,7 +84,7 @@ return results.map(r => ({
     const request = fixture.requests.at(-1)!
     expect(request.names).toContain('codemode')
     expect(request.names).not.toContain('lexora_generate_text')
-    expect(request.codemodeDescription).toContain('lexora_generate_text')
+    expect(request.codemodeSection).toContain('lexora_generate_text')
     expect(fixture.textCalls).toHaveLength(3)
     expect(fixture.maxTextActive()).toBe(2)
     for (const call of fixture.textCalls) {
@@ -183,13 +183,13 @@ async function createCodemodeModelFixture() {
   let nextCall: FixtureCall | undefined
   let first = false
   let run = 0
-  const requests: Array<{ names: string[], codemodeDescription: string }> = []
+  const requests: Array<{ names: string[], codemodeSection: string }> = []
 
   vi.spyOn(runtime, 'streamSimple').mockImplementation((target, context) => {
     const tools = getCurrentTools(context.messages)
     requests.push({
       names: tools.map(tool => tool.name),
-      codemodeDescription: tools.find(tool => tool.name === 'codemode')?.description ?? '',
+      codemodeSection: getCurrentSystemMessage(context.messages)?.sections?.codemode ?? '',
     })
     const call = first ? nextCall : undefined
     first = false

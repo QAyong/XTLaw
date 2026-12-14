@@ -29,6 +29,7 @@ import { safeDiagnosticReporter } from '../../../shared/diagnostics/applicationD
 import { EXTENSION_IPC, extensionError, extensionJsonSchema, extensionManagementSchema } from '../../../shared/extensions/extensionApi'
 import { ExtensionCompatibilityError } from '../../../shared/extensions/extensionCompatibility'
 import { extensionReferenceCaptureSchema } from '../../../shared/extensions/extensionReferences'
+import { contextWindowsOf, setContentWindowFrameNavigationPolicy } from '../contentWindowRegistry'
 import { assertTrustedSender } from '../ipc'
 import { compileExtension } from './compileExtension'
 import { createExtensionClipboard } from './ExtensionClipboard'
@@ -77,6 +78,7 @@ export function registerExtensionIpc(options: {
   }
   const protocol = new ExtensionProtocol(store)
   const stopProtocol = protocol.install(session.defaultSession, 'view')
+  const stopContentWindowFramePolicy = setContentWindowFrameNavigationPolicy(url => protocol.validViewUrl(url))
   const hosts = new Set<SandboxedExtensionHost>()
   const replies = new Map<string, { kind: ExtensionWorkbenchEvent['kind'], finish: (result: ExtensionWorkbenchResult, data?: JsonValue) => void }>()
   const bound = new Set<BrowserWindow>()
@@ -87,7 +89,7 @@ export function registerExtensionIpc(options: {
   }
   const service = new ExtensionService(store, {
     documents: options.documents,
-    clipboard: createExtensionClipboard(options.getWindow),
+    clipboard: createExtensionClipboard(options.getWindow, contextWindowsOf),
     taskCleanup: options.conversationCleanup ? createExtensionTaskCleanup(options.conversationCleanup) : undefined,
     shellsChanged: options.shellsChanged,
     skillsChanged: options.skillsChanged,
@@ -372,6 +374,7 @@ export function registerExtensionIpc(options: {
         current.webContents.off('did-start-navigation', resetOnNavigation)
         current.webContents.off('render-process-gone', resetHosts)
       }
+      stopContentWindowFramePolicy()
       stopProtocol()
       ipcMain.removeHandler(EXTENSION_IPC.request)
       ipcMain.removeHandler(EXTENSION_IPC.hostRequest)

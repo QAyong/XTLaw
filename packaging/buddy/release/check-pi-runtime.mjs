@@ -13,12 +13,12 @@ async function main() {
   const buddy = fileURLToPath(new URL('../../../apps/buddy/', import.meta.url))
   const codingAgentRoot = realpathSync(join(buddy, 'node_modules/@earendil-works/pi-coding-agent'))
   const codingAgentPackage = JSON.parse(readFileSync(join(codingAgentRoot, 'package.json'), 'utf8'))
-  assert.equal(codingAgentPackage.version, '1.6.1', 'Pi coding-agent must be 1.6.1')
+  assert.equal(codingAgentPackage.version, '1.10.0', 'Pi coding-agent must be 1.10.0')
 
   const dependencyRoot = dirname(dirname(codingAgentRoot))
   const codemodeRoot = realpathSync(join(dependencyRoot, '@earendil-works/pi-codemode'))
   const codemodePackage = JSON.parse(readFileSync(join(codemodeRoot, 'package.json'), 'utf8'))
-  assert.equal(codemodePackage.version, '1.6.1', 'Pi codemode must be 1.6.1')
+  assert.equal(codemodePackage.version, '1.10.0', 'Pi codemode must be 1.10.0')
   const codemodeEntry = join(codemodeRoot, codemodePackage.exports['.'].import)
   const codemodeRequire = createRequire(pathToFileURL(codemodeEntry))
   const wasmPath = realpathSync(codemodeRequire.resolve('quickjs-wasi/quickjs.wasm'))
@@ -67,7 +67,7 @@ async function main() {
   assert.equal(resized?.wasResized, true, 'Pi resizeImage must resolve and run its package-relative worker')
   assert.deepEqual([resized?.width, resized?.height], [1, 1])
 
-  writeOutput(`Pi 1.6.1 runtime assets verified: ${wasmPath}; ${imageResizeWorker}`)
+  writeOutput(`Pi 1.10.0 runtime assets verified: ${wasmPath}; ${imageResizeWorker}`)
 }
 
 main().catch((error) => {

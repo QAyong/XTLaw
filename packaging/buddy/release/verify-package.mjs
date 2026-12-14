@@ -45,8 +45,8 @@ export function verifyDesktopResources(directory, targetId) {
 function verifyPiRuntimeAssets(entries, archive, asar) {
   const findEntry = suffix => entries.find(entry => entry === suffix || entry.endsWith(`/${suffix}`))
   const requiredPackages = [
-    ['@earendil-works/pi-coding-agent', '1.6.1'],
-    ['@earendil-works/pi-codemode', '1.6.1'],
+    ['@earendil-works/pi-coding-agent', '1.10.0'],
+    ['@earendil-works/pi-codemode', '1.10.0'],
   ]
   for (const [name, version] of requiredPackages) {
     const packagePath = findEntry(`node_modules/${name}/package.json`)

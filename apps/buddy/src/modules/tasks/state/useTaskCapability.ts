@@ -622,7 +622,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   }
 
   function flushDrafts(): Promise<boolean> {
-    return workspacePersistence.flushPending()
+    return workspacePersistence.canLeaveUneditedHistory() ? Promise.resolve(true) : workspacePersistence.flushPending()
   }
 
   async function prepareClose(): Promise<boolean> {
@@ -800,7 +800,9 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     restoration: {
       state: workspacePersistence.restorationState,
       conflict: workspacePersistence.restorationConflict,
-      restore: lifecycle.refreshRuntimeDependentState,
+      restore: async () => {
+        await workspacePersistence.restore()
+      },
       resolveConflict: workspacePersistence.resolveConflict,
     },
     status: {

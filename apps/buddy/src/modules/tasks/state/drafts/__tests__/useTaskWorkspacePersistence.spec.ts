@@ -34,7 +34,7 @@ describe('workspace Draft persistence', () => {
     fixture.conversations.set(archived.id, { ...archived, archivedAt: null })
     await vi.waitFor(() => expect(fixture.drafts.draft.value).toBe('preserved unsent draft'))
     expect(fixture.persistence.restorationState.value).toBe('ready')
-    expect(fixture.opens.map(input => input.scope)).toEqual([scope])
+    expect(fixture.opens).toEqual([])
     expect(fixture.saves).toEqual([])
     fixture.persistence.dispose()
   })
@@ -626,7 +626,10 @@ async function createFixture(options: {
       ? `conversation:${session.activeConversationId.value}:${session.activeBranchId.value}`
       : session.spaceId.value ? `space:${session.spaceId.value}` : 'global'),
   })
-  const composerDrafts: Pick<LocalChatApi['composerDrafts'], 'list' | 'get' | 'open' | 'save'> = {
+  const composerDrafts: Pick<LocalChatApi['composerDrafts'], 'list' | 'lookupBranch' | 'get' | 'open' | 'save'> = {
+    async lookupBranch(input) {
+      return structuredClone(draftsByScope.get(scopeKey({ kind: 'conversation_branch', ...input })) ?? null)
+    },
     async list() { return [...draftsById.values()] },
     async get(draftId) {
       await options.beforeGet?.()

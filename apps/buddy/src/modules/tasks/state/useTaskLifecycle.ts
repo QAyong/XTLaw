@@ -34,11 +34,9 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
   let initialization: Promise<void> | null = null
   let runtimeRefresh: Promise<void> | null = null
 
-  function initialize(): Promise<void> {
-    if (initialization)
-      return initialization
-    initialization = loadInitialState()
-    return initialization
+  function initialize(mode: 'reading' | 'interactive' = 'interactive'): Promise<void> {
+    initialization ??= loadInitialState()
+    return mode === 'reading' ? initialization : initialization.then(() => initialLoad)
   }
 
   async function loadInitialState() {
@@ -46,29 +44,25 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     options.clearError()
     const navigation = options.session.generation()
     const modelSelection = JSON.stringify(options.taskModels.currentSelection())
-    try {
-      const navigationReady = options.taskIndex.initialize()
-      const [restored] = await Promise.all([
-        options.workspacePersistence.restore(navigationReady),
-        navigationReady.then(() => refreshConversationContent(navigation)).catch((error) => {
-          if (!isDisposed)
-            options.onError(error)
-        }),
-      ])
-      if (restored)
+    const navigationReady = Promise.resolve().then(() => options.taskIndex.initialize())
+    const restored = options.workspacePersistence.restore(navigationReady).then((success) => {
+      if (success)
         restoreConversationModel(navigation, modelSelection)
-    }
-    catch (error) {
+    }).catch((error) => {
       if (!isDisposed)
         options.onError(error)
-    }
-    finally {
-      isLoading.value = false
-      if (!hasCompletedInitialLoad.value) {
+    })
+    const content = navigationReady.then(() => refreshConversationContent(navigation)).catch((error) => {
+      if (!isDisposed)
+        options.onError(error)
+    })
+    void Promise.all([content, restored]).then(() => {
+      if (!isDisposed)
         hasCompletedInitialLoad.value = true
-        resolveInitialLoad()
-      }
-    }
+      resolveInitialLoad()
+    })
+    await content
+    isLoading.value = false
   }
 
   function refreshRuntimeDependentState(generationChanged = false): Promise<void> {
@@ -86,11 +80,13 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     const navigation = options.session.generation()
     const modelSelection = JSON.stringify(options.taskModels.currentSelection())
     try {
-      const restored = options.workspacePersistence.restore()
-      if (await restored) {
-        restoreConversationModel(navigation, modelSelection)
-        await refreshConversationContent(navigation)
-      }
+      await Promise.all([
+        refreshConversationContent(navigation),
+        options.workspacePersistence.restore().then((success) => {
+          if (success)
+            restoreConversationModel(navigation, modelSelection)
+        }),
+      ])
     }
     catch (error) {
       if (!isDisposed)

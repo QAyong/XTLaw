@@ -54,6 +54,10 @@ export class ComposerDraftService {
     return this.#repository.list()
   }
 
+  lookupBranch(conversationId: string, branchId: string): BuddyComposerDraft | null {
+    return this.#repository.findByScope({ kind: 'conversation_branch', conversationId, branchId })
+  }
+
   find(draftId: string): BuddyComposerDraft | null {
     return this.#repository.findById(draftId)
   }

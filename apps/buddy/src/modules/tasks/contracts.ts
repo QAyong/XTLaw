@@ -304,7 +304,7 @@ export interface TaskCapability {
   language: State<BuddyLocale>
   session: TaskSession
   workspace: TaskChatWorkspace
-  initialize: () => Promise<void>
+  initialize: (mode?: 'reading' | 'interactive') => Promise<void>
   refreshRuntimeDependentState: (generationChanged?: boolean) => Promise<void>
   flushDrafts: () => Promise<boolean>
   dispose: () => void

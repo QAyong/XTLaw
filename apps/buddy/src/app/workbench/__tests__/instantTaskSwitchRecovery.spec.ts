@@ -37,9 +37,10 @@ async function fixture() {
   factory.create = (raw) => {
     const options = raw as UseTaskCapabilityOptions
     const id = options.initialTarget.conversationId!
-    const state = shallowRef('ready')
+    const state = shallowRef(id === 'recovering' ? 'failed' : 'ready')
     return {
-      initialize: async () => {
+      initialize: async (mode: string) => {
+        expect(mode).toBe('reading')
         initialized.add(id)
         if (id === 'b' && delayed)
           await gate.promise
@@ -129,6 +130,17 @@ describe('instant task switching', () => {
     expect(await f.loads.get(b)).toBeNull()
     expect(f.projection.taskId.value).toBe('c')
     expect(f.projection.current.value?.session.activeTaskId.value).toBe('c')
+  })
+
+  it('keeps a failed draft accessible and activates the recovered task without a focus change', async () => {
+    const f = await fixture()
+    const view = (await f.open('recovering'))!
+    const task = (await f.loads.get(view))!
+    expect(task).toBeTruthy()
+    expect(f.projection.current.value).toBeNull()
+    Object.assign(task.workspace.restoration.state, { value: 'ready' })
+    expect(f.projection.current.value).toBe(task)
+    expect(f.controller.context.view?.id).toBe(view)
   })
 
   it('can leave an initialization failure without retrying it as a close prerequisite', async () => {

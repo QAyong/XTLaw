@@ -19,6 +19,9 @@ describe('registerComposerDraftRpc', () => {
       },
       service: new ComposerDraftService(createComposerDraftRepository(database), async () => {}),
     })
+    const lookup = handlers.get('composerDrafts.lookupBranch')!
+    expect(await lookup({ conversationId: 'task', branchId: 'a' })).toBeNull()
+    expect(database.prepare('SELECT COUNT(*) AS n FROM composer_drafts').get()?.n).toBe(0)
     const initial = {
       draftId: 'draft-1',
       initialContent: createBuddyUserContent('Hello'),

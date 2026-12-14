@@ -6,7 +6,11 @@ import { computed, shallowRef } from 'vue'
 
 export class ActiveTaskProjection {
   readonly #active = shallowRef<TaskCapability | null>(null)
-  readonly current = computed(() => this.#active.value)
+  readonly current = computed(() => {
+    const task = this.#active.value
+    return task?.workspace.restoration.state.value === 'ready' ? task : null
+  })
+
   readonly #viewId = shallowRef<string | null>(null)
   readonly viewId = computed(() => this.#viewId.value)
   readonly resource = shallowRef<ResourceRef | null>(null)
@@ -32,7 +36,7 @@ export class ActiveTaskProjection {
     this.#viewId.value = view?.id ?? null
     this.resource.value = view?.resource ?? null
     const task = view ? this.pool.peek(view.resource) : undefined
-    this.#active.value = task?.workspace.restoration.state.value === 'ready' ? task : null
+    this.#active.value = task ?? null
   }
 
   dispose(): void { for (const stop of this.#subscriptions) stop() }

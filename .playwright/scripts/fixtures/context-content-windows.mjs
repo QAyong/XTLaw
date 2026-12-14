@@ -20,6 +20,7 @@ export async function prepareTasks(buddy, label, launchOptions) {
   const instance = await buddy.createInstance(label)
   const desktop = await instance.launch(launchOptions)
   await test.step('Fixture only: two existing task histories and task-scoped main panel', async () => {
+    await expect.poll(async () => (await desktop.page.evaluate(() => window.lexoraDesktop.localChat.runtime.getStatus())).status, { timeout: 45000 }).toBe('ready')
     const db = new DatabaseSync(path.join(instance.home, 'buddy/buddy.sqlite3'))
     try {
       db.exec('BEGIN')

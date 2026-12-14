@@ -25,6 +25,7 @@ defineProps<{ count?: number, label?: string, expanded?: boolean, disabled?: boo
   bottom: 0;
   left: auto;
   box-sizing: border-box;
+  pointer-events: none;
   justify-content: center;
   height: 14px;
   min-width: 16px;

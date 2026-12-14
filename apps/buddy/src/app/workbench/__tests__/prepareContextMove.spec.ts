@@ -14,8 +14,9 @@ function fixture() {
   const signal = new AbortController().signal
   const prepareClosePlan = vi.fn<ExtensionViews['prepareClosePlan']>().mockResolvedValue({ validate: () => true })
   const surfaces: ExtensionViews['surfaces'] = new Map()
-  const prepare = createContextMovePreparation(() => views, { surfaces, prepareClosePlan }, warn)
-  return { views, prepare, prepareClosePlan, surfaces, signal, warn }
+  const confirm = vi.fn(async () => false)
+  const prepare = createContextMovePreparation(() => views, { surfaces, prepareClosePlan }, warn, confirm)
+  return { views, prepare, prepareClosePlan, surfaces, signal, warn, confirm }
 }
 
 it('checks direct and embedded plugins only and revalidates ownership after opening the window', async () => {
@@ -32,6 +33,17 @@ it('keeps dirty plugin documents in place even if the close handler allowed the 
   f.surfaces.set('inline', { documentInfo: { title: 'Draft', dirty: true } } as Parameters<typeof f.surfaces.set>[1])
   expect(await f.prepare(['files'], f.signal)).toBe(false)
   expect(f.warn).toHaveBeenCalledOnce()
+})
+
+it('prompts once for a group with unknown save state and respects cancellation', async () => {
+  const f = fixture()
+  for (const id of ['plugin', 'inline'])
+    f.surfaces.set(id, { ready: true } as Parameters<typeof f.surfaces.set>[1])
+  expect(await f.prepare(['plugin', 'files'], f.signal)).toBe(false)
+  expect(f.confirm).toHaveBeenCalledOnce()
+  f.confirm.mockResolvedValue(true)
+  const plan = await f.prepare(['plugin', 'files'], f.signal)
+  expect(plan && plan.validate()).toBe(true)
 })
 
 it('respects a plugin veto without requesting a second confirmation', async () => {

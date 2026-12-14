@@ -6,6 +6,7 @@ export function createContextMovePreparation(
   views: () => readonly WorkbenchView[],
   extensions: Pick<ExtensionViews, 'surfaces' | 'prepareClosePlan'>,
   warnUnsaved: () => void,
+  confirmReload: (tabId: string, signal: AbortSignal) => Promise<boolean>,
 ) {
   return async (tabIds: readonly string[], signal: AbortSignal): Promise<ClosePreparation | false> => {
     const tabs = new Set(tabIds)
@@ -27,6 +28,13 @@ export function createContextMovePreparation(
       }
       plans.push(plan)
     }
+    // Some editors keep all edits in memory and never publish documentInfo.
+    const unknown = [...ids].some((id) => {
+      const surface = extensions.surfaces.get(id)
+      return surface?.ready && !surface.documentInfo
+    })
+    if (unknown && !await confirmReload(tabIds[0]!, signal))
+      return false
     return { validate: () => {
       const current = targets()
       return !signal.aborted && current.length === ids.size && current.every(id => ids.has(id)) && plans.every(plan => plan.validate())

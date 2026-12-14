@@ -231,6 +231,15 @@ const resources = useTaskResourcePanel({
     () => Object.values(workbench.controller.layout.views),
     extensionViews,
     () => message.warning(translateBuddy(stores.applicationSettings.language.value, 'desktop.context.saveBeforeMove')),
+    (tabId, signal): Promise<boolean> => {
+      const language = stores.applicationSettings.language.value
+      return confirmViewClose({
+        title: translateBuddy(language, 'desktop.context.reloadTitle'),
+        content: translateBuddy(language, 'desktop.context.reloadDetail'),
+        cancel: translateBuddy(language, 'common.cancel'),
+        choices: [{ label: translateBuddy(language, 'desktop.context.reloadMove'), type: 'primary' }],
+      }, getResources().groupOf(tabId), signal)
+    },
   ),
   changeSets: computed(() => selectedTask.value?.workspace.transcript.changeSets.value ?? []),
   runOutputs: computed(() => selectedTask.value?.workspace.transcript.runOutputs.value ?? []),

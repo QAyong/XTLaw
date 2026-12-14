@@ -1,5 +1,7 @@
 # 2026-12-14 Pi 1.10.0 集成
 
+> 本文保留分轮移植时的状态。最终合并范围、Windows 联合验证与回退步骤见[联合记录](upstream-20261214-joint.md)。
+
 本轮从本地 master `c3fbb211c5ce44b6adb6d14c8052ece2ce19d330` 创建分支 codex/upstream-20261214-pi，工作树 /home/lenovo/code/xtlaw-pi-1214。只处理[第一轮](upstream-20261214-integration.md)暂缓的 Pi 升级。浏览器集成和插件窗口仍在各自分支。历史缺口未闭合，lastChecked 保持 ea0435c3。
 
 | 上游提交 | 本地提交 | 处理 |

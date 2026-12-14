@@ -1,5 +1,7 @@
 # 2026-12-14 第五、六轮上游集成
 
+> 本文保留分轮移植时的状态。最终合并范围、Windows 联合验证与回退步骤见[联合记录](upstream-20261214-joint.md)。
+
 从本地 master `c3fbb211c5ce44b6adb6d14c8052ece2ce19d330` 创建 `codex/upstream-20261214-history-buddies`，工作树位于 `/home/lenovo/code/xtlaw-history-1214`。两轮共用迁移链，按顺序 cherry-pick -x，分别提交。记录时未合入 master，未推送。
 
 | 轮次 | 上游提交 → 本地提交 | 适配内容 |

@@ -1,5 +1,7 @@
 # 2026-12-14 浏览器跨轮复用与用户接管
 
+> 本文保留分轮移植时的状态。最终合并范围、Windows 联合验证与回退步骤见[联合记录](upstream-20261214-joint.md)。
+
 第一轮已快进合入本地 master，原工作树和临时分支已清理。本轮基于 c3fbb211c5ce44b6adb6d14c8052ece2ce19d330，在 codex/upstream-20261214-browser 分支及 /home/lenovo/code/xtlaw-browser-1214 工作树移植。范围沿用[同日第一轮记录](upstream-20261214-integration.md)，以下两项取代原暂缓决定，其余处理不变。历史缺口仍保留，连续基线未推进。
 
 | 上游提交 | 本地提交 | 处理 |

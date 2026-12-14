@@ -1,6 +1,12 @@
 # XTLaw 联合验证与回退说明（2026-12-14）
 
-联合分支 `codex/upstream-20261214-joint` 从本地 master 的 `c3fbb211c5ce44b6adb6d14c8052ece2ce19d330` 建立。Windows 验证提交为 `1f1c76ec50493e15b44970a9fed995f550d26449`，应用代码与 `f5de7544bd553e51f0cff2d74c4faf62814e0f46` 一致，两者仅任务窗口测试有差异。后续文档提交不改变运行代码。本次未合入 master，未推送或发布。
+联合分支 `codex/upstream-20261214-joint` 从本地 master 的 `c3fbb211c5ce44b6adb6d14c8052ece2ce19d330` 建立。Windows 验证提交为 `1f1c76ec50493e15b44970a9fed995f550d26449`，应用代码与 `f5de7544bd553e51f0cff2d74c4faf62814e0f46` 一致，两者仅任务窗口测试有差异。后续文档提交不改变运行代码。本地 `master` 已快进到联合记录提交 `c64fa888acd4009d03f248a64055a3d441e87217`。本次收尾仅更新文档。
+
+## 合并范围与远端审查
+
+以远端 `master` 的 `ed6f251fd8165392b633e53d4da6030636a3782c` 为审查基线。PR 还包含此前只在本地的图片生成本地参考图支持 `46b8d2735` 和[第一轮六项移植](upstream-20261214-integration.md)。第二至第六轮及插件窗口的对应提交见下表。各轮文档中的分支、合并与测试状态均为当时快照。
+
+通过 `QAyong/XTLaw` 的 `codex/upstream-20261214-joint` 分支向 `master` 提交审查，远端合并和发布另行决定。云端检查以 PR 的 Checks 为准。
 
 ## 为什么联合验证
 
@@ -70,4 +76,4 @@ pnpm exec playwright test --config .playwright/scripts/playwright.config.mjs bro
 3. 在干净克隆检出明确提交，按 [Windows 开发说明](../windows-dev-notes.md) 从桌面上下文启动，核对本次 runtime.ready 和 credential.decrypt.failed 日志，再检查历史、分支、草稿、头像、插件窗口和权限。此次未对现有开发配置执行这一步。
 4. 回退时先停新版，另存升级后的数据和新增工作。恢复同一时间点的整套旧目录与关联数据，使用与备份匹配的旧程序启动。禁止旧程序直开 v51、手动降低 user_version 或混用两个版本的 WAL 文件。恢复旧备份会丢失备份后的修改，需要单独保全。
 
-尚未执行全量 check:buddy、全量 E2E、安装包打包及安装验证、云端 CI 和正式用户库升级。合入 master 与推送均需另行确认。合入后按仓库约定清理已合并的临时工作树和分支，保留原工作区的两份未跟踪草案。
+本地尚未执行全量 check:buddy、全量 E2E、安装包打包及安装验证和正式用户库升级。原工作区的两份未跟踪规格草案未纳入合并或 PR。

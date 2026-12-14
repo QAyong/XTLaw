@@ -1,5 +1,7 @@
 # 2026-12-14 第四轮集成 · 历史对话与分支草稿
 
+> 本文保留分轮移植时的状态。最终合并范围、Windows 联合验证与回退步骤见[联合记录](upstream-20261214-joint.md)。
+
 基于本地 master `c3fbb211c5ce44b6adb6d14c8052ece2ce19d330`，在 `codex/upstream-20261214-drafts` 独立移植。记录时尚未合并、推送。
 
 [上游 #820](https://github.com/useLexora/Lexora/pull/820) `d9a73c14eafe3d8431e9f0ed3e79dddd55435813` → 本地 `7884adb05fbe3afd5326285f526feaf67469ea26`（部分移植，保留 -x 来源）。

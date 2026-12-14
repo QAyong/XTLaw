@@ -168,9 +168,10 @@ export class TaskWorkspacePool {
     const entry = { task, scope, ready: false, resource }
     this.#entries.set(resourceKey(resource), entry)
     try {
-      await task.initialize(conversation || fresh ? 'reading' : 'interactive')
-      if (this.#disposed || this.#entries.get(resourceKey(currentResource))?.task !== task || (!conversation && !fresh && task.workspace.restoration.state.value !== 'ready'))
-        throw new Error('TASK_RESTORATION_FAILED')
+      // Keep recovery controls reachable even if an existing draft cannot be opened.
+      await task.initialize('reading')
+      if (this.#disposed || this.#entries.get(resourceKey(currentResource))?.task !== task)
+        throw new Error('TASK_UNAVAILABLE')
       if (selectedKey !== resourceKey(currentResource) && this.#entries.has(selectedKey)) {
         const shared = (await reuse())!
         this.#entries.delete(resourceKey(currentResource))

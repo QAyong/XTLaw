@@ -14,7 +14,7 @@ import { createDraftValueFingerprint } from '../../model/drafts/draftValueFinger
 interface UseTaskWorkspacePersistenceOptions {
   prepareNewDraft?: () => Promise<void>
   beforePersist?: () => Promise<void>
-  api: { composerDrafts: Pick<LexoraDesktopApi['localChat']['composerDrafts'], 'get' | 'open' | 'save'> }
+  api: { composerDrafts: Pick<LexoraDesktopApi['localChat']['composerDrafts'], 'lookupBranch' | 'get' | 'open' | 'save'> }
   drafts: ReturnType<typeof useChatDrafts>
   getConversation: (conversationId: string) => LocalConversation | null
   onError: (error: unknown) => void
@@ -83,13 +83,23 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
 
   async function restoreWorkspace(navigationReady: Promise<unknown>): Promise<boolean> {
     try {
-      await Promise.all([navigationReady, options.prepareNewDraft?.()])
+      const targetKey = options.drafts.targetKey.value
+      const scope = parseDraftScopeKey(targetKey)
+      const [saved] = await Promise.all([
+        scope.kind === 'conversation_branch' && !isReadOnlyTarget(targetKey)
+          ? options.api.composerDrafts.lookupBranch({ conversationId: scope.conversationId, branchId: scope.branchId })
+          : undefined,
+        navigationReady,
+        options.prepareNewDraft?.(),
+      ])
+      if (saved && buddyComposerDraftScopeKey(saved.scope) !== targetKey)
+        throw new Error('DRAFT_SCOPE_MISMATCH')
       if (disposed)
         return false
 
       let unopened = options.drafts.listSnapshots().find(snapshot => snapshot.revision === null && !isReadOnlyTarget(snapshot.targetKey))
       while (unopened) {
-        await ensureDraft(unopened.targetKey, true)
+        await ensureDraft(unopened.targetKey, true, unopened.targetKey === targetKey ? saved : null)
         if (disposed)
           return false
         unopened = options.drafts.listSnapshots().find(snapshot => snapshot.revision === null && !isReadOnlyTarget(snapshot.targetKey))
@@ -102,8 +112,7 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
     catch (error) {
       if (!disposed) {
         restorationState.value = error instanceof DraftRestorationConflictError ? 'conflict' : 'failed'
-        if (!(error instanceof DraftRestorationConflictError))
-          options.onError(error)
+        // The workspace keeps its transcript and exposes a local retry action.
       }
       return false
     }
@@ -111,6 +120,8 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
 
   function readRecoveryDraft(snapshot: ChatDraftSnapshot, draftId: string) {
     const scope = parseDraftScopeKey(snapshot.targetKey)
+    if (scope.kind === 'conversation_branch')
+      return options.api.composerDrafts.lookupBranch({ conversationId: scope.conversationId, branchId: scope.branchId })
     if (scope.kind !== 'message_edit' && scope.kind !== 'message_followup')
       return options.api.composerDrafts.get(draftId)
     return options.api.composerDrafts.open({
@@ -134,7 +145,7 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
       let remote = await readRecoveryDraft(local, current.remote.draftId)
       if (!isCurrent() || !options.drafts.isUnchanged(local))
         return false
-      if (buddyComposerDraftScopeKey(remote.scope) !== targetKey)
+      if (!remote || buddyComposerDraftScopeKey(remote.scope) !== targetKey)
         return false
       if (remote.draftId !== current.remote.draftId || remote.revision !== current.remote.revision) {
         conflict.value = { targetKey, remote }
@@ -181,10 +192,6 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
   function flushPending(): Promise<boolean> {
     if (options.prepareNewDraft && restoration)
       return restoration.then(saved => saved && persist())
-    if (!disposed && options.session.activeConversationId.value && requestedVersion === 0 && !conflict.value
-      && restorationState.value !== 'ready') {
-      return Promise.resolve(true)
-    }
     if (restorationState.value !== 'ready' || disposed)
       return Promise.resolve(false)
     requestedVersion += 1
@@ -221,7 +228,7 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
     }
   }
 
-  async function ensureDraft(targetKey: string, restoring = false): Promise<ChatDraftSnapshot> {
+  async function ensureDraft(targetKey: string, restoring = false, saved: LocalComposerDraft | null = null): Promise<ChatDraftSnapshot> {
     let snapshot = options.drafts.snapshot(targetKey)
     if (snapshot.revision !== null)
       return snapshot
@@ -230,7 +237,7 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
     const scope = targetKey.startsWith('draft:')
       ? { kind: 'task' as const, draftId: snapshot.draftId, spaceId: options.session.spaceId.value }
       : parsedScope
-    const remote = await options.api.composerDrafts.open({
+    const remote = saved ?? await options.api.composerDrafts.open({
       draftId: snapshot.draftId,
       initialContent: snapshot.content,
       initialParticipants: snapshot.participants,
@@ -241,6 +248,8 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
       initialModelSelection: snapshot.modelSelection ?? options.initialModelSelection?.(targetKey) ?? null,
       scope,
     })
+    if (buddyComposerDraftScopeKey(remote.scope) !== targetKey)
+      throw new Error('DRAFT_SCOPE_MISMATCH')
     if (remote.scope.kind === 'task') {
       savedSpaces.set(targetKey, remote.scope.spaceId)
       if (restoring && !disposed && options.session.isCurrent(navigation) && options.drafts.targetKey.value === targetKey)
@@ -255,7 +264,12 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
     const preserveRecoveryEdits = restoring && (initial
       ? !options.drafts.isUnchanged(initial)
       : current.editVersion > 0)
-    if ((preserveRecoveryEdits || current.editVersion > 0) && current.draftId !== remote.draftId) {
+    // A reopened task can carry an older saved input under the same stable draft ID.
+    const competingInput = preserveRecoveryEdits && scope.kind === 'task'
+      && JSON.stringify(remote.content) !== JSON.stringify(createBuddyUserContent())
+      && JSON.stringify(remote.content) !== JSON.stringify(snapshot.content)
+      && JSON.stringify(remote.content) !== JSON.stringify(current.content)
+    if (competingInput || ((preserveRecoveryEdits || current.editVersion > 0) && current.draftId !== remote.draftId)) {
       conflict.value = { targetKey, remote }
       restorationState.value = 'conflict'
       throw new DraftRestorationConflictError()
@@ -361,6 +375,9 @@ export function useTaskWorkspacePersistence(options: UseTaskWorkspacePersistence
     resolveConflict,
     restorationConflict: readonly(restorationConflict),
     restorationState: readonly(restorationState),
+    canLeaveUneditedHistory: () => restorationState.value !== 'ready' && !conflict.value
+      && !!options.session.activeConversationId.value && options.drafts.listSnapshots().every(snapshot =>
+      snapshot.editVersion === 0 && (snapshot.revision === null || options.drafts.isPersisted(snapshot))),
     flushPending,
     persist,
     persistIfHydrated,

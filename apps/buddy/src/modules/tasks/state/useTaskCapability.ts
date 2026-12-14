@@ -546,7 +546,6 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   const freshDraftId = options.prepareNewDraft ? options.initialTarget.draftKey : undefined
   const freshDraft = computed(() => !!freshDraftId && !activeConversationId.value && drafts.draftId.value === freshDraftId)
   const lifecycle = useTaskLifecycle({
-    fresh: !!freshDraftId,
     api: api.localChat,
     activeConversation,
     pinnedBranchId,
@@ -629,7 +628,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   }
 
   function flushDrafts(): Promise<boolean> {
-    return workspacePersistence.flushPending()
+    return workspacePersistence.canLeaveUneditedHistory() ? Promise.resolve(true) : workspacePersistence.flushPending()
   }
 
   async function prepareClose(): Promise<boolean> {
@@ -757,9 +756,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       setPermissionMode,
       updateComposerContent: (text: string, content: JSONContent | null) => {
         const restoration = workspacePersistence.restorationState.value
-        if (!isClosing.value && (restoration === 'ready'
-          || (restoration === 'restoring' && freshDraft.value)
-          || (restoration === 'failed' && !activeConversationId.value))) {
+        if (!isClosing.value && restoration !== 'conflict' && restoration !== 'pending') {
           drafts.updateComposerContent(text, content)
         }
       },
@@ -812,7 +809,9 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       freshDraft,
       state: workspacePersistence.restorationState,
       conflict: workspacePersistence.restorationConflict,
-      restore: lifecycle.refreshRuntimeDependentState,
+      restore: async () => {
+        await workspacePersistence.restore()
+      },
       resolveConflict: workspacePersistence.resolveConflict,
     },
     status: {

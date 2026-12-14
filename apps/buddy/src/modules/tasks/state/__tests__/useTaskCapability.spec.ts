@@ -329,13 +329,130 @@ describe('useTaskCapability', () => {
       expect(completed).toBe(true)
       expect(chat.workspace.status.isLoading.value).toBe(false)
       chat.workspace.composer.updateComposerContent('pending', null)
-      expect(chat.workspace.composer.draft.value).toBe('')
+      expect(chat.workspace.composer.draft.value).toBe('pending')
+      expect(await chat.flushDrafts()).toBe(false)
     }
     finally {
       gate.resolve()
       await initialization
       chat.dispose()
       scope.stop()
+    }
+  })
+
+  it.each(['wrong branch', 'competing input'] as const)('protects early edits on delayed lookup with %s', async (scenario) => {
+    const api = createBranchingDesktopApi()
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const saved = await api.localChat.composerDrafts.open({
+      draftId: 'other-window',
+      scope: { kind: 'conversation_branch', conversationId: 'conversation-1', branchId: scenario === 'wrong branch' ? 'branch-fork' : 'branch-root' },
+      initialContent: createBuddyUserContent('saved elsewhere'),
+      initialExecutionConfig: { approvalPolicy: 'policy', executionProfile: 'workspace_write' },
+      initialModelSelection: null,
+    })
+    const gate = deferred<LocalComposerDraft>()
+    vi.spyOn(api.localChat.composerDrafts, 'lookupBranch').mockReturnValueOnce(gate.promise)
+    const chat = createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', spaceId: null })
+    try {
+      await chat.initialize('reading')
+      expect(chat.workspace.status.isLoading.value).toBe(false)
+      expect(chat.workspace.restoration.state.value).toBe('restoring')
+      chat.workspace.composer.updateComposerContent('typed here', null)
+      gate.resolve(saved)
+      await chat.initialize()
+      expect(chat.workspace.restoration.state.value).toBe(scenario === 'wrong branch' ? 'failed' : 'conflict')
+      expect(chat.workspace.composer.draft.value).toBe('typed here')
+      expect(await chat.prepareClose()).toBe(false)
+      expect(api.localChat.composerDrafts.save).not.toHaveBeenCalled()
+      if (scenario === 'competing input') {
+        expect(await chat.workspace.restoration.resolveConflict('conversation:conversation-1:branch-root', 'saved')).toBe(true)
+        expect(chat.workspace.composer.draft.value).toBe('saved elsewhere')
+      }
+    }
+    finally {
+      gate.resolve(saved)
+      chat.dispose()
+    }
+  })
+
+  it('keeps history readable after lookup failure and retries without replacing the conversation', async () => {
+    const api = createBranchingDesktopApi()
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const lookup = vi.spyOn(api.localChat.composerDrafts, 'lookupBranch').mockRejectedValueOnce(new Error('unavailable'))
+    const chat = createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', spaceId: null })
+    try {
+      await chat.initialize('reading')
+      await vi.waitFor(() => expect(chat.workspace.restoration.state.value).toBe('failed'))
+      expect(chat.workspace.status.isLoading.value).toBe(false)
+      const messages = chat.workspace.transcript.messages.value
+      expect(messages.map(item => item.id)).toContain('assistant-2')
+      expect(api.localChat.composerDrafts.open).not.toHaveBeenCalled()
+      expect(await chat.flushDrafts()).toBe(true)
+      chat.workspace.composer.updateComposerContent('retry me', null)
+      expect(await chat.flushDrafts()).toBe(false)
+      await chat.workspace.restoration.restore()
+      expect(lookup).toHaveBeenCalledTimes(2)
+      expect(chat.workspace.restoration.state.value).toBe('ready')
+      expect(chat.workspace.transcript.messages.value).toBe(messages)
+      expect(chat.workspace.composer.draft.value).toBe('retry me')
+    }
+    finally {
+      chat.dispose()
+    }
+  })
+
+  it('accepts new task input before the draft opens and saves to the original ID', async () => {
+    const api = createDesktopApi()
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const gate = deferred<void>()
+    const open = vi.mocked(api.localChat.composerDrafts.open).getMockImplementation()!
+    vi.mocked(api.localChat.composerDrafts.open).mockImplementation(async (input) => {
+      await gate.promise
+      return open(input)
+    })
+    const chat = createTestTask(api, { draftKey: 'fresh', conversationId: null, branchId: null, spaceId: null })
+    try {
+      await chat.initialize('reading')
+      expect(chat.workspace.restoration.state.value).toBe('restoring')
+      chat.workspace.composer.updateComposerContent('early text', null)
+      gate.resolve()
+      await chat.initialize()
+      expect((await api.localChat.composerDrafts.get('fresh')).content).toEqual(createBuddyUserContent('early text'))
+    }
+    finally {
+      gate.resolve()
+      chat.dispose()
+    }
+  })
+
+  it('requests a choice when a reopened task has saved text under the same draft ID', async () => {
+    const api = createDesktopApi()
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const draftId = 'same-task'
+    const saved = await api.localChat.composerDrafts.open({
+      draftId,
+      scope: { kind: 'task', draftId, spaceId: null },
+      initialContent: createBuddyUserContent('previous session'),
+      initialExecutionConfig: { approvalPolicy: 'policy', executionProfile: 'workspace_write' },
+      initialModelSelection: null,
+    })
+    const gate = deferred<LocalComposerDraft>()
+    vi.mocked(api.localChat.composerDrafts.open).mockReturnValueOnce(gate.promise)
+    const chat = createTestTask(api, { draftKey: draftId, conversationId: null, branchId: null, spaceId: null })
+    try {
+      await chat.initialize('reading')
+      chat.workspace.composer.updateComposerContent('just typed', null)
+      gate.resolve(saved)
+      await chat.initialize()
+      expect(chat.workspace.restoration.state.value).toBe('conflict')
+      expect(chat.workspace.composer.draft.value).toBe('just typed')
+      expect(await api.localChat.composerDrafts.get(draftId)).toEqual(saved)
+      expect(await chat.workspace.restoration.resolveConflict('draft:same-task', 'local')).toBe(true)
+      expect((await api.localChat.composerDrafts.get(draftId)).content).toEqual(createBuddyUserContent('just typed'))
+    }
+    finally {
+      gate.resolve(saved)
+      chat.dispose()
     }
   })
 
@@ -1196,6 +1313,7 @@ function createDesktopApi() {
       buddies: { list: vi.fn(async () => ({ revision: 1, defaultBuddyId: 'default', buddies: [] })) },
       taskMarks: { list: async () => [], states: async () => [] },
       composerDrafts: {
+        lookupBranch: async ({ conversationId, branchId }: { conversationId: string, branchId: string }) => structuredClone([...draftsById.values()].find(({ scope }) => scope.kind === 'conversation_branch' && scope.conversationId === conversationId && scope.branchId === branchId) ?? null),
         get: vi.fn(async (draftId: string) => {
           const draft = draftsById.get(draftId)
           if (!draft)

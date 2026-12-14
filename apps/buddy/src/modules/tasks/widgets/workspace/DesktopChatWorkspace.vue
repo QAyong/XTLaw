@@ -11,7 +11,6 @@ import { useElementSize, useEventListener } from '@vueuse/core'
 import { useMessage } from 'naive-ui'
 import { computed, defineAsyncComponent, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
-import { DesktopChatComposerFrame } from '@/modules/prompt-input/ui'
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
 import DesktopRuntimePane from '@/platform/runtime/DesktopRuntimePane.vue'
 import WorkbenchSlot from '@/shared/ui/contributions/WorkbenchSlot.vue'
@@ -464,7 +463,7 @@ function openDetailChanges(id: string) {
           />
           <div class="desktop-chat-page__composer-wrapper relative w-full min-w-0">
             <DesktopTaskComposer
-              v-if="workspace.restoration.state.value === 'ready' || (freshDraft && workspace.restoration.state.value === 'restoring')"
+              v-if="workspace.restoration.state.value !== 'conflict' && workspace.restoration.state.value !== 'pending'"
               ref="composerRef"
               :composer="workspace.composer"
               :inline-materials="hasQuestions"
@@ -481,7 +480,6 @@ function openDetailChanges(id: string) {
                 <slot name="composerLeadingContext" />
               </template>
             </DesktopTaskComposer>
-            <DesktopChatComposerFrame v-else-if="workspace.restoration.state.value === 'restoring'" single-line-toolbar class="invisible pb-6" aria-hidden="true" />
           </div>
         </div>
       </footer>

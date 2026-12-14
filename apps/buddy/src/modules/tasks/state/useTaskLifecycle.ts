@@ -9,7 +9,6 @@ import type { TaskIndexData } from './task-index/useTaskIndexData'
 import { readonly, shallowRef } from 'vue'
 
 interface TaskLifecycleOptions {
-  fresh?: boolean
   api: LocalChatApi
   activeConversation: Readonly<Ref<LocalConversation | null>>
   pinnedBranchId?: Readonly<Ref<string | null>>
@@ -45,7 +44,7 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     options.clearError()
     const navigation = options.session.generation()
     const modelSelection = JSON.stringify(options.taskModels.currentSelection())
-    const navigationReady = options.taskIndex.initialize()
+    const navigationReady = Promise.resolve().then(() => options.taskIndex.initialize())
     const branchReady = options.session.activeConversationId.value && !options.session.activeBranchId.value
       ? navigationReady.then(() => selectBranch(navigation))
       : Promise.resolve()
@@ -60,7 +59,7 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     const branches = hasConversation ? branchReady.then(() => refreshBranches(navigation)) : Promise.resolve()
     const content = hasConversation
       ? branchReady.then(() => refreshTimeline(navigation))
-      : options.fresh ? Promise.resolve() : restored
+      : Promise.resolve()
     void Promise.allSettled([content, restored, branches]).then(() => {
       if (!isDisposed)
         hasCompletedInitialLoad.value = true
@@ -89,11 +88,13 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
     const navigation = options.session.generation()
     const modelSelection = JSON.stringify(options.taskModels.currentSelection())
     try {
-      const restored = options.workspacePersistence.restore()
-      if (await restored) {
-        restoreConversationModel(navigation, modelSelection)
-        await refreshConversationContent(navigation)
-      }
+      await Promise.all([
+        refreshConversationContent(navigation),
+        options.workspacePersistence.restore().then((success) => {
+          if (success)
+            restoreConversationModel(navigation, modelSelection)
+        }),
+      ])
     }
     catch (error) {
       if (!isDisposed)

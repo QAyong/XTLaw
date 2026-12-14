@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect, test } from '../fixtures/electron.mjs'
+import { expect, test, useSyntheticCredentialStorage } from '../fixtures/electron.mjs'
 
 test('first send with a browser reference preserves the open resource panel and guest, and later sends keep it open', async ({ buddy }) => {
   const requests = []
@@ -30,25 +30,7 @@ test('first send with a browser reference preserves the open resource panel and 
   const instance = await buddy.createInstance('panel-draft-adoption')
   try {
     const { app, page, diagnostics } = await instance.launch()
-    // Dummy credentials are confined to the isolated Test profile; never read the OS keychain.
-    await app.evaluate(({ app, safeStorage }) => {
-      if (app.getName() !== 'Lexora Buddy Test')
-        throw new Error('Synthetic credentials require an isolated test instance')
-      Object.defineProperties(safeStorage, {
-        isEncryptionAvailable: { configurable: true, value: () => true },
-        getSelectedStorageBackend: { configurable: true, value: () => 'offline-fixture' },
-        encryptString: { configurable: true, value: value => Buffer.from(`offline-fixture:${value}`) },
-        decryptString: { configurable: true, value: (value) => {
-          const serialized = value.toString('utf8')
-          if (!serialized.startsWith('offline-fixture:'))
-            throw new Error('Unexpected credential in isolated fixture')
-          return serialized.slice('offline-fixture:'.length)
-        } },
-      })
-    })
-    await page.evaluate(() => window.lexoraDesktop.localChat.runtime.restart())
-    await expect.poll(async () => (await page.evaluate(() => window.lexoraDesktop.localChat.runtime.getStatus())).status).toBe('ready')
-    const origin = `http://127.0.0.1:${server.address().port}`
+    await useSyntheticCredentialStorage({ app, page })
     await page.evaluate(async (baseUrl) => {
       await window.lexoraDesktop.settings.update({ desktop: { contextPanelMode: 'task' } })
       const providers = window.lexoraDesktop.localChat.providers
@@ -80,7 +62,7 @@ test('first send with a browser reference preserves the open resource panel and 
     await pick.click()
     await expect(pick).toHaveAttribute('aria-pressed', 'true')
     await app.evaluate(async ({ webContents }, url) => {
-      const guest = webContents.getAllWebContents().find(contents => contents.getType() === 'webview' && contents.getURL() === url)
+      const guest = webContents.getAllWebContents().find(contents => contents.getURL() === url)
       const point = await guest.executeJavaScript('(() => { const r = document.querySelector("#picked").getBoundingClientRect(); return { x:r.x+r.width/2, y:r.y+r.height/2 }; })()')
       const x = Math.round(point.x * guest.getZoomFactor())
       const y = Math.round(point.y * guest.getZoomFactor())

@@ -64,7 +64,8 @@ const browserState = browserView.state
 const quoteMenu = useTemplateRef<InstanceType<typeof ResourceSelectionQuoteMenu>>('quoteMenu')
 const browserFailed = computed(() => browserView.failed.value || browserState.value?.status === 'error')
 const canDetach = computed(() => Boolean(props.canMoveTab && interactive.value && browserView.presented.value))
-const displayReady = computed(() => location.value === 'window' || location.value === 'error' || browserView.presented.value || browserFailed.value)
+const browserBlank = computed(() => browserState.value?.url === 'about:blank' && browserState.value.status === 'idle' && !browserView.isLoading.value)
+const displayReady = computed(() => browserBlank.value || location.value === 'window' || location.value === 'error' || browserView.presented.value || browserFailed.value)
 watch(() => displayReady.value ? browserTab.value?.id ?? null : null, id => emit('presented', id), { immediate: true, flush: 'sync' })
 const selectionReferences = useSelectionReferences()
 const browserViewId = computed(() => `browser:${browserTab.value?.id ?? ''}`)
@@ -100,7 +101,6 @@ const picker = useBrowserElementReference({
   },
 })
 watch(() => selectionReferences?.captureScope(browserViewId.value)?.sourceIdentity, () => picker.cancel(), { flush: 'sync' })
-const browserBlank = computed(() => browserState.value?.url === 'about:blank' && browserState.value.status === 'idle' && !browserView.isLoading.value)
 // Identity is host-issued: dismissing one event must not hide a later retry or another tab.
 const dismissedNotices = shallowRef<ReadonlySet<string>>(new Set())
 const notices = computed(() => {

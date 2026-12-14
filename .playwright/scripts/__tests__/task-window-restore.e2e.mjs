@@ -8,7 +8,9 @@ const editor = page => page.locator('.desktop-chat-composer__prosemirror:visible
 test('a task stays editable while main is in the tray and reopens with its logical identity and native bounds', async ({ buddy }) => {
   const instance = await buddy.createInstance('task-window-restore')
   const { app, page } = await instance.launch()
-  await editor(page).fill('Before move')
+  await editor(page).click()
+  await editor(page).pressSequentially('Before move')
+  await expect(editor(page)).toHaveText('Before move')
   await page.getByTestId('pane-layout-menu').click()
   const [child] = await Promise.all([app.waitForEvent('window'), page.locator('.n-dropdown-menu:visible').getByText('移至独立窗口', { exact: true }).click()])
   await expect(editor(child)).toHaveText('Before move')

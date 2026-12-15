@@ -181,8 +181,8 @@ it('moves the frame between documents when the surface element changes windows a
   })
   const selector = 'iframe[data-extension-view]'
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0))
-  const post = (target: Window, source: Window | null, token: string) => {
-    target.dispatchEvent(new MessageEvent('message', { source, data: { channel: 'lexora-extension', token, id: crypto.randomUUID(), method: 'test.method', params: {} } }))
+  const post = (target: Window, source: Window | null, token: string, method = 'test.method', params = {}) => {
+    target.dispatchEvent(new MessageEvent('message', { source, data: { channel: 'lexora-extension', token, id: crypto.randomUUID(), method, params } }))
     return settle()
   }
   const input = { extensionId: 'tests.windows', viewId: crypto.randomUUID(), viewType: 'tests.windows.page', resource: null, state: {}, stateVersion: 1 }
@@ -224,6 +224,19 @@ it('moves the frame between documents when the surface element changes windows a
   expect(viewRequest).toHaveBeenCalledTimes(1)
   expect(viewRequest).toHaveBeenLastCalledWith(input.viewId, surface.session!.generation, token, 'test.method', {})
   expect(relay).toHaveBeenCalledWith(second, expect.objectContaining({ channel: 'lexora-extension', token, ok: true }))
+
+  viewRequest.mockResolvedValueOnce('upload-id')
+  await post(childWindow, secondWindow, token, 'documents.beginWrite')
+  expect(surface.pendingWrites?.has('upload-id')).toBe(true)
+  let finish!: () => void
+  viewRequest.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve(null)
+  }))
+  await post(childWindow, secondWindow, token, 'documents.commitWrite', { id: 'upload-id' })
+  expect(surface.pendingWrites?.size).toBe(1)
+  finish()
+  await settle()
+  expect(surface.pendingWrites?.size).toBe(0)
 
   // child window -> main
   surface.ready = true

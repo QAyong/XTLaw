@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { ExtensionViewSession } from '@buddy-shared/extensions/extensionApi'
 import type { ExtensionViewHostMessage, ExtensionViewNotification } from '@buddy-shared/extensions/extensionEvents'
 import type { ViewEnvironment } from '@buddy-shared/extensions/extensionViewEvents'
 import type { AnchorGeometry, MountGeometry } from '@buddy-shared/workbench/workbenchUi'
+import type { JsonValue } from '@buddy-shared/workbench/workbenchState'
 import type { ExtensionSurface } from './useExtensionViews'
 import type { SurfaceLayout, SurfaceLayoutLease } from '@/shared/ui/surfaces/surfaceLayout'
 import { extensionDataObserveRequestSchema, extensionDataReadRequestSchema, extensionDataUnobserveRequestSchema } from '@buddy-shared/extensions/extensionData'
@@ -126,8 +128,11 @@ function sync() {
       continue
     // A document change creates a new browsing context. Never route late replies to its replacement.
     frames.delete(token)
-    if (target)
+    if (frame.surface.session?.token === token) {
       frame.surface.ready = false
+      for (const cancel of frame.surface.pendingWrites?.values() ?? [])
+        cancel?.()
+    }
     disposeFrame(frame)
   }
   for (const surface of views.surfaces.values()) {
@@ -216,6 +221,40 @@ function assertFocusedView(frame: Frame, errorCode: string) {
   if (!frame.visible || !frame.surface.visible || !frame.surface.eligible || !frame.surface.active || !frame.surface.ready || frame.surface.error || isOverlay(frame.surface) || document.visibilityState !== 'visible' || !document.hasFocus() || document.activeElement !== frame.element)
     throw new Error(errorCode)
 }
+const uploadCancellation = new Map([
+  ['resources.beginSave', 'resources.cancelSave'],
+  ['resources.beginCreate', 'resources.cancelSave'],
+  ['documents.beginWrite', 'documents.cancelWrite'],
+])
+async function viewRequest(surface: ExtensionSurface, session: ExtensionViewSession, method: string, params: JsonValue, current: () => boolean) {
+  const request = (action = method, input = params) => state.api.viewRequest(session.id, session.generation, session.token, action, input)
+  const cancel = uploadCancellation.get(method)
+  const finish = ['resources.commitSave', 'resources.cancelSave', 'documents.commitWrite', 'documents.cancelWrite'].includes(method)
+  if (!cancel && !finish && method !== 'view.setState' && method !== 'view.setDocumentInfo')
+    return request()
+  const writes = surface.pendingWrites ??= new Map()
+  const pending = Symbol('pending-write')
+  writes.set(pending, null)
+  if (finish && params && typeof params === 'object' && 'id' in params && typeof params.id === 'string')
+    writes.delete(params.id)
+  try {
+    const result = await request()
+    if (cancel && typeof result === 'string') {
+      const abort = () => {
+        writes.delete(result)
+        void request(cancel, { id: result }).catch(() => {})
+      }
+      if (current())
+        writes.set(result, abort)
+      else
+        abort()
+    }
+    return result
+  }
+  finally {
+    writes.delete(pending)
+  }
+}
 async function receive(event: MessageEvent) {
   const data = event.data
   if (!data || data.channel !== 'lexora-extension' || typeof data.token !== 'string')
@@ -273,7 +312,7 @@ async function receive(event: MessageEvent) {
       value = null
     }
     else {
-      value = await state.api.viewRequest(session.id, session.generation, session.token, data.method, data.params)
+      value = await viewRequest(frame.surface, session, data.method, data.params, () => frames.get(session.token) === frame && frame.surface.session === session)
     }
     if (frames.get(data.token) !== frame || frame.surface.session !== session)
       return

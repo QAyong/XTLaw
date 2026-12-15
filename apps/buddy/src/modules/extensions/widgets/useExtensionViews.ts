@@ -21,6 +21,7 @@ export interface ExtensionControlBinding {
 }
 export interface ExtensionSurface {
   documentInfo?: ExtensionDocumentInfo
+  pendingWrites?: Map<string | symbol, (() => void) | null>
   input: ExtensionViewInput
   element: HTMLElement
   visible: boolean
@@ -71,6 +72,7 @@ export function useExtensionViews(api: ExtensionApi, installed: Readonly<Ref<Ext
     surface.active = true
     surface.error = ''
     delete surface.documentInfo
+    delete surface.pendingWrites
     surface.regions = []
   }
   async function open(surface: ExtensionSurface) {

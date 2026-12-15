@@ -230,7 +230,7 @@ const resources = useTaskResourcePanel({
   prepareContextMove: createContextMovePreparation(
     () => Object.values(workbench.controller.layout.views),
     extensionViews,
-    () => message.warning(translateBuddy(stores.applicationSettings.language.value, 'desktop.context.saveBeforeMove')),
+    reason => message.warning(translateBuddy(stores.applicationSettings.language.value, reason === 'busy' ? 'desktop.context.busyBeforeMove' : 'desktop.context.saveBeforeMove')),
     (tabId, signal): Promise<boolean> => {
       const language = stores.applicationSettings.language.value
       return confirmViewClose({

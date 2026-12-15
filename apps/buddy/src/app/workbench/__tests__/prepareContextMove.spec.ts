@@ -46,6 +46,25 @@ it('prompts once for a group with unknown save state and respects cancellation',
   expect(plan && plan.validate()).toBe(true)
 })
 
+it('blocks opening, unready and writing views and rechecks pending saves at commit', async () => {
+  const f = fixture()
+  const surface = { opening: true, ready: false, session: {}, pendingWrites: new Map() } as Parameters<typeof f.surfaces.set>[1]
+  f.surfaces.set('inline', surface)
+  expect(await f.prepare(['files'], f.signal)).toBe(false)
+  surface.opening = false
+  expect(await f.prepare(['files'], f.signal)).toBe(false)
+  surface.ready = true
+  f.confirm.mockResolvedValue(true)
+  const plan = await f.prepare(['files'], f.signal)
+  expect(plan && plan.validate()).toBe(true)
+  surface.pendingWrites!.set('upload', null)
+  expect(plan && plan.validate()).toBe(false)
+  expect(await f.prepare(['files'], f.signal)).toBe(false)
+  expect(f.warn).toHaveBeenCalledWith('busy')
+  surface.pendingWrites!.clear()
+  expect(await f.prepare(['files'], f.signal)).toBeTruthy()
+})
+
 it('respects a plugin veto without requesting a second confirmation', async () => {
   const f = fixture()
   f.prepareClosePlan.mockResolvedValue(false)

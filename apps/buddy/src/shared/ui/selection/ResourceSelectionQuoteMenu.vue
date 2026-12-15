@@ -34,7 +34,7 @@ const message = useMessage()
 const { ownerDocument, ownerWindow } = useContentWindowScope()
 let mounted = true
 const pending = shallowRef<SelectionReferenceRequest | null>(null)
-const { overlayTarget, marker } = useContentWindowPopup(computed(() => pending.value !== null), close)
+const { overlayTarget, marker } = useContentWindowPopup(computed(() => pending.value !== null), close, undefined, true)
 const copyText = shallowRef<string | null>(null)
 const position = shallowRef({ x: 0, y: 0 })
 const quoteIcon = () => h(DesktopIcon, { component: TextQuote20Regular })

@@ -10,7 +10,7 @@ import type { SandboxEnvironmentStatus, SandboxSetupResult } from '../../shared/
 import type { BuddyCapabilities } from '../../shared/platform'
 import type { BuddyRuntimeProfile } from '../../shared/runtime/profile'
 import type { ThemePreference } from '../../shared/theme/themePreferences'
-import type { ContentWindowDragGeometry, ContentWindowDragMode, ContentWindowDragPoint, ContentWindowDragSession, ContentWindowOpenOptions, ContentWindowPlacement } from './contentWindowPlacement'
+import type { ContentOverlayRegion, ContentWindowDragGeometry, ContentWindowDragMode, ContentWindowDragPoint, ContentWindowDragSession, ContentWindowOpenOptions, ContentWindowPlacement } from './contentWindowPlacement'
 import type { DesktopChatWelcomeItem, DesktopChatWelcomePreference } from './desktopChatWelcome'
 import type { DesktopCommandId, DesktopPlatform } from './desktopCommands'
 import type { DesktopUpdateApi, DesktopUpdateCapabilities, DesktopUpdateCheckResult } from './desktopUpdates'
@@ -35,6 +35,9 @@ export const DESKTOP_IPC_CHANNELS = {
   contentWindowUpdateDragPreview: 'lexora:content-window:update-drag-preview',
   contentWindowEndDragPreview: 'lexora:content-window:end-drag-preview',
   contentWindowReserve: 'lexora:content-window:reserve',
+  contentOverlayReserve: 'lexora:content-overlay:reserve',
+  contentOverlayLayout: 'lexora:content-overlay:layout',
+  contentOverlayDismiss: 'lexora:content-overlay:dismiss',
   contentWindowFocus: 'lexora:content-window:focus',
   contentWindowPlacement: 'lexora:content-window:placement',
   contentWindowCloseRequested: 'lexora:content-window:close-requested',
@@ -199,7 +202,7 @@ export interface DesktopTaskSidebarPreferences {
 }
 
 export type { DesktopBrowserApi, DesktopBrowserAttachGuestInput, DesktopBrowserBlockedAction, DesktopBrowserDownload, DesktopBrowserEnsureSessionInput, DesktopBrowserError, DesktopBrowserErrorCode, DesktopBrowserGuestDescriptor, DesktopBrowserNavigateInput, DesktopBrowserOpenArtifactInput, DesktopBrowserProfileMode, DesktopBrowserSecurityKind, DesktopBrowserSecurityState, DesktopBrowserSessionInput, DesktopBrowserSetProfileModeInput, DesktopBrowserSetSurfaceInput, DesktopBrowserState, DesktopBrowserStatus } from '../../shared/browser/browserDesktopApi'
-export type { ContentWindowDragGeometry, ContentWindowDragHost, ContentWindowDragMode, ContentWindowDragPoint, ContentWindowDragSession, ContentWindowOpenOptions, ContentWindowPlacement } from './contentWindowPlacement'
+export type { ContentOverlayRegion, ContentWindowDragGeometry, ContentWindowDragHost, ContentWindowDragMode, ContentWindowDragPoint, ContentWindowDragSession, ContentWindowOpenOptions, ContentWindowPlacement } from './contentWindowPlacement'
 export type DesktopContextPanelMode = 'task' | 'space' | 'independent'
 
 export const DESKTOP_CHAT_OUTLINE_POSITIONS = [
@@ -307,6 +310,9 @@ export interface LexoraConfigPatch {
 
 export interface LexoraDesktopApi {
   contentWindows: {
+    reserveOverlay: (owner: string) => Promise<string>
+    layoutOverlay: (ticket: string, regions: ContentOverlayRegion[]) => Promise<void>
+    onOverlayDismiss: (listener: (ticket: string) => void) => () => void
     verifyTaskReturn: (source: string, release: ContentWindowDragPoint, target: string, enter: ContentWindowDragPoint) => Promise<boolean>
     supportsCursorPreview: () => Promise<boolean>
     supportsDragPlacement: () => Promise<boolean>

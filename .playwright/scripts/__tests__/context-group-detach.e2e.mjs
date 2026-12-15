@@ -1,4 +1,4 @@
-import { add, browser, detach, draftServer, members, nativeClose, owners, panel, prepareTasks, row, selectTask, tab } from '../fixtures/context-content-windows.mjs'
+import { add, browser, detach, draftServer, members, nativeClose, owners, panel, popupDocument, prepareTasks, row, selectTask, tab } from '../fixtures/context-content-windows.mjs'
 import { expect, test } from '../fixtures/electron.mjs'
 
 test('native close removes the whole detached group including its pin and browser guest without restoring it at relaunch', async ({ buddy }) => {
@@ -12,14 +12,9 @@ test('native close removes the whole detached group including its pin and browse
   await tab(page, live.id).click()
   const ordered = [changes, live.id]
   await expect.poll(() => members(page)).toEqual(ordered)
-  const more = panel(page).getByTestId('context-panel-more')
-  const action = page.getByRole('menuitem', { name: '在新窗口打开整组标签' })
-  await expect(action).toBeHidden()
-  await more.focus()
-  await page.keyboard.press('Enter')
-  await expect(action).toBeVisible()
+  const action = panel(page).getByTestId('context-window-detach-group')
   await expect(action).toBeEnabled()
-  await page.keyboard.press('ArrowDown')
+  await action.focus()
   const { child, native, windowId } = await detach(desktop, page, live.id, () => page.keyboard.press('Enter'))
   await expect.poll(() => members(child)).toEqual(ordered)
   await expect(row(child, changes)).toHaveAttribute('data-pinned', 'true')
@@ -44,11 +39,10 @@ test('an inactive private tab disables detaching the entire group without moving
   const { app, page } = await prepareTasks(buddy, 'context-group-private')
   const privateId = await add(page, '浏览器')
   await panel(page).getByTestId('browser-more').click()
-  await page.locator('.n-dropdown-menu:visible').getByText('开启无痕浏览', { exact: true }).click()
+  await (await popupDocument(page)).locator('.n-dropdown-menu:visible').getByText('开启无痕浏览', { exact: true }).click()
   await expect(panel(page).getByTestId('browser-incognito-indicator')).toBeVisible()
   const changes = await add(page, '变更')
-  await panel(page).getByTestId('context-panel-more').click()
-  const action = page.getByRole('menuitem', { name: '在新窗口打开整组标签' })
+  const action = panel(page).getByTestId('context-window-detach-group')
   await expect(action).toBeDisabled()
   await expect(action).toHaveAccessibleDescription(/无痕/)
   const count = app.windows().length

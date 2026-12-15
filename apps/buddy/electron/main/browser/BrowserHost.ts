@@ -73,6 +73,7 @@ interface BrowserHostOptions {
   selectFiles?: (input: import('./browserHumanActions').BrowserFileSelectionOptions & { sessionId: string }) => Promise<string[] | null>
   maxSessions?: number
   isContextSurface?: (sessionId: string) => boolean
+  onHumanInput?: (sessionId: string) => void
   isDetachedSurface?: (sessionId: string) => boolean
   getFreezeDelay?: (visible: boolean) => number | null
   fetchFavicon?: (url: string, signal: AbortSignal) => Promise<string | null>
@@ -120,6 +121,7 @@ export class BrowserHost {
   readonly #showDialog: BrowserHostOptions['showDialog']
   readonly #selectFiles: BrowserHostOptions['selectFiles']
   readonly #isContextSurface: (sessionId: string) => boolean
+  readonly #onHumanInput: BrowserHostOptions['onHumanInput']
   readonly #isDetachedSurface: (sessionId: string) => boolean
   readonly #getFreezeDelay: (visible: boolean) => number | null
   readonly #faviconCache = new BrowserFaviconCache()
@@ -153,6 +155,7 @@ export class BrowserHost {
     this.#openExternal = options.openExternal
     this.#selectFiles = options.selectFiles
     this.#isContextSurface = options.isContextSurface ?? (() => false)
+    this.#onHumanInput = options.onHumanInput
     this.#isDetachedSurface = options.isDetachedSurface ?? (() => false)
     this.#getFreezeDelay = options.getFreezeDelay ?? (() => null)
     this.#fetchFavicon = options.fetchFavicon
@@ -339,7 +342,7 @@ export class BrowserHost {
   #endWork(session: BrowserPageSession) {
     session.networkAuthorization.endTurn()
     delete session.manualClaim
-    void session.cursor.clear()
+    void session.feedback?.clear('cursor')
     if (session.state.controller === 'agent')
       this.#returnHumanControl(session)
     session.semanticDriver?.invalidateDocument()
@@ -634,7 +637,7 @@ export class BrowserHost {
   takeControl(sessionId: string): DesktopBrowserState {
     const session = this.#requireSession(sessionId)
     session.networkAuthorization.useHumanControl()
-    void session.cursor.clear()
+    void session.feedback?.clear('cursor')
     if (session.owner?.turn && session.state.profileMode === 'default') {
       session.state.workState = 'user_controlled'
       this.#sessions.setProtected(sessionId, 'workspace', true)
@@ -906,8 +909,13 @@ export class BrowserHost {
       throw new BrowserHostError('BROWSER_PAGE_FAILED', 'Screenshots require a visible browser page')
     const page = await this.#waitForPage(session)
     this.#sessions.touch(sessionId)
-    await session.cursor.clear()
-    const screenshot = await session.runWhileActive(() => page.capturePage())
+    const feedback = session.feedback
+    const version = session.documentVersion
+    if (!feedback || session.page !== page)
+      throw new BrowserHostError('BROWSER_TARGET_STALE', 'Browser page changed before screenshot')
+    const screenshot = await session.runWhileActive(() => feedback.capture(() => page.capturePage()))
+    if (session.page !== page || session.documentVersion !== version)
+      throw new BrowserHostError('BROWSER_TARGET_STALE', 'Browser page changed during screenshot')
     return {
       bytes: screenshot.toPNG(),
       title: page.getTitle().slice(0, 512),
@@ -1644,7 +1652,7 @@ export class BrowserHost {
   }
 
   #hide(session: BrowserPageSession, retainSurface = false): void {
-    void session.cursor.clear()
+    void session.feedback?.clear('cursor')
     session.cancelElementPick()
     this.#sessions.setProtected(session.state.sessionId, 'surface', retainSurface)
     if (session.state.visible) {
@@ -1744,6 +1752,7 @@ export class BrowserHost {
   #acceptHumanPageInput(session: BrowserPageSession): void {
     if (!session.state.visible)
       return
+    this.#onHumanInput?.(session.state.sessionId)
     session.networkAuthorization.useHumanControl()
     this.#sessions.touch(session.state.sessionId)
     if (session.state.workState === 'working' || session.state.controller === 'agent') {

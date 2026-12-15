@@ -4,9 +4,10 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { TaskChatWorkspace } from '@/modules/tasks/contracts'
 import type { ResourceOpenTarget } from '@/modules/tasks/model/context-panel/resourceOpenTarget'
 import { Folder20Regular } from '@vicons/fluent'
-import { NDropdown, useMessage } from 'naive-ui'
+import { useMessage } from 'naive-ui'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { ContentWindowDropdown } from '@/platform/desktop/contentWindowOverlays'
 import WorkbenchResourcePanelAction from '@/workbench/browser/WorkbenchResourcePanelAction.vue'
 
 const props = defineProps<{
@@ -78,8 +79,9 @@ async function execute(action: string) {
 </script>
 
 <template>
-  <NDropdown v-model:show="menuOpen" trigger="click" placement="bottom-end" size="small" :options="options" :disabled="!target || busy" @select="execute">
+  <ContentWindowDropdown v-slot="triggerProps" v-model:show="menuOpen" over-browser trigger="click" placement="bottom-end" size="small" :options="options" :disabled="!target || busy" @select="execute">
     <WorkbenchResourcePanelAction
+      v-bind="triggerProps"
       :icon="Folder20Regular"
       :label="t('desktop.context.openCurrentResource')"
       :active="menuOpen"
@@ -88,5 +90,5 @@ async function execute(action: string) {
       aria-haspopup="menu"
       :aria-expanded="menuOpen"
     />
-  </NDropdown>
+  </ContentWindowDropdown>
 </template>

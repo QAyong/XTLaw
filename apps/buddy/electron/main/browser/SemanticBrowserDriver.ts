@@ -10,8 +10,8 @@ import type {
   BrowserReadOptions,
   BrowserScreenshotRef,
 } from '../../../shared/browser'
-import type { BrowserCursorPoint } from './BrowserActionCursor'
 import type { BrowserObservationHeader, SemanticBrowserTarget } from './browserObservationProjection'
+import type { BrowserCursorPoint, BrowserPageFeedback } from './BrowserPageFeedback'
 import { randomUUID } from 'node:crypto'
 import {
   BROWSER_MAX_OBSERVATION_TEXT_BYTES,
@@ -51,7 +51,8 @@ interface SemanticBrowserPage {
 }
 
 interface SemanticBrowserDriverOptions {
-  cursor?: { visible: () => boolean, show: (point: BrowserCursorPoint) => void, clear: () => Promise<void> }
+  feedback?: BrowserPageFeedback
+  cursorVisible?: () => boolean
   connection?: BrowserDebugger
   createId?: () => string
   createScreenshotId?: () => string
@@ -299,7 +300,8 @@ export class SemanticBrowserDriverError extends Error {
 
 export class SemanticBrowserDriver {
   readonly #createId: () => string
-  readonly #cursor: SemanticBrowserDriverOptions['cursor']
+  readonly #feedback?: BrowserPageFeedback
+  readonly #cursorVisible?: () => boolean
   readonly #createScreenshotId: () => string
   readonly #maxObservations: number
   readonly #now: () => number
@@ -315,7 +317,8 @@ export class SemanticBrowserDriver {
 
   constructor(options: SemanticBrowserDriverOptions) {
     this.#createId = options.createId ?? randomUUID
-    this.#cursor = options.cursor
+    this.#feedback = options.feedback
+    this.#cursorVisible = options.cursorVisible
     this.#createScreenshotId = options.createScreenshotId ?? randomUUID
     this.#maxObservations = options.maxObservations ?? DEFAULT_MAX_OBSERVATIONS
     this.#now = options.now ?? Date.now
@@ -477,7 +480,7 @@ export class SemanticBrowserDriver {
         else {
           try {
             const clip = regionBackendNodeId !== undefined
-              ? await this.#resolveClipRect(regionBackendNodeId, viewport)
+              ? await this.#resolveClipRect(regionBackendNodeId, viewport, layoutMetrics?.cssVisualViewport.zoom ?? 1)
               : undefined
             screenshot = await this.#captureScreenshot(clip)
           }
@@ -920,12 +923,12 @@ export class SemanticBrowserDriver {
   }
 
   #showCursor(point: BrowserCursorPoint) {
-    if (this.#cursor?.visible())
-      this.#cursor.show(point)
+    if (this.#cursorVisible?.())
+      this.#feedback?.showCursor(point)
   }
 
   async #showTarget(target: SemanticBrowserTarget, kind: 'input' | 'scroll') {
-    if (!this.#cursor?.visible())
+    if (!this.#cursorVisible?.())
       return
     try {
       const { model } = cdpBoxModelSchema.parse(
@@ -1142,6 +1145,7 @@ export class SemanticBrowserDriver {
   async #resolveClipRect(
     backendNodeId: number,
     viewport: { height: number, width: number, x: number, y: number } | undefined,
+    zoom: number,
   ): Promise<{ height: number, width: number, x: number, y: number }> {
     await this.#connection.sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {})
     const { model } = cdpBoxModelSchema.parse(
@@ -1149,14 +1153,11 @@ export class SemanticBrowserDriver {
     )
     const xs = [model.border[0], model.border[2], model.border[4], model.border[6]]
     const ys = [model.border[1], model.border[3], model.border[5], model.border[7]]
-    const rawX = Math.max(0, Math.floor(Math.min(...xs)))
-    const rawY = Math.max(0, Math.floor(Math.min(...ys)))
-    const rawRight = Math.ceil(Math.max(...xs))
-    const rawBottom = Math.ceil(Math.max(...ys))
-    const maxWidth = viewport ? Math.ceil(viewport.width) : rawRight
-    const maxHeight = viewport ? Math.ceil(viewport.height) : rawBottom
-    const width = Math.min(rawRight, maxWidth) - rawX
-    const height = Math.min(rawBottom, maxHeight) - rawY
+    // DOM boxes use CSS pixels. capturePage takes window-relative DIP.
+    const rawX = Math.max(0, Math.floor(Math.min(...xs) * zoom))
+    const rawY = Math.max(0, Math.floor(Math.min(...ys) * zoom))
+    const width = Math.ceil(Math.min(Math.max(...xs), viewport?.width ?? Infinity) * zoom) - rawX
+    const height = Math.ceil(Math.min(Math.max(...ys), viewport?.height ?? Infinity) * zoom) - rawY
     if (width < 1 || height < 1)
       throw new SemanticBrowserDriverError('BROWSER_PAGE_FAILED', null, 'Screenshot target region is outside the viewport')
     return { height, width, x: rawX, y: rawY }
@@ -1171,8 +1172,8 @@ export class SemanticBrowserDriver {
     screenshotId: string
     width: number
   }> {
-    await this.#cursor?.clear()
-    const image = clip ? await this.#page.capturePage(clip) : await this.#page.capturePage()
+    const read = () => clip ? this.#page.capturePage(clip) : this.#page.capturePage()
+    const image = await (this.#feedback ? this.#feedback.capture(read) : read())
     const { height, width } = image.getSize()
     const bytes = Uint8Array.from(image.toPNG())
     if (

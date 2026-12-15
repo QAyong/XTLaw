@@ -14,7 +14,7 @@ export async function validateResourceBytes(resource: { mimeType: string, sizeBy
   if (bytes.byteLength !== resource.sizeBytes)
     throw new AttachmentError('ATTACHMENT_INVALID')
   try {
-    if (isDocumentMimeType(resource.mimeType)) {
+    if (resource.mimeType === 'application/zip' || isDocumentMimeType(resource.mimeType)) {
       if (!hasDocumentSignature(resource.mimeType, bytes))
         throw new AttachmentError('ATTACHMENT_INVALID')
       return

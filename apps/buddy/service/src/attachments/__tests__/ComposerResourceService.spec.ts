@@ -9,6 +9,7 @@ import { Buffer } from 'node:buffer'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUDDY_ATTACHMENT_COUNT_LIMIT } from '../../../../shared/conversation/attachmentPolicy'
 import { createBuddyUserContent, readBuddyUserMessageContent } from '../../../../shared/conversation/buddyUserContent'
@@ -77,7 +78,8 @@ describe('attachment validation errors', () => {
   })
 
   it.each([
-    [{ name: 'archive.zip', mimeType: 'application/zip', sizeBytes: 10 }, 'ATTACHMENT_UNSUPPORTED'],
+    [{ name: 'archive.zip', mimeType: 'application/zip', sizeBytes: 10 }, 'ATTACHMENT_INVALID'],
+    [{ name: 'archive.rar', mimeType: 'application/vnd.rar', sizeBytes: 100 }, 'ATTACHMENT_UNSUPPORTED'],
     [{ name: 'audio.m4a', mimeType: 'audio/x-m4a', sizeBytes: 10 * 1024 * 1024 + 1 }, 'ATTACHMENT_TOO_LARGE'],
     [{ name: 'audio.m4a', mimeType: 'audio/x-m4a', sizeBytes: 0 }, 'ATTACHMENT_INVALID'],
   ])('distinguishes rejected file metadata', (metadata, code) => {
@@ -157,6 +159,15 @@ function imageBytes() {
 }
 
 describe('attachment submission validation', () => {
+  it('saves a local ZIP snapshot for a text-only model without treating it as text', async () => {
+    const f = await setup()
+    const local = join(f.root, 'files.zip')
+    await writeFile(local, zipSync({ 'file.txt': strToU8('snapshot') }))
+    await f.service.selectSource({ draftId: 'zip', resourceId: 'local', source: { localPath: local } })
+    const result = await resolveInputs(f.service, 'zip', { ...createBuddyUserContent(), panelResourceIds: ['local'] }, { branchId: null, conversationId: null, spaceId: null }, { api: 'openai-completions', input: ['text'], fileInputMimeTypes: [] })
+    expect(result[0]).toMatchObject({ attachmentId: expect.any(String), localReference: { path: local, mimeType: 'application/zip' } })
+  })
+
   it('reserves existing snapshots before optional native copies regardless of resource order', async () => {
     const fixture = await setup()
     const bytes = Buffer.alloc(8 * 1024 * 1024)
@@ -335,6 +346,22 @@ describe('saved reference input projection', () => {
     expect(input.prompt.length).toBeLessThan(3000)
     expect(saved.content).toMatchObject({ materialProjection: { deferredReferences: true, deferredResourceIds: [] } })
   })
+  it('projects ZIP metadata with the saved message binding and no inline bytes', async () => {
+    const f = await checkedTurns()
+    const draft = await f.draft('zip-input', 'case.zip', Buffer.from(zipSync({ 'a.txt': strToU8('private content') })))
+    const turn = await f.turns.start({ draftId: draft.draftId, expectedRevision: draft.revision, requestId: 'zip-start' })
+    const input = createRunInputRepository(f.database).findByRunId(turn.runId)!
+    expect(input.prompt).toContain('(ZIP)')
+    expect(input.prompt).not.toContain('private content')
+    const messageId = f.runs.findById(turn.runId)!.triggeringMessageId
+    const saved = f.conversations.listBranchMessages(turn.conversationId, turn.branchId).find(message => message.id === messageId)!
+    const scratch = f.paths.conversationWorkspace(turn.conversationId)
+    await mkdir(scratch, { recursive: true })
+    const reference = createBuddyInputReference({ attachmentIds: [...input.attachmentIds], images: [], messageId, prompt: input.prompt })
+    const manifest = await f.attachments.materializeInputResources(reference, turn.conversationId, new AttachmentToolWorkspace(scratch), readBuddyUserMessageContent(saved.content))
+    expect(JSON.parse(manifest.split('\n')[1]!)[0]).toMatchObject({ content: 'file_only', archiveTool: 'lexora_reference_archive', snapshotReference: { sourceMessageId: messageId, referenceId: 'zip-input' } })
+  })
+
   it('projects uploaded text by message/resource identity and preserves the original through replay', async () => {
     const f = await checkedTurns()
     const text = `${'冻结附件😀。'.repeat(5000)}END_OF_SNAPSHOT`

@@ -8,7 +8,7 @@ import { escapeLiteralMarkers, projectBuddyUserText, sessionReferenceText } from
 import { InputMaterialProjectionBudget } from './inputMaterialProjection'
 
 export type BuddyProjectionResource
-  = | { kind: 'image' | 'pdf' | 'audio' | 'video', name: string, nameSource?: 'file' | 'clipboard', localReference?: BuddyLocalResource }
+  = | { kind: 'zip' | 'image' | 'pdf' | 'audio' | 'video', name: string, nameSource?: 'file' | 'clipboard', localReference?: BuddyLocalResource }
     | { kind: 'text', name: string, text: string }
     | { kind: 'local', name: string, localReference: BuddyLocalResource }
 
@@ -69,7 +69,7 @@ export function projectBuddyUserContent(
       appendices.push(JSON.stringify({
         localReference: resource.localReference,
         label: marker,
-        nativeSnapshot: resource.kind !== 'local',
+        nativeSnapshot: resource.kind !== 'local' && resource.kind !== 'zip',
       }))
     }
     return { kind: resource.kind, marker, resourceId }

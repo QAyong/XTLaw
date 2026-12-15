@@ -475,7 +475,7 @@ export class ComposerResourceService {
     const nativeSupported = model && (localReference.mimeType.startsWith('image/')
       ? model.input.includes('image')
       : (model.fileInputMimeTypes as readonly string[]).includes(localReference.mimeType))
-    if (!uploads || localReference.kind !== 'file' || !nativeSupported || localReference.sizeBytes > remainingBytes)
+    if (!uploads || localReference.kind !== 'file' || (!nativeSupported && localReference.mimeType !== 'application/zip') || localReference.sizeBytes > remainingBytes)
       return { bytes: 0, input }
     try {
       normalizeAttachmentMetadata(localReference)

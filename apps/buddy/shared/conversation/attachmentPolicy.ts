@@ -61,6 +61,7 @@ export const BUDDY_TEXT_ATTACHMENT_EXTENSIONS = [
 ] as const
 
 export const BUDDY_ATTACHMENT_DIALOG_EXTENSIONS = [
+  'zip',
   'pdf',
   ...Object.keys(BUDDY_MEDIA_EXTENSIONS).map(extension => extension.slice(1)),
   ...BUDDY_IMAGE_ATTACHMENT_EXTENSIONS,
@@ -75,7 +76,9 @@ export interface BuddyAttachmentUpload {
   name: string
 }
 
-export function getAttachmentKind(mimeType: string): 'image' | 'pdf' | 'audio' | 'video' | 'text' {
+export function getAttachmentKind(mimeType: string): 'image' | 'pdf' | 'audio' | 'video' | 'text' | 'binary' {
+  if (mimeType === 'application/zip' || mimeType === 'application/x-zip-compressed')
+    return 'binary'
   if (mimeType === 'application/pdf')
     return 'pdf'
   if (mimeType.startsWith('image/'))

@@ -54,6 +54,7 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   '.xml': 'application/xml',
   '.yaml': 'application/yaml',
   '.yml': 'application/yaml',
+  '.zip': 'application/zip',
 }
 const SUPPORTED_IMAGE_MIME_TYPES = new Set(
   Object.values(MIME_TYPES).filter(mimeType => mimeType.startsWith('image/')),
@@ -275,7 +276,7 @@ export class AttachmentService {
         attempted.push(record)
         await publishFile(sourcePath, storedPath)
         this.#publish('file-published', 'import', [record.id], operationId)
-        if (isDocumentMimeType(mimeType) && !hasDocumentSignature(mimeType, await this.#readFile(storedPath)))
+        if ((mimeType === 'application/zip' || isDocumentMimeType(mimeType)) && !hasDocumentSignature(mimeType, await this.#readFile(storedPath)))
           throw new AttachmentError('ATTACHMENT_INVALID')
         this.#repository.create(record)
         this.#publish('registered', 'import', [record.id], operationId)
@@ -300,7 +301,7 @@ export class AttachmentService {
       throw new AttachmentError('VALIDATION_FAILED')
     const sources = uploads.map((upload) => {
       const { name, mimeType } = normalizeAttachmentMetadata({ name: basename(upload.name.trim()), mimeType: upload.mimeType, sizeBytes: upload.bytes.byteLength })
-      if (isDocumentMimeType(mimeType) && !hasDocumentSignature(mimeType, upload.bytes))
+      if ((mimeType === 'application/zip' || isDocumentMimeType(mimeType)) && !hasDocumentSignature(mimeType, upload.bytes))
         throw new AttachmentError('ATTACHMENT_INVALID')
       return { ...upload, mimeType, name }
     })
@@ -667,6 +668,8 @@ export class AttachmentService {
             text: null,
           }
         }
+        if (record.mimeType === 'application/zip')
+          return { imageReference: null, section: JSON.stringify({ name: record.name, mimeType: record.mimeType }), text: null }
         if (!isTextAttachmentMimeType(record.mimeType) || record.sizeBytes > BUDDY_TEXT_ATTACHMENT_BYTES_LIMIT)
           throw new AttachmentError('VALIDATION_FAILED')
         const text = await this.#readFile(record.storedPath, 'utf8')
@@ -698,6 +701,8 @@ export class AttachmentService {
             const value = materialized[index]
             if (!record || !value)
               throw new AttachmentError('ATTACHMENT_NOT_FOUND')
+            if (record.mimeType === 'application/zip')
+              return { kind: 'zip', name: record.name, localReference }
             return value.imageReference
               ? { kind: 'image', name: record.name, nameSource: record.nameSource, localReference }
               : value.documentReference
@@ -736,6 +741,18 @@ export class AttachmentService {
     return ids.map(id => this.#requireForPrompt(id, conversationId, draftId))
   }
 
+  async readSnapshotBytes(id: string, conversationId: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const record = this.#requireForPrompt(id, conversationId, null)
+    if (record.mimeType !== 'application/zip' || record.sizeBytes > BUDDY_ATTACHMENT_TOTAL_BYTES_LIMIT)
+      throw new AttachmentError('ATTACHMENT_INVALID')
+    const bytes = await this.#readFile(record.storedPath)
+    signal.throwIfAborted()
+    if (bytes.length !== record.sizeBytes)
+      throw new AttachmentError('ATTACHMENT_INVALID')
+    return bytes
+  }
+
   async materializeInputResources(input: BuddyInputReferenceV1, conversationId: string, workspace: AttachmentToolWorkspace, message?: Pick<BuddyUserMessageContentV1, 'materialProjection' | 'resourceSnapshots'> | null): Promise<string> {
     const ids = input.attachmentIds ?? [...input.images, ...input.documents ?? []].map(file => file.attachmentId)
     const records = this.getInputMetadata(ids, conversationId)
@@ -749,6 +766,7 @@ export class AttachmentService {
       const savedResource = message?.resourceSnapshots.find(resource => resource.attachmentId === record.id)
       const deferred = savedResource && message?.materialProjection?.deferredResourceIds.includes(savedResource.resourceId)
       return {
+        ...(record.mimeType === 'application/zip' && savedResource ? { snapshotReference: { sourceMessageId: input.messageId, referenceId: savedResource.resourceId, kind: 'attachment' }, archiveTool: 'lexora_reference_archive' } : {}),
         ...(deferred ? { snapshotRead: { sourceMessageId: input.messageId, referenceId: savedResource.resourceId, kind: 'attachment' } } : {}),
         attachmentId: record.id,
         label: labels[record.id],
@@ -996,12 +1014,12 @@ function safeExtension(path: string): string {
 
 export function normalizeAttachmentMetadata(input: { mimeType: string, name: string, sizeBytes: number }) {
   const name = input.name.trim()
-  const mimeType = extname(name).toLowerCase() === '.pdf' || Object.hasOwn(BUDDY_MEDIA_EXTENSIONS, extname(name).toLowerCase()) || textExtensions.has(extname(name).slice(1).toLowerCase())
+  const mimeType = ['.pdf', '.zip'].includes(extname(name).toLowerCase()) || Object.hasOwn(BUDDY_MEDIA_EXTENSIONS, extname(name).toLowerCase()) || textExtensions.has(extname(name).slice(1).toLowerCase())
     ? inferMimeType(name)
     : input.mimeType.trim() || inferMimeType(name)
   if (!name || /[/\\\0]/.test(name) || !Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 0)
     throw new AttachmentError('VALIDATION_FAILED')
-  if (!isDocumentMimeType(mimeType) && !SUPPORTED_IMAGE_MIME_TYPES.has(mimeType) && !isTextAttachmentMimeType(mimeType))
+  if (mimeType !== 'application/zip' && !isDocumentMimeType(mimeType) && !SUPPORTED_IMAGE_MIME_TYPES.has(mimeType) && !isTextAttachmentMimeType(mimeType))
     throw new AttachmentError('ATTACHMENT_UNSUPPORTED')
   const byteLimit = isTextAttachmentMimeType(mimeType)
     ? BUDDY_TEXT_ATTACHMENT_BYTES_LIMIT
@@ -1010,7 +1028,7 @@ export function normalizeAttachmentMetadata(input: { mimeType: string, name: str
       : BUDDY_ATTACHMENT_TOTAL_BYTES_LIMIT
   if (input.sizeBytes > byteLimit)
     throw new AttachmentError('ATTACHMENT_TOO_LARGE')
-  if (isDocumentMimeType(mimeType) && input.sizeBytes === 0)
+  if ((mimeType === 'application/zip' && input.sizeBytes < 22) || (isDocumentMimeType(mimeType) && input.sizeBytes === 0))
     throw new AttachmentError('ATTACHMENT_INVALID')
   return { mimeType, name, sizeBytes: input.sizeBytes }
 }

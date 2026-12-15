@@ -72,6 +72,7 @@
     "undici": "8.12.4",
     "unpdf": "^1.8.1",
     "yaml": "2.9.0",
+    "yauzl": "3.4.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
@@ -90,6 +91,7 @@
     "@types/node": "catalog:",
     "@types/semver": "^7.8.0",
     "@types/turndown": "^5.0.6",
+    "@types/yauzl": "3.4.0",
     "@unocss/core": "^66.10.5",
     "@vicons/fluent": "^0.13.0",
     "@vitejs/plugin-vue": "^6.0.10",

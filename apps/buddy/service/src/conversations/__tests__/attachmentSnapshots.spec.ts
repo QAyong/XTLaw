@@ -1,7 +1,9 @@
+import type { ExtensionToolContext } from '@earendil-works/pi-coding-agent'
 import { Buffer } from 'node:buffer'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createBuddyUserContent } from '../../../../shared/conversation/buddyUserContent'
 import { AttachmentService } from '../../attachments/AttachmentService'
@@ -13,6 +15,7 @@ import { createConversationRepository } from '../../storage/conversationReposito
 import { openBuddyDatabase } from '../../storage/database'
 import { createExtensionReferenceRepository } from '../../storage/extensionReferenceRepository'
 import { createRunRepository } from '../../storage/runRepository'
+import { createArchiveTool } from '../referenceArchive'
 import { ReferenceSnapshotAccess } from '../ReferenceSnapshotAccess'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -38,14 +41,14 @@ async function fixture() {
   })
   for (const id of ['task', 'other'])
     conversations.create({ id, branchId: `${id}-branch`, title: id, spaceId: null, approvalPolicy: 'policy', executionProfile: 'read_only', createdAt: '2026-10-24T00:00:00.000Z' })
-  async function input(text: string, options: { conversationId?: string, branchId?: string, mimeType?: string, name?: string, resourceId?: string } = {}) {
+  async function input(text: string | Uint8Array, options: { conversationId?: string, branchId?: string, mimeType?: string, name?: string, resourceId?: string } = {}) {
     const conversationId = options.conversationId ?? 'task'
     const branchId = options.branchId ?? `${conversationId}-branch`
     const id = `message-${++sequence}`
     const resourceId = options.resourceId ?? `resource-${sequence}`
     const draftId = `draft-${sequence}`
     const createdAt = new Date(Date.UTC(2026, 9, 24, 0, 0, sequence)).toISOString()
-    const [upload] = await attachments.registerUploads(draftId, [{ name: options.name ?? 'input.txt', mimeType: options.mimeType ?? 'text/plain', bytes: Buffer.from(text) }])
+    const [upload] = await attachments.registerUploads(draftId, [{ name: options.name ?? 'input.txt', mimeType: options.mimeType ?? 'text/plain', bytes: typeof text === 'string' ? Buffer.from(text) : text }])
     const prepared = await attachments.prepareMessageAttachments({ attachmentIds: [upload!.id], conversationId, draftId, messageId: id })
     const binding = prepared.bindings[0]!
     const message = conversations.createMessage({ id, conversationId, branchId, runId: null, role: 'user', createdAt, content: { userContent: { ...createBuddyUserContent('Read this attachment'), panelResourceIds: [resourceId] }, resourceSnapshots: [{ resourceId, attachmentId: binding.id }] } })
@@ -71,6 +74,34 @@ function identity(input: { message: { id: string }, resourceId: string }) {
 }
 
 describe('saved attachment reference snapshots', () => {
+  it('lists, searches and pages ZIP members only on the active task branch', async () => {
+    const f = await fixture()
+    const bytes = zipSync({ '合同.txt': strToU8('付款日期和付款方式') })
+    const file = await f.input(bytes, { name: '材料.ZIP', mimeType: 'application/octet-stream' })
+    const other = await f.input(bytes, { name: 'other.zip', conversationId: 'other' })
+    const run = f.run(file)
+    const access = f.access()
+    expect(access.available(true)).toBe(true)
+    expect(access.list({}).items).toMatchObject([{ ...identity(file), textReadable: false, mimeType: 'application/zip' }])
+    await expect(access.readMaterial(identity(file))).rejects.toThrow('REFERENCE_NOT_AUTHORIZED')
+    const tool = createArchiveTool(access)
+    async function execute(args: Parameters<typeof tool.execute>[1]) {
+      const result = await tool.execute('call', args, f.controller.signal, undefined, {} as ExtensionToolContext)
+      const part = result.content[0]!
+      if (part.type !== 'text')
+        throw new Error('Expected text')
+      return JSON.parse(part.text)
+    }
+    const ids = { sourceMessageId: file.message.id, referenceId: file.resourceId }
+    const page = await execute({ ...ids, operation: 'list' })
+    expect(page).toMatchObject({ total: 1, items: [{ name: '合同.txt' }] })
+    expect(await execute({ ...ids, operation: 'search', query: '付款' })).toMatchObject({ items: [{ offset: 0 }, { offset: 5 }] })
+    expect(await execute({ ...ids, operation: 'read', memberId: page.items[0].memberId, limit: 2 })).toMatchObject({ text: '付款', nextOffset: 2 })
+    await expect(execute({ operation: 'list', sourceMessageId: other.message.id, referenceId: other.resourceId })).rejects.toThrow('REFERENCE_NOT_AUTHORIZED')
+    f.database.prepare(`UPDATE runs SET status = 'completed' WHERE id = ?`).run(run)
+    await expect(execute({ ...ids, operation: 'list' })).rejects.toThrow('REFERENCE_SCOPE_UNAVAILABLE')
+  })
+
   it('reads saved bytes by resource identity after the workspace copy changes without exposing host storage paths', async () => {
     const f = await fixture()
     const text = 'Original😀字\u0001'.repeat(5000)

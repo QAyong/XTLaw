@@ -11,7 +11,7 @@ export interface ReferenceSnapshotAccessOptions {
   conversationId: string
   getRunId: () => string | undefined
   references: ExtensionReferenceRepository
-  attachments?: Pick<AttachmentService, 'getInputMetadata' | 'readText'>
+  attachments?: Pick<AttachmentService, 'getInputMetadata' | 'readText'> & Partial<Pick<AttachmentService, 'readSnapshotBytes'>>
   signal: AbortSignal
 }
 
@@ -22,9 +22,11 @@ export class ReferenceSnapshotAccess {
     this.options = options
   }
 
-  available(): boolean {
+  available(archiveOnly = false): boolean {
     try {
       const { scope } = this.#capture()
+      if (archiveOnly)
+        return !!this.options.attachments?.readSnapshotBytes && this.options.references.attachmentSnapshots(scope, { archiveOnly: true, limit: 1 }).total > 0
       return this.options.references.snapshots(scope, { offset: 0, limit: 1 }).items.length > 0 || this.options.references.attachmentSnapshots(scope, { limit: 1 }).total > 0
     }
     catch { return false }
@@ -48,6 +50,7 @@ export class ReferenceSnapshotAccess {
           sourceMessageId: snapshot.sourceMessageId,
           kind: 'attachment' as const,
           sourceKind: 'attachment',
+          ...(snapshot.record.mimeType === 'application/zip' ? { mimeType: snapshot.record.mimeType, textReadable: false, archiveTool: 'lexora_reference_archive' } : {}),
           title: snapshot.record.name,
           sizeBytes: snapshot.record.sizeBytes,
         })),
@@ -119,9 +122,23 @@ export class ReferenceSnapshotAccess {
     }
   }
 
-  #requireAttachment(scope: SessionReferenceScope, input: { sourceMessageId: string, referenceId: string }) {
+  bindArchive(input: { sourceMessageId: string, referenceId: string }, signal?: AbortSignal) {
+    const captured = this.#capture(signal)
+    const snapshot = this.#requireAttachment(captured.scope, input, true)
+    return {
+      attachmentId: snapshot.attachmentId,
+      sizeBytes: snapshot.record.sizeBytes,
+      assertCurrent: (operation: AbortSignal) => {
+        this.#assertCurrent(captured, operation)
+        if (this.#requireAttachment(captured.scope, input, true).attachmentId !== snapshot.attachmentId)
+          throw new Error('REFERENCE_SCOPE_CHANGED')
+      },
+    }
+  }
+
+  #requireAttachment(scope: SessionReferenceScope, input: { sourceMessageId: string, referenceId: string }, archive = false) {
     const matches = this.#attachmentSnapshots(scope, { sourceMessageId: input.sourceMessageId, referenceId: input.referenceId, limit: 2 })
-    if (matches.total !== 1 || matches.items.length !== 1)
+    if (matches.total !== 1 || matches.items.length !== 1 || (matches.items[0]!.record.mimeType === 'application/zip') !== archive)
       throw new Error('REFERENCE_NOT_AUTHORIZED')
     return matches.items[0]!
   }
@@ -133,7 +150,7 @@ export class ReferenceSnapshotAccess {
     const items = page.items.flatMap((snapshot) => {
       try {
         const record = this.options.attachments!.getInputMetadata([snapshot.attachmentId], scope.conversationId)[0]
-        return record && isTextAttachmentMimeType(record.mimeType) ? [{ ...snapshot, record }] : []
+        return record && (isTextAttachmentMimeType(record.mimeType) || record.mimeType === 'application/zip') ? [{ ...snapshot, record }] : []
       }
       catch { return [] }
     })

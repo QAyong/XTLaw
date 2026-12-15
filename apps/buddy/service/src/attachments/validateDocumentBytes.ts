@@ -3,6 +3,8 @@ import { hasPdfSignature } from './validatePdfBytes'
 export function hasDocumentSignature(mimeType: string, bytes: Uint8Array): boolean {
   const signature = (offset: number, value: string) => value.split('').every((char, index) => bytes[offset + index] === char.charCodeAt(0))
   switch (mimeType) {
+    case 'application/zip':
+      return bytes.length >= 22 && (signature(0, 'PK\x03\x04') || signature(0, 'PK\x05\x06'))
     case 'application/pdf':
       return hasPdfSignature(bytes)
     case 'audio/wav':

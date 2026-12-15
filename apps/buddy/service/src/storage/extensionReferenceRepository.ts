@@ -72,9 +72,10 @@ export function createExtensionReferenceRepository(database: DatabaseSync, linea
       }
       catch { return null }
     },
-    attachmentSnapshots(scope: SessionReferenceScope, input: { sourceMessageId?: string, referenceId?: string, offset?: number, limit?: number } = {}) {
+    attachmentSnapshots(scope: SessionReferenceScope, input: { sourceMessageId?: string, referenceId?: string, offset?: number, limit?: number, archiveOnly?: boolean } = {}) {
       const { parameters, sql } = inputs(scope)
-      parameters.push(scope.conversationId, ...BUDDY_TEXT_ATTACHMENT_MIME_TYPES)
+      const types = input.archiveOnly ? ['application/zip'] : [...BUDDY_TEXT_ATTACHMENT_MIME_TYPES, 'application/zip']
+      parameters.push(scope.conversationId, ...types)
       if (input.sourceMessageId)
         parameters.push(input.sourceMessageId)
       if (input.referenceId)
@@ -85,7 +86,7 @@ export function createExtensionReferenceRepository(database: DatabaseSync, linea
         JOIN attachments ON attachments.id = json_extract(resource.value, '$.attachmentId')
         JOIN messages owner ON owner.id = attachments.message_id
         WHERE owner.conversation_id = ? AND attachments.draft_id IS NULL
-          AND (attachments.mime_type LIKE 'text/%' OR attachments.mime_type IN (${BUDDY_TEXT_ATTACHMENT_MIME_TYPES.map(() => '?').join(', ')}))
+          AND (${input.archiveOnly ? '' : 'attachments.mime_type LIKE \'text/%\' OR '}attachments.mime_type IN (${types.map(() => '?').join(', ')}))
           ${input.sourceMessageId ? 'AND inputs.message_id = ?' : ''}
           ${input.referenceId ? 'AND json_extract(resource.value, \'$.resourceId\') = ?' : ''}`
       const total = Number((database.prepare(`SELECT COUNT(*) AS total FROM (${selection})`).get(...parameters) as { total: number }).total)

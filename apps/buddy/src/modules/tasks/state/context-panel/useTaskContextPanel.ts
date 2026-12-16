@@ -4,6 +4,7 @@ import type { LocalSpaceAdditionalDirectory } from '@buddy-shared/spaces/spaceAp
 import type { FileTarget, GrantFileTarget, SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { ContextPanelScope, TaskContextTab, TaskFilesContextTab, TaskTerminalContextTab } from '../../model/context-panel/taskContextPanel'
 import type { UseTaskContextPanelOptions } from './typing'
+import { absolutePathBasename } from '@buddy-shared/files/fileName'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
 import { isGrantFileTarget, sameFileDirectory, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, readonly, watch } from 'vue'
@@ -186,7 +187,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     openTab({ id: browserTabId(null, browserKey), scope: store.scope.value, kind: 'browser', conversationId: null, browserKey }, targetGroup)
   }
 
-  const rootNameOf = (root: string) => root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
+  const rootNameOf = (root: string) => absolutePathBasename(root) || root
 
   function openFiles(spaceId: string, directoryId?: string, targetGroup?: string) {
     const space = fileSpaces.value.find(space => space.id === spaceId)

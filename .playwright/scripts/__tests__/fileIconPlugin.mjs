@@ -81,7 +81,7 @@ export async function exerciseFileIconPlugin(buddy, testInfo, plugin) {
   if (await toggle.getAttribute('aria-expanded') === 'false')
     await toggle.click()
   await page.getByTestId('task-context-open-files').click()
-  await page.getByTestId('file-space-picker').getByRole('button', { name: /图标验收/ }).click()
+  await page.getByTestId('file-space-picker').getByRole('button', { name: /图标验收.*主目录/ }).click()
   await icon('src', 'latte-src')
   await row('src').click()
   await icon('src', 'latte-src-open')

@@ -29,7 +29,7 @@ describe('filesTabPresentation', () => {
     const current = tab('')
     expect(filesTabPresentation(current, '文件')).toMatchObject({ title: 'workspace', tooltip: '文件 · workspace', icon: 'folder' })
     for (const name of ['a.md', 'b.md']) {
-      const next = { ...current, target: { ...current.target, path: 'docs/' + name } }
+      const next = { ...current, target: { ...current.target, path: `docs/${name}` } }
       expect(filesTabPresentation(next, '文件')).toEqual({ id: current.id, pinned: true, title: name, fileName: name, tooltip: next.target.path, icon: 'file' })
     }
   })

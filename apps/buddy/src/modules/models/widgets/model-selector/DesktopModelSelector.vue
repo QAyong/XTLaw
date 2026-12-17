@@ -100,8 +100,7 @@ const {
   toggle,
   clearModel,
   toggleFastMode,
-  openAdvancedPanel,
-  openMainPanel,
+  setPanel,
   toggleSecondaryPanel,
   selectModel,
   selectEffort,
@@ -123,15 +122,10 @@ function selectContributedEffort(value: string) {
   if (option && !props.disabled)
     selectMeterEffort(option.value)
 }
-const modelTriggerLabel = computed(() => {
-  if (!selectedEffortLabel.value)
-    return modelLabel.value
-
-  const effortLabel = isEffortUnavailable.value
-    ? `${selectedEffortLabel.value} (${t('common.unavailable')})`
-    : selectedEffortLabel.value
-  return `${modelLabel.value} · ${effortLabel}`
-})
+const effortLabel = computed(() => isEffortUnavailable.value && selectedEffortLabel.value
+  ? `${selectedEffortLabel.value} (${t('common.unavailable')})`
+  : selectedEffortLabel.value)
+const modelTriggerLabel = computed(() => effortLabel.value ? `${modelLabel.value} · ${effortLabel.value}` : modelLabel.value)
 
 defineExpose({
   close,
@@ -161,27 +155,43 @@ defineExpose({
         >
           <ContentWindowTooltip :disabled="isOpen">
             <template #trigger>
-              <button
+              <div
                 class="desktop-model-selector__trigger"
                 :class="[`is-${surface}`, { 'is-fast': isFastMode }]"
-                type="button"
-                aria-haspopup="menu"
+                role="group"
                 :aria-label="modelTriggerLabel"
-                :aria-expanded="isOpen"
-                :disabled="!canOpen"
-                @click="toggle"
               >
-                <ProviderIcon class="desktop-model-selector__compact-icon" :provider-id="selectedProviderIconId" />
-                <DesktopIcon v-if="isFastMode" class="desktop-model-selector__flash" :component="Flash20Filled" />
-                <DesktopIcon v-if="isEffortUnavailable" class="desktop-model-selector__warning" :component="Warning16Regular" />
-                <span class="desktop-model-selector__model">
-                  {{ modelLabel }}
-                </span>
-                <span v-if="selectedEffortLabel" class="desktop-model-selector__separator">·</span>
-                <span v-if="selectedEffortLabel" class="desktop-model-selector__effort">
-                  {{ selectedEffortLabel }}{{ isEffortUnavailable ? ` (${t('common.unavailable')})` : '' }}
-                </span>
-              </button>
+                <button
+                  class="desktop-model-selector__model-button"
+                  type="button"
+                  aria-haspopup="menu"
+                  :aria-label="modelLabel"
+                  :aria-expanded="isOpen && activePanel === 'advanced'"
+                  :disabled="!canOpen"
+                  @click="toggle('advanced')"
+                >
+                  <ProviderIcon class="desktop-model-selector__compact-icon" :provider-id="selectedProviderIconId" />
+                  <DesktopIcon v-if="isFastMode" class="desktop-model-selector__flash" :component="Flash20Filled" />
+                  <DesktopIcon v-if="isEffortUnavailable" class="desktop-model-selector__warning" :component="Warning16Regular" />
+                  <span class="desktop-model-selector__model">
+                    {{ modelLabel }}
+                  </span>
+                </button>
+                <template v-if="selectedEffortLabel">
+                  <span class="desktop-model-selector__separator" aria-hidden="true">·</span>
+                  <button
+                    class="desktop-model-selector__effort"
+                    type="button"
+                    aria-haspopup="menu"
+                    :aria-label="`${t('desktop.chat.effort')} · ${effortLabel}`"
+                    :aria-expanded="isOpen && activePanel === 'main'"
+                    :disabled="!canOpen"
+                    @click="toggle('main')"
+                  >
+                    {{ effortLabel }}
+                  </button>
+                </template>
+              </div>
             </template>
             {{ modelTriggerLabel }}
           </ContentWindowTooltip>
@@ -211,7 +221,7 @@ defineExpose({
             <button
               class="desktop-model-selector__advanced"
               type="button"
-              @click="openAdvancedPanel"
+              @click="setPanel('advanced')"
             >
               <span>{{ t('desktop.chat.advanced') }}</span>
               <DesktopIcon :component="ChevronRight16Regular" />
@@ -284,7 +294,7 @@ defineExpose({
           class="desktop-model-selector__panel desktop-model-selector__panel--advanced"
           role="menu"
         >
-          <button class="desktop-model-selector__back" type="button" @click="openMainPanel">
+          <button class="desktop-model-selector__back" type="button" @click="setPanel('main')">
             <DesktopIcon :component="ChevronLeft16Regular" />
             <span>{{ t('desktop.chat.advanced') }}</span>
           </button>
@@ -307,7 +317,7 @@ defineExpose({
             @click="toggleSecondaryPanel('reasoning')"
           >
             <span>{{ t('desktop.chat.effort') }}</span>
-            <strong>{{ selectedEffortLabel }}{{ isEffortUnavailable ? ` (${t('common.unavailable')})` : '' }}</strong>
+            <strong>{{ effortLabel }}</strong>
             <DesktopIcon :component="ChevronRight16Regular" />
           </button>
           <button
@@ -386,7 +396,6 @@ defineExpose({
   border-radius: var(--buddy-composer-control-radius);
   background: transparent;
   color: var(--buddy-text-secondary);
-  cursor: pointer;
   font: inherit;
   font-size: 0.78rem;
   padding: 0 0.45rem 0 0.55rem;
@@ -404,27 +413,6 @@ defineExpose({
     font-size: var(--composer-toolbar-font-size, 0.78rem);
   }
 
-  &.is-compact:hover,
-  &.is-compact:focus-visible {
-    background: var(--buddy-accent-surface-subtle);
-    color: var(--buddy-text-strong);
-  }
-
-  &.is-compact[aria-expanded='true'] {
-    background: var(--buddy-accent-surface);
-    color: var(--buddy-text-strong);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--buddy-focus-ring);
-    outline-offset: -2px;
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-
   &.is-fast {
     color: var(--buddy-accent-text);
   }
@@ -438,6 +426,51 @@ defineExpose({
     background: var(--buddy-surface-raised);
     padding-inline: 0.7rem 0.55rem;
   }
+}
+
+.desktop-model-selector__model-button,
+.desktop-model-selector__effort {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--buddy-composer-control-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:enabled:hover,
+  &:focus-visible {
+    background: var(--buddy-accent-surface-subtle);
+    color: var(--buddy-text-strong);
+  }
+
+  &[aria-expanded='true'] {
+    background: var(--buddy-accent-surface);
+    color: var(--buddy-text-strong);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--buddy-focus-ring);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+.desktop-model-selector__model-button {
+  display: flex;
+  flex: auto;
+  min-width: 0;
+  align-items: center;
+  gap: inherit;
+}
+
+.is-compact .desktop-model-selector__model-button {
+  justify-content: center;
 }
 
 .desktop-model-selector__compact-icon {

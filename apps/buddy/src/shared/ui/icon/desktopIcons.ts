@@ -24,6 +24,7 @@ import pinOffUrl from './assets/pin-off.svg'
 import pluginAddUrl from './assets/plugin-add.svg'
 import sidebarChevronUrl from './assets/sidebar-chevron.svg'
 import spaceNoneUrl from './assets/space-none.svg'
+import tabMoveLeftUrl from './assets/tab-move-left.svg'
 import toolCreateFileUrl from './assets/tool-create-file.svg'
 import toolEditFileUrl from './assets/tool-edit-file.svg'
 import toolSearchUrl from './assets/tool-search.svg'
@@ -61,6 +62,7 @@ export const DESKTOP_ICON_URLS = {
   pluginAdd: pluginAddUrl,
   sidebarChevron: sidebarChevronUrl,
   spaceNone: spaceNoneUrl,
+  tabMoveLeft: tabMoveLeftUrl,
   toolCreateFile: toolCreateFileUrl,
   toolEditFile: toolEditFileUrl,
   toolSearch: toolSearchUrl,

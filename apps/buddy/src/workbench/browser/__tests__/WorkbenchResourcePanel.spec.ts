@@ -167,7 +167,7 @@ it('places optional header actions to the right of maximize without moving the a
     expect(add.previousElementSibling?.classList.contains('desktop-task-context-panel__tabs-scroll')).toBe(true)
     const maximize = element.querySelector('[data-testid="context-panel-maximize"]')!
     const actions = element.querySelector('.desktop-task-context-panel__header-actions')!
-    expect([...actions.querySelectorAll('button')]).toEqual([maximize, element.querySelector('[data-test-open]')])
+    expect([...actions.querySelectorAll('button')]).toEqual([element.querySelector('[data-testid="context-panel-more"]'), maximize, element.querySelector('[data-test-open]')])
   }
   finally {
     app.unmount()

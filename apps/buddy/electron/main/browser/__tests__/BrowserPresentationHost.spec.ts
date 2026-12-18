@@ -187,7 +187,7 @@ describe('browser presentation ownership', () => {
     expect(winA.contentView.children).toEqual([clip])
     expect(clip.getBounds()).toEqual({ x: 0, y: 0, width: 1000, height: 800 })
     expect(clip.children[0]!.getBounds()).toEqual(clip.getBounds())
-    expect(winA.getTitle()).toBe('XTLaw — https://example.test')
+    expect(winA.getTitle()).toBe('Lexora — https://example.test')
     expect(winB.contentView.children).toHaveLength(1)
     expect(main.contentView.children).toHaveLength(0)
     const windowCount = BrowserWindow.getAllWindows().length

@@ -1,25 +1,22 @@
-import type { Input, MouseInputEvent, WebContents } from 'electron'
+import type { Input, MouseInputEvent, WebContents, WebContentsConsoleMessageEventParams } from 'electron'
 import type { EventEmitter } from 'node:events'
 import type { BrowserErrorCode } from '../../../shared/browser'
-import type { DesktopBrowserBlockedAction, DesktopBrowserError, DesktopBrowserGuestDescriptor, DesktopBrowserProfileMode, DesktopBrowserState, DesktopBrowserViewport } from '../../../shared/browser/browserDesktopApi'
+import type { DesktopBrowserError, DesktopBrowserGuestDescriptor, DesktopBrowserProfileMode, DesktopBrowserState } from '../../../shared/browser/browserDesktopApi'
 import type { BrowserLocateElementInput, BrowserPickResult } from '../../../shared/browser/browserSelection'
 import type { BrowserPageOwner } from '../../../shared/browser/session'
-import type { BrowserFileSelectionOptions } from './browserHumanActions'
 import type { BrowserOperationGuard } from './BrowserOperationGuard'
-import type { BrowserDownloadItem, BrowserFileChooserRequest, BrowserSecurityPage, BrowserSecuritySession } from './BrowserSecurityPolicy'
+import type { BrowserSecurityPage, BrowserSecuritySession } from './BrowserSecurityPolicy'
 import { randomUUID } from 'node:crypto'
 import { DESKTOP_BROWSER_ERROR_CODES } from '../../../shared/browser/browserDesktopApi'
-import { browserViewportSchema } from '../../../shared/browser/browserDesktopSchemas'
 import { browserZoomFactorSchema, stepBrowserZoom } from '../../../shared/browser/browserPreferences'
 import { BrowserDebugger } from './BrowserDebugger'
 import { BrowserElementPicker } from './BrowserElementPicker'
-import { browserFaviconOrigin } from './browserFaviconCache'
 import { BrowserHostError } from './BrowserHostError'
-import { browserNoticeOrigin, fileChooserFilters } from './browserHumanActions'
 import { BrowserNetworkAuthorization } from './BrowserNetworkAuthorization'
 import { BrowserPageActivity } from './BrowserPageActivity'
+import { BrowserPageDiagnostics } from './BrowserPageDiagnostics'
 import { BrowserPageFeedback } from './BrowserPageFeedback'
-import { BrowserSecurityPolicy, isLoopbackBrowserUrl } from './BrowserSecurityPolicy'
+import { browserNavigationTarget, BrowserSecurityPolicy, isLoopbackBrowserUrl } from './BrowserSecurityPolicy'
 import { SemanticBrowserDriver } from './SemanticBrowserDriver'
 
 export interface BrowserPage extends BrowserSecurityPage {
@@ -36,6 +33,9 @@ export interface BrowserPage extends BrowserSecurityPage {
     toPNG: () => Uint8Array
   }>
   close: WebContents['close']
+  openDevTools: WebContents['openDevTools']
+  closeDevTools: WebContents['closeDevTools']
+  isDevToolsOpened: WebContents['isDevToolsOpened']
   focus: () => void
   sendInputEvent: WebContents['sendInputEvent']
   insertText: WebContents['insertText']
@@ -61,12 +61,10 @@ export interface BrowserPage extends BrowserSecurityPage {
 }
 
 export interface BrowserSessionState {
-  favicon?: string | null
-  viewport?: DesktopBrowserViewport | null
-  openedFrom?: DesktopBrowserState['openedFrom']
   owner?: BrowserPageOwner
   documentVersion?: number
-  download?: DesktopBrowserState['download']
+  devToolsOpen?: boolean
+  pendingUrl?: string
   zoomFactor: number
   canGoBack: boolean
   canGoForward: boolean
@@ -94,33 +92,17 @@ interface BrowserPageSessionOptions {
   operationTimeoutMs?: number
   cleanupTimeoutMs?: number
   getFreezeDelay: (visible: boolean) => number | null
-  fetchFavicon?: (url: string, signal: AbortSignal) => Promise<string | null>
-  recallFavicon?: (partition: string, origin: string) => string | null
-  rememberFavicon?: (partition: string, origin: string, dataUrl: string) => void
   onActivityError: () => void
   createId: () => string
   descriptor: DesktopBrowserGuestDescriptor
   getDefaultZoomFactor: () => number
   onGuestChanged: (status: 'attached' | 'detached' | 'crashed') => void
   onHumanInput: () => void
-  onWindowOpen: (url: string, external: boolean) => void
   onStateChanged: (state: DesktopBrowserState) => void
   isCurrent: () => boolean
   operations: BrowserOperationGuard
-  showDialog?: (input: { type: 'alert' | 'confirm', message: string, origin: string }) => Promise<boolean>
-  selectFiles?: (input: BrowserFileSelectionOptions) => Promise<string[] | null>
   state: BrowserSessionState
 }
-
-interface BrowserHumanGesture {
-  epoch: number
-  expires: number
-  external: boolean
-  revision: number
-}
-
-const BLOCKED_NOTICE_DEDUPE_MS = 3_000
-const HUMAN_ACTION_TTL_MS = 1_000
 
 export class BrowserPageSession {
   manualTaskId?: string
@@ -142,6 +124,7 @@ export class BrowserPageSession {
   readonly tabId: string
   readonly pendingRequests = new Set<Promise<void>>()
   readonly networkAuthorization = new BrowserNetworkAuthorization()
+  readonly diagnostics = new BrowserPageDiagnostics()
   actionTail = Promise.resolve()
   activeNavigationSequence: number | null = null
   agentActionDepth = 0
@@ -158,18 +141,7 @@ export class BrowserPageSession {
   documentVersion = 0
   locationRevision = 0
   elementPicker: BrowserElementPicker | null = null
-  #activeDownloads = new Set<BrowserDownloadItem>()
-  #noticeSequence = 0
-  #downloadSequence = 0
-  #dialogPending = false
-  #dialogTimes: number[] = []
-  #fileChooserPending = false
-  #humanGesture: BrowserHumanGesture | null = null
-  #navigationDownloadGesture: { gesture: BrowserHumanGesture, revision: number } | null = null
-  #lastBlockedNotice: { action: DesktopBrowserBlockedAction, at: number, message: string } | null = null
   #pickRequest: string | null = null
-  #faviconOrigin: string | null = null
-  #faviconRequest: AbortController | null = null
   navigationSequence = 0
   page: BrowserPage | null = null
   #connection: BrowserDebugger | null = null
@@ -219,8 +191,6 @@ export class BrowserPageSession {
   }
 
   invalidateElementReferences(): void {
-    this.#humanGesture = null
-    this.#navigationDownloadGesture = null
     void this.feedback?.clear()
     this.documentVersion += 1
     this.state.documentVersion = this.documentVersion
@@ -238,103 +208,17 @@ export class BrowserPageSession {
     return snapshot(this.state)
   }
 
-  /**
-   * Show the destination origin's last validated icon immediately.
-   * A different origin never keeps the previous site's icon; the same origin keeps its current icon until a replacement arrives.
-   */
-  prepareFaviconForNavigation(nextUrl: string): void {
-    this.#faviconRequest?.abort()
-    this.#faviconRequest = null
-    const nextOrigin = browserFaviconOrigin(nextUrl)
-    this.#faviconOrigin = nextOrigin
-    const cached = nextOrigin ? this.#options.recallFavicon?.(this.descriptor.partition, nextOrigin) ?? null : null
-    if (cached) {
-      this.state.favicon = cached
-      return
-    }
-    if (nextOrigin && nextOrigin === browserFaviconOrigin(this.state.url) && this.state.favicon)
-      return
-    this.state.favicon = null
-  }
-
   publish(): void {
     if (!this.#options.isCurrent())
       return
+    if (this.state.status !== 'loading')
+      delete this.state.pendingUrl
+    const { profileMode, workState, controller, devToolsOpen } = this.state
+    const working = workState === 'working' || controller === 'agent' || (this.owner && !this.owner.turn)
+    this.diagnostics.setRecording(!!this.page && !this.#connection?.disposed
+      && profileMode === 'default' && workState !== 'user_controlled' && !!(devToolsOpen || working))
     void this.updateActivity().catch(this.#options.onActivityError)
     this.#options.onStateChanged({ ...snapshot(this.state), documentVersion: this.documentVersion })
-  }
-
-  /** Opens detached developer tools for this page only, never for the desktop application. */
-  openDevTools(): boolean {
-    if (this.state.controller !== 'human') {
-      throw new BrowserHostError(
-        'BROWSER_CONTROL_REQUIRED',
-        'Page developer tools require human control',
-      )
-    }
-    const page = this.page
-    if (!page || page.isDestroyed())
-      return false
-    page.openDevTools({ mode: 'detach' })
-    return true
-  }
-
-  handlePageDialog(request: { type: 'alert' | 'confirm', message: string }, show: (origin: string) => boolean): boolean {
-    if (!['alert', 'confirm'].includes(request.type) || typeof request.message !== 'string' || request.message.length > 2_048)
-      return false
-    const page = this.page
-    const now = Date.now()
-    this.#dialogTimes = this.#dialogTimes.filter(time => now - time < 10_000)
-    if (!page || !this.#selectionCurrent(page, this.documentVersion, this.state.controlEpoch)
-      || this.#dialogPending || this.#dialogTimes.length >= 3) {
-      this.#reportBlocked('permission', 'Page dialog suppressed: take control or wait before retrying', 'dialog-suppressed')
-      return false
-    }
-    this.#dialogPending = true
-    this.#dialogTimes.push(now)
-    const revision = this.documentVersion
-    const epoch = this.state.controlEpoch
-    try {
-      return show(browserNoticeOrigin(page.getURL()) ?? 'This page') && this.#selectionCurrent(page, revision, epoch)
-    }
-    catch {
-      this.#reportBlocked('permission', 'The page dialog could not be displayed', 'unavailable')
-      return false
-    }
-    finally { this.#dialogPending = false }
-  }
-
-  get hasActiveDownloads(): boolean {
-    return this.#activeDownloads.size > 0
-  }
-
-  cancelDownloads(): void {
-    for (const item of this.#activeDownloads) {
-      try {
-        item.cancel()
-      }
-      catch {}
-    }
-    this.#activeDownloads.clear()
-  }
-
-  async setViewport(viewport: DesktopBrowserViewport | null): Promise<DesktopBrowserState> {
-    this.#options.operations.assertCanMutate()
-    if (this.state.controller !== 'human' || this.agentActionDepth > 0)
-      throw new BrowserHostError('BROWSER_CONTROL_REQUIRED', 'Take control before changing the viewport')
-    const value = viewport ? browserViewportSchema.parse(viewport) : null
-    const connection = this.#connection
-    if (!connection)
-      throw new BrowserHostError('BROWSER_PAGE_FAILED', 'Browser guest is unavailable')
-    await this.runWhileActive(async () => {
-      connection.ensureAttached()
-      await connection.sendCommand(value ? 'Emulation.setDeviceMetricsOverride' : 'Emulation.clearDeviceMetricsOverride', value ? { width: value.width, height: value.height, deviceScaleFactor: 0, mobile: false, dontSetVisibleSize: true } : undefined)
-    })
-    this.state.viewport = value
-    this.invalidateElementReferences()
-    this.semanticDriver?.invalidateDocument()
-    this.publish()
-    return snapshot(this.state)
   }
 
   updateActivity(): Promise<void> {
@@ -423,6 +307,7 @@ export class BrowserPageSession {
     this.#activity = new BrowserPageActivity({
       connection: this.#connection,
       getFreezeDelay: () => this.state.controller === 'human'
+        && !this.state.devToolsOpen
         && this.state.status !== 'loading'
         && this.agentActionDepth === 0
         && !page.isDestroyed()
@@ -446,25 +331,9 @@ export class BrowserPageSession {
       page,
     })
     this.securityPolicy = new BrowserSecurityPolicy({
-      allowDownload: () => this.#consumeHumanGesture(true) !== null,
       authorizeNetwork: this.networkAuthorization.authorize,
+      diagnostics: this.diagnostics,
       connection: this.#connection,
-      onDownloadBlocked: () => this.#reportBlocked('download', 'Download blocked: start it with a fresh click while you control the page'),
-      onDownloadStarted: item => this.#trackDownload(item),
-      onFileChooser: (request) => {
-        void this.#handleFileChooser(request).catch(() => {})
-      },
-      onWindowOpenBlocked: () => this.#reportBlocked('popup', 'Popup target is not a safe web link', 'invalid-target'),
-      onWindowOpen: (url, disposition) => {
-        const gesture = this.#consumeHumanGesture()
-        if (!this.#options.isCurrent() || this.page !== page)
-          return
-        if (!gesture) {
-          this.#reportBlocked('popup', 'Popup blocked: a fresh manual click is required')
-          return
-        }
-        this.#options.onWindowOpen(url, gesture.external || disposition === 'background-tab')
-      },
       onCertificateError: ({ error, url }) => {
         if (this.#connection?.disposed || this.page !== page)
           return
@@ -479,7 +348,11 @@ export class BrowserPageSession {
       onPermissionDenied: () => {
         if (this.#connection?.disposed || this.page !== page)
           return
-        this.#reportBlocked('permission', 'Browser permission request was denied')
+        this.state.error = {
+          code: 'BROWSER_PERMISSION_DENIED',
+          message: 'Browser permission request was denied',
+        }
+        this.publish()
       },
       onRequestBlocked: (details) => {
         if (details.resourceType !== 'mainFrame' || this.#connection?.disposed || this.page !== page)
@@ -495,183 +368,13 @@ export class BrowserPageSession {
       page,
       session: page.session,
     })
-    this.#connection.onEvent('Page.javascriptDialogOpening', (params) => {
-      void this.#handleJavaScriptDialog(params, page).catch(() => {})
-    })
     this.#configureSession(page)
+    if (!this.owner && !page.getURL())
+      void this.securityPolicy.prepareNavigation().catch(() => {})
     this.pageReady.resolve(page)
     this.refreshPageState()
     this.publish()
     this.#options.onGuestChanged('attached')
-  }
-
-  #rememberPopupGesture(external: boolean): void {
-    if (this.state.visible && this.state.controller === 'human' && this.agentActionDepth === 0) {
-      this.#humanGesture = {
-        epoch: this.state.controlEpoch,
-        expires: Date.now() + HUMAN_ACTION_TTL_MS,
-        external,
-        revision: this.documentVersion,
-      }
-    }
-  }
-
-  /**
-   * Returns the pending human gesture once, and only while it still describes the page the user
-   * acted on. Freshness, document revision, control epoch, visibility and agent activity are all
-   * required, so delayed requests or synthetic input cannot reuse an earlier click.
-   */
-  #consumeHumanGesture(download = false): BrowserHumanGesture | null {
-    const navigation = download ? this.#navigationDownloadGesture : null
-    const gesture = this.#humanGesture ?? navigation?.gesture
-    const revision = this.#humanGesture ? gesture?.revision : navigation?.revision
-    this.#humanGesture = null
-    this.#navigationDownloadGesture = null
-    if (!gesture || gesture.expires < Date.now() || revision !== this.documentVersion
-      || gesture.epoch !== this.state.controlEpoch || !this.state.visible
-      || this.state.controller !== 'human' || this.agentActionDepth > 0) {
-      return null
-    }
-    return gesture
-  }
-
-  async #handleFileChooser(request: BrowserFileChooserRequest): Promise<void> {
-    const page = this.page
-    const securityPolicy = this.securityPolicy
-    if (!page || !securityPolicy || !this.#options.isCurrent())
-      return
-    const gesture = this.#consumeHumanGesture()
-    if (!gesture) {
-      this.#reportBlocked('file-chooser', 'File selection blocked: a fresh manual click is required', 'fresh-click')
-      return
-    }
-    const selectFiles = this.#options.selectFiles
-    if (!selectFiles) {
-      this.#reportBlocked('file-chooser', 'File selection is unavailable in this build', 'unavailable')
-      return
-    }
-    // One dialog at a time: a page that repeats the request must not stack native dialogs.
-    if (this.#fileChooserPending)
-      return
-    this.#fileChooserPending = true
-    const documentVersion = this.documentVersion
-    try {
-      const accept = await securityPolicy.fileChooserAccept(request)
-      if (!this.#selectionCurrent(page, documentVersion, gesture.epoch)) {
-        this.#reportBlocked('file-chooser', 'Upload cancelled: the page or control changed', 'target-changed')
-        return
-      }
-      const filters = fileChooserFilters(accept)
-      const files = await selectFiles({ multiple: request.mode === 'selectMultiple', ...(filters ? { filters } : {}) })
-      // Cancelling a chooser is not a failure and must not touch the page.
-      if (!files?.length)
-        return
-      if (this.page !== page || !this.#options.isCurrent())
-        return
-      if (!this.#selectionCurrent(page, documentVersion, gesture.epoch)) {
-        this.#reportBlocked('file-chooser', 'Upload cancelled: the page or control changed while choosing a file', 'target-changed')
-        return
-      }
-      await securityPolicy.deliverFileSelection(request, files)
-    }
-    catch {
-      this.#reportBlocked('file-chooser', 'The selected file could not be attached to the page', 'selection-failed')
-    }
-    finally {
-      this.#fileChooserPending = false
-    }
-  }
-
-  #selectionCurrent(page: BrowserPage, revision: number, epoch: number): boolean {
-    return this.#options.isCurrent() && this.page === page && !page.isDestroyed()
-      && this.documentVersion === revision && this.state.controlEpoch === epoch
-      && this.state.controller === 'human' && this.state.visible && this.agentActionDepth === 0
-  }
-
-  async #handleJavaScriptDialog(params: unknown, page: BrowserPage): Promise<void> {
-    if (!params || typeof params !== 'object')
-      return
-    const request = params as { type?: string, message?: string, url?: string, hasBrowserHandler?: boolean }
-    // Keep working Electron-native prompt/beforeunload and native alert/confirm paths; never stack a second dialog.
-    if (request.hasBrowserHandler || !['alert', 'confirm'].includes(request.type ?? ''))
-      return
-    const connection = this.#connection
-    if (!connection)
-      return
-    const revision = this.documentVersion
-    const epoch = this.state.controlEpoch
-    const now = Date.now()
-    this.#dialogTimes = this.#dialogTimes.filter(time => now - time < 10_000)
-    let accepted = false
-    if (this.#selectionCurrent(page, revision, epoch) && !this.#dialogPending && this.#dialogTimes.length < 3 && this.#options.showDialog) {
-      this.#dialogPending = true
-      this.#dialogTimes.push(now)
-      try {
-        accepted = await this.#options.showDialog({ type: request.type as 'alert' | 'confirm', message: String(request.message ?? '').slice(0, 2_048), origin: browserNoticeOrigin(request.url ?? '') ?? browserNoticeOrigin(this.state.url) ?? 'This page' })
-        accepted = accepted && this.#selectionCurrent(page, revision, epoch)
-      }
-      catch {
-        this.#reportBlocked('permission', 'The page dialog could not be displayed', 'unavailable')
-      }
-      finally {
-        this.#dialogPending = false
-      }
-    }
-    else {
-      this.#reportBlocked('permission', 'Page dialog suppressed: take control or wait before retrying', 'dialog-suppressed')
-    }
-    if (this.page === page && this.#connection === connection && !page.isDestroyed())
-      await connection.sendCommand('Page.handleJavaScriptDialog', { accept: accepted })
-  }
-
-  #trackDownload(item: BrowserDownloadItem): void {
-    this.#activeDownloads.add(item)
-    const id = `${this.state.sessionId}:download:${++this.#downloadSequence}`
-    this.state.download = {
-      id,
-      fileName: readDownloadFileName(item),
-      path: null,
-      state: 'started',
-    }
-    this.publish()
-    const updated = (_event: unknown, result: 'interrupted' | 'progressing'): void => {
-      if (!this.#options.isCurrent() || this.state.download?.id !== id)
-        return
-      const state = result === 'interrupted' ? 'failed' : 'started'
-      if (this.state.download.state === state)
-        return
-      this.state.download = { ...this.state.download, path: null, state }
-      this.publish()
-    }
-    item.on?.('updated', updated)
-    item.once('done', (_event, result) => {
-      item.off?.('updated', updated)
-      this.#activeDownloads.delete(item)
-      if (!this.#options.isCurrent() || this.state.download?.id !== id)
-        return
-      const path = result === 'completed' ? item.getSavePath() : ''
-      this.state.download = {
-        id,
-        fileName: readDownloadFileName(item),
-        path: path || null,
-        state: result === 'completed' ? 'completed' : result === 'cancelled' ? 'canceled' : 'failed',
-      }
-      this.publish()
-    })
-  }
-
-  /** Surfaces at most one notice per blocked action description inside the dedupe window. */
-  #reportBlocked(action: DesktopBrowserBlockedAction, message: string, detail: DesktopBrowserError['detail'] = 'fresh-click'): void {
-    const now = Date.now()
-    if (this.#lastBlockedNotice
-      && this.#lastBlockedNotice.action === action
-      && this.#lastBlockedNotice.message === message
-      && now - this.#lastBlockedNotice.at < BLOCKED_NOTICE_DEDUPE_MS) {
-      return
-    }
-    this.#lastBlockedNotice = { action, at: now, message }
-    this.state.error = { action, code: 'BROWSER_PERMISSION_DENIED', message, detail, noticeId: `${this.state.sessionId}:notice:${++this.#noticeSequence}`, origin: browserNoticeOrigin(this.state.url) }
-    this.publish()
   }
 
   #onHumanInput(): void {
@@ -680,6 +383,13 @@ export class BrowserPageSession {
   }
 
   #configureSession(page: BrowserPage): void {
+    const syncDevTools = () => {
+      this.state.devToolsOpen = !page.isDestroyed() && page.isDevToolsOpened()
+      this.publish()
+    }
+    this.#listen(page, 'devtools-opened', syncDevTools)
+    this.#listen(page, 'devtools-closed', syncDevTools)
+    this.#listen(page, 'console-message', (event: WebContentsConsoleMessageEventParams) => this.diagnostics.log(event))
     this.#listen(page, 'audio-state-changed', () => {
       void this.updateActivity().catch(this.#options.onActivityError)
     })
@@ -707,11 +417,8 @@ export class BrowserPageSession {
           void this.setZoomFactor(factor).catch(() => {})
           return
         }
-        if (input.type === 'keyDown' || input.type === 'rawKeyDown') {
+        if (input.type === 'keyDown' || input.type === 'rawKeyDown')
           this.#onHumanInput()
-          if (['Enter', ' '].includes(input.key) && !input.isAutoRepeat)
-            this.#rememberPopupGesture(Boolean(input.control || input.meta))
-        }
       },
     )
     this.#listen(
@@ -730,13 +437,11 @@ export class BrowserPageSession {
           && ['contextMenu', 'mouseDown', 'mouseWheel'].includes(input.type)
         ) {
           this.#onHumanInput()
-          if (input.type === 'mouseDown')
-            this.#rememberPopupGesture(input.modifiers?.includes('control') === true || input.modifiers?.includes('meta') === true || input.button === 'middle')
         }
       },
     )
     this.#listen(page, 'did-start-navigation', (_event, url: string, isInPlace: boolean, isMainFrame: boolean) => {
-      if (!isMainFrame || isInPlace)
+      if (!isMainFrame || isInPlace || (url === 'about:blank' && this.shouldClearBootstrapHistory))
         return
       if (
         this.shouldClearBootstrapHistory
@@ -746,13 +451,8 @@ export class BrowserPageSession {
       ) {
         return
       }
-      // An attachment navigation starts loading before Electron emits will-download. Keep only
-      // this one transition's gesture for downloads; commit, further navigation or control changes invalidate it.
-      const gesture = this.#humanGesture
+      this.diagnostics.reset()
       this.invalidateElementReferences()
-      if (gesture)
-        this.#navigationDownloadGesture = { gesture, revision: this.documentVersion }
-      this.prepareFaviconForNavigation(url)
       const isIndependentNavigation = this.activeNavigationSequence === null
       if (isIndependentNavigation) {
         this.navigationSequence += 1
@@ -762,10 +462,21 @@ export class BrowserPageSession {
       }
       if (isIndependentNavigation)
         this.state.error = null
-      if (!this.state.error)
+      if (!this.state.error) {
         this.state.status = 'loading'
+        this.state.pendingUrl = browserNavigationTarget(url)
+      }
       this.refreshPageState()
       this.publish()
+    })
+    this.#listen(page, 'did-redirect-navigation', (_event, url: string, isInPlace: boolean, isMainFrame: boolean) => {
+      if (!isMainFrame || isInPlace || this.state.status !== 'loading')
+        return
+      const target = browserNavigationTarget(url)
+      if (target) {
+        this.state.pendingUrl = target
+        this.publish()
+      }
     })
     this.#listen(page, 'dom-ready', () => {
       if (this.mainFrameCommitSequence === this.navigationSequence)
@@ -786,24 +497,6 @@ export class BrowserPageSession {
       this.refreshPageState()
       this.publish()
     })
-    this.#listen(page, 'page-favicon-updated', (_event, favicons: string[]) => {
-      const source = favicons.map(safeBrowserFavicon).find(Boolean) ?? null
-      this.#faviconRequest?.abort()
-      this.#faviconRequest = null
-      if (!source || !this.#options.fetchFavicon)
-        return
-      const origin = this.#faviconOrigin ?? browserFaviconOrigin(this.state.url)
-      const request = new AbortController()
-      this.#faviconRequest = request
-      void this.#options.fetchFavicon(source, request.signal).then((favicon) => {
-        if (request.signal.aborted || this.#faviconRequest !== request || !favicon)
-          return
-        this.state.favicon = favicon
-        if (origin)
-          this.#options.rememberFavicon?.(this.descriptor.partition, origin, favicon)
-        this.publish()
-      })
-    })
     this.#listen(page, 'page-title-updated', (_event, title: string) => {
       this.state.title = title.slice(0, 512)
       this.publish()
@@ -812,8 +505,8 @@ export class BrowserPageSession {
       const normalizedUrl = normalizeBrowserUrl(url)
       if (!normalizedUrl)
         return
-      this.#navigationDownloadGesture = null
       this.mainFrameCommitSequence = this.navigationSequence
+      delete this.state.pendingUrl
       this.refreshPageState()
       this.state.url = normalizedUrl
       if (this.state.error?.code === 'BROWSER_PAGE_FAILED') {
@@ -892,13 +585,9 @@ export class BrowserPageSession {
         if (this.state.error?.code === 'BROWSER_CERTIFICATE_ERROR')
           return
         const failedUrl = normalizeBrowserUrl(validatedUrl)
-        if (
-          failedUrl
-          && this.state.url !== 'about:blank'
-          && this.state.url !== failedUrl
-        ) {
+        const expectedUrl = this.state.pendingUrl ?? this.state.url
+        if (failedUrl && expectedUrl !== 'about:blank' && expectedUrl !== failedUrl)
           return
-        }
         this.state.error = {
           code: 'BROWSER_PAGE_FAILED',
           message: errorDescription.slice(0, 1_024),
@@ -909,6 +598,7 @@ export class BrowserPageSession {
       },
     )
     this.#listen(page, 'render-process-gone', () => {
+      this.diagnostics.reset()
       this.semanticDriver?.invalidateDocument()
       this.state.error = {
         code: 'BROWSER_PAGE_CRASHED',
@@ -1073,12 +763,9 @@ export class BrowserPageSession {
   }
 
   #releaseResources(): void {
+    delete this.state.devToolsOpen
+    this.diagnostics.setRecording(false)
     this.networkAuthorization.dispose()
-    this.cancelDownloads()
-    this.state.viewport = null
-    this.#faviconRequest?.abort()
-    this.#faviconRequest = null
-    this.state.favicon = null
     this.invalidateElementReferences()
     this.elementPicker?.dispose()
     this.elementPicker = null
@@ -1126,14 +813,6 @@ export class BrowserPageSession {
   }
 }
 
-function safeBrowserFavicon(rawUrl: string): string | null {
-  try {
-    const url = new URL(rawUrl)
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && rawUrl.length <= 4_096 ? url.toString() : null
-  }
-  catch { return null }
-}
-
 function sameDocumentPath(left: string, right: string): boolean {
   try {
     const a = new URL(left)
@@ -1164,22 +843,6 @@ export function snapshot(state: BrowserSessionState): DesktopBrowserState {
     error: state.error ? { ...state.error } : null,
     security: projectSecurityState(state.url, state.error?.code),
   }
-}
-
-/** Download names come from the webpage, so they are only used as display text. */
-function readDownloadFileName(item: BrowserDownloadItem): string {
-  const raw = item.getFilename()
-  const name = typeof raw === 'string' ? sanitizeDownloadName(raw) : ''
-  return name || 'download'
-}
-
-function sanitizeDownloadName(value: string): string {
-  let name = ''
-  for (const character of value.trim().slice(0, 200)) {
-    const code = character.codePointAt(0) ?? 0
-    name += code < 32 || code === 127 || character === '/' || character === '\\' ? '_' : character
-  }
-  return name.trim()
 }
 
 function projectSecurityState(

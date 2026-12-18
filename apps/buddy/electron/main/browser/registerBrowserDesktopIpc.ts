@@ -1,11 +1,11 @@
-import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import type { TaskFileTarget } from '../../../shared/files/taskFileApi'
 import type { BrowserDataService } from './BrowserDataService'
 import type { BrowserHost } from './BrowserHost'
 import type { BrowserIntegration } from './BrowserIntegration'
 import type { BrowserScreenshotService } from './BrowserScreenshotService'
 import { fileURLToPath } from 'node:url'
-import { dialog, ipcMain, session, shell, webContents } from 'electron'
+import { ipcMain, session, shell, webContents } from 'electron'
 import { browserClearDataInputSchema, browserClearDataResultSchema, browserDataSummarySchema } from '../../../shared/browser/browserData'
 import {
   browserAttachGuestInputSchema,
@@ -18,22 +18,19 @@ import {
   browserPresentationInputSchema,
   browserReturnControlInputSchema,
   browserSessionInputSchema,
+  browserSetDevToolsOpenInputSchema,
   browserSetProfileModeInputSchema,
   browserSetSurfaceInputSchema,
-  browserSetViewportInputSchema,
   browserSetZoomFactorInputSchema,
   desktopBrowserGuestDescriptorsSchema,
   desktopBrowserStateSchema,
 } from '../../../shared/browser/browserDesktopSchemas'
-import { BROWSER_PAGE_DIALOG_CHANNEL } from '../../../shared/browser/browserDialogs'
 import { browserLocateElementInputSchema, browserPickInputSchema, browserPickResultSchema } from '../../../shared/browser/browserSelection'
 import { DESKTOP_IPC_CHANNELS } from '../../shared/desktopApi'
 import { assertTrustedSender } from '../ipc'
-import { confirmBrowserDownloadCancellation } from './browserDownloadConfirmation'
 
 export interface RegisterBrowserDesktopIpcOptions {
-  getLanguage?: () => string
-  presentation?: Pick<BrowserIntegration, 'acquirePresentation' | 'present' | 'movePresentation' | 'getDetachedSessions' | 'getContextWindow' | 'getPageWindow'>
+  presentation?: Pick<BrowserIntegration, 'acquirePresentation' | 'present' | 'movePresentation' | 'getDetachedSessions' | 'getContextWindow'>
   data: Pick<BrowserDataService, 'clear' | 'getSummary'>
   screenshots: Pick<BrowserScreenshotService, 'capture'>
   getHost: () => BrowserHost | null
@@ -48,50 +45,6 @@ export interface RegisterBrowserDesktopIpcOptions {
 export function registerBrowserDesktopIpc(
   options: RegisterBrowserDesktopIpcOptions,
 ): () => void {
-  const handlePageDialog = (event: IpcMainEvent, input: unknown): boolean => {
-    // Guest-only entry: page payloads cannot choose a tab, origin, file or host command.
-    const sender = event.sender
-    if (sender.isDestroyed() || !event.senderFrame || event.senderFrame !== sender.mainFrame)
-      return false
-    const mainWindow = options.getWindow()
-    const window = options.presentation?.getPageWindow(sender.id)
-      ?? (sender.getType() === 'webview' && mainWindow && sender.hostWebContents === mainWindow.webContents ? mainWindow : null)
-    if (!window || window.isDestroyed())
-      return false
-    if (!input || typeof input !== 'object' || Object.keys(input).length !== 2)
-      return false
-    const request = input as { type?: unknown, message?: unknown }
-    if ((request.type !== 'alert' && request.type !== 'confirm') || typeof request.message !== 'string' || request.message.length > 2_048)
-      return false
-    const host = options.getHost()
-    if (!host)
-      return false
-    return host.handlePageDialog(sender.id, { type: request.type, message: request.message }, (origin) => {
-      const chinese = options.getLanguage?.() === 'zh-CN'
-      const response = dialog.showMessageBoxSync(window, {
-        type: request.type === 'confirm' ? 'question' : 'info',
-        title: chinese ? 'XTLaw — 网页对话框' : 'XTLaw — Web page',
-        message: origin,
-        detail: request.message as string,
-        buttons: request.type === 'confirm' ? (chinese ? ['取消', '确定'] : ['Cancel', 'OK']) : [chinese ? '确定' : 'OK'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      })
-      return request.type === 'alert' || response === 1
-    })
-  }
-  const pageDialogListener = (event: IpcMainEvent, input: unknown): void => {
-    let value = false
-    try {
-      value = handlePageDialog(event, input)
-    }
-    catch {}
-    // Electron's setter sends the synchronous reply immediately. Reply exactly once, after
-    // the user choice, never with a provisional default before opening the dialog.
-    event.returnValue = { handled: true, value }
-  }
-  ipcMain.on(BROWSER_PAGE_DIALOG_CHANNEL, pageDialogListener)
   const registeredChannels: string[] = []
   const handle = (
     channel: string,
@@ -152,6 +105,8 @@ export function registerBrowserDesktopIpc(
     return host.locateElement(browserLocateElementInputSchema.parse(input))
   })
   handle(DESKTOP_IPC_CHANNELS.browserAttachGuest, (host, input, event) => {
+    if (options.presentation)
+      throw new Error('Browser pages are owned by the platform host')
     const { sessionId, webContentsId } = browserAttachGuestInputSchema.parse(input)
     const guest = webContents.fromId(webContentsId)
     if (
@@ -185,9 +140,12 @@ export function registerBrowserDesktopIpc(
   handle(DESKTOP_IPC_CHANNELS.browserClearData, async (_host, input) => (
     browserClearDataResultSchema.parse(await options.data.clear(browserClearDataInputSchema.parse(input)))
   ))
-  handle(DESKTOP_IPC_CHANNELS.browserSetViewport, async (host, input) => {
-    const { sessionId, viewport } = browserSetViewportInputSchema.parse(input)
-    return desktopBrowserStateSchema.parse(await host.setViewport(sessionId, viewport))
+  handle(DESKTOP_IPC_CHANNELS.browserSetDevToolsOpen, (host, input, event) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error('Developer tools require the trusted main frame')
+    const { sessionId, pageId, open } = browserSetDevToolsOpenInputSchema.parse(input)
+    requireWorkbenchSurface(sessionId)
+    host.setDevToolsOpen(sessionId, pageId, open)
   })
   handle(DESKTOP_IPC_CHANNELS.browserSetZoomFactor, async (host, input) => {
     const { sessionId, zoomFactor } = browserSetZoomFactorInputSchema.parse(input)
@@ -214,7 +172,7 @@ export function registerBrowserDesktopIpc(
   handle(DESKTOP_IPC_CHANNELS.browserNavigate, async (host, input) => {
     const { sessionId, url } = browserNavigateInputSchema.parse(input)
     takeHumanControl(host, sessionId)
-    return desktopBrowserStateSchema.parse(await host.navigate(sessionId, url))
+    return desktopBrowserStateSchema.parse(await host.navigate(sessionId, url, 'document-ready'))
   })
   handle(DESKTOP_IPC_CHANNELS.browserOpenArtifact, async (host, input) => {
     const { artifactId, sessionId } = browserOpenArtifactInputSchema.parse(input)
@@ -224,10 +182,6 @@ export function registerBrowserDesktopIpc(
     const entry = await options.resolveArtifactEntry({ artifactId, conversationId })
     takeHumanControl(host, sessionId)
     return desktopBrowserStateSchema.parse(await host.openLocalFile(sessionId, entry))
-  })
-  handle(DESKTOP_IPC_CHANNELS.browserOpenDevTools, (host, input) => {
-    const { sessionId } = browserSessionInputSchema.parse(input)
-    return host.openDevTools(sessionId)
   })
   handle(DESKTOP_IPC_CHANNELS.browserOpenFile, async (host, input) => {
     const { target, sessionId } = browserOpenFileInputSchema.parse(input)
@@ -282,14 +236,6 @@ export function registerBrowserDesktopIpc(
     shell.showItemInFolder(fileURLToPath(url))
     return true
   })
-  handle(DESKTOP_IPC_CHANNELS.browserRevealDownload, (host, input) => {
-    const { sessionId } = browserSessionInputSchema.parse(input)
-    const path = host.getState(sessionId).download?.path
-    if (!path)
-      return false
-    shell.showItemInFolder(path)
-    return true
-  })
   handle(DESKTOP_IPC_CHANNELS.browserReturnControl, (host, input) => {
     const { sessionId, controlEpoch } = browserReturnControlInputSchema.parse(input)
     requireWorkbenchSurface(sessionId)
@@ -299,20 +245,12 @@ export function registerBrowserDesktopIpc(
     const { sessionId } = browserSessionInputSchema.parse(input)
     return desktopBrowserStateSchema.parse(takeHumanControl(host, sessionId))
   })
-  handle(DESKTOP_IPC_CHANNELS.browserClose, async (host, input) => {
+  handle(DESKTOP_IPC_CHANNELS.browserClose, (host, input) => {
     const { sessionId } = browserSessionInputSchema.parse(input)
-    if (host.hasActiveDownloads(sessionId)) {
-      const window = options.presentation?.getContextWindow(sessionId) ?? options.getWindow()
-      if (!window)
-        throw new Error('Download cancellation requires confirmation')
-      if (!await confirmBrowserDownloadCancellation(window, options.getLanguage?.()))
-        throw new Error('Download cancellation declined')
-    }
     return host.close(sessionId)
   })
 
   return () => {
-    ipcMain.removeListener(BROWSER_PAGE_DIALOG_CHANNEL, pageDialogListener)
     for (const channel of registeredChannels)
       ipcMain.removeHandler(channel)
   }

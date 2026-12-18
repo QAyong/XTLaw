@@ -35,10 +35,11 @@ import {
   browserCapabilityActToolInputSchema,
   browserReadOptionsSchema,
 } from '../../../shared/browser'
+import { browserReadModeSchema } from '../../../shared/browser/reading'
 import { toPiToolGroup } from '../agent/extensions/piToolGroup'
 import { createToolClassificationFailure } from '../approvals/toolClassification'
 
-export const BROWSER_TOOLS = toPiToolGroup({ name: 'lexora_browser', description: 'List browser tabs, claim a user tab or resume a task tab by ID, open new tabs in the background or show them in XTLaw’s context panel. Read pages and interact with elements.', tools: [{ name: 'task_tabs' }, { name: 'open' }, { name: 'snapshot' }, { name: 'read' }, { name: 'act' }] })
+export const BROWSER_TOOLS = toPiToolGroup({ name: 'lexora_browser', description: 'List browser tabs, claim a user tab or resume a task tab by ID, open new tabs in the background or show them in Lexora’s context panel. Read pages, inspect console, network, memory, performance, resource timings, DOM layout and CSS, and interact with elements.', tools: [{ name: 'task_tabs' }, { name: 'open' }, { name: 'snapshot' }, { name: 'read' }, { name: 'act' }] })
 
 export const BROWSER_TASK_TABS_TOOL_NAME = BROWSER_TOOLS.task_tabs.name
 const browserTabId = Type.String({ pattern: '^t[0-9a-f]{12}$', description: 'Use the tabId returned by open or task_tabs.list. Required when multiple tabs are open.' })
@@ -98,24 +99,29 @@ const browserOpenWaitSpec = Type.Union([
   }, { additionalProperties: false }),
 ])
 
+const browserOpenOptions = {
+  background: Type.Optional(Type.Boolean({ description: 'Defaults to true. Set false to show this page in the context panel; Lexora opens the panel automatically.' })),
+  until: Type.Optional(browserOpenWaitSpec),
+}
+
+export const browserOpenUrlToolParameters = Type.Object({
+  kind: Type.Literal('url'),
+  ...browserOpenOptions,
+  url: browserUrl,
+}, { additionalProperties: false })
+
 export const browserOpenToolParameters = Type.Union([
-  Type.Object({
-    kind: Type.Literal('url'),
-    background: Type.Optional(Type.Boolean({ description: 'Defaults to true. Set false to show this page in the context panel; XTLaw opens the panel automatically.' })),
-    until: Type.Optional(browserOpenWaitSpec),
-    url: browserUrl,
-  }, { additionalProperties: false }),
+  browserOpenUrlToolParameters,
   Type.Object({
     entryPath: browserEntryPath,
     kind: Type.Literal('local-file'),
-    background: Type.Optional(Type.Boolean({ description: 'Defaults to true. Set false to show this page in the context panel; XTLaw opens the panel automatically.' })),
-    until: Type.Optional(browserOpenWaitSpec),
+    ...browserOpenOptions,
   }, { additionalProperties: false }),
 ], { type: 'object' })
 
 export const browserSnapshotToolParameters = Type.Object({
   tabId: Type.Optional(browserTabId),
-  mode: Type.Optional(Type.Union(['semantic', 'screenshot'].map(mode => Type.Literal(mode)), { description: 'Defaults to semantic for DOM/accessibility inspection. Choose screenshot for visual reasoning or unavailable semantics; returns the current viewport image (or the region matched by selector), not an entire PDF or original image. Sensitive-input protection applies. Filters apply only to semantic mode.' })),
+  mode: Type.Optional(Type.Union(['semantic', 'screenshot'].map(mode => Type.Literal(mode)), { description: 'Defaults to semantic for DOM/accessibility inspection. Choose screenshot for visual reasoning or unavailable semantics; returns the current viewport image (or the region matched by selector), not an entire PDF or original image. Sensitive-value protection applies.' })),
   query: Type.Optional(Type.String({ minLength: 1, maxLength: 256, description: 'Match all whitespace-separated tokens in element names, descriptions, roles or safe values (semantic mode only).' })),
   selector: Type.Optional(Type.String({ minLength: 1, maxLength: 512, description: 'Limit semantic elements or clip a screenshot to the first matching CSS region in the main document.' })),
   maxElements: Type.Optional(Type.Integer({
@@ -135,10 +141,11 @@ const browserRevision = Type.Integer({
 })
 export const browserReadToolParameters = Type.Object({
   tabId: Type.Optional(browserTabId),
-  cursor: Type.Optional(Type.String({ maxLength: 128, pattern: '^[\\da-fA-F-]{36}:\\d{1,6}$', description: 'Continue the captured read using the returned cursor; omit mode, selector and target.' })),
+  cursor: Type.Optional(Type.String({ maxLength: 128, pattern: '^[\\da-fA-F-]{36}:\\d{1,6}$', description: 'Continue a captured read with only cursor, tabId and maxItems.' })),
+  filter: Type.Optional(Type.String({ minLength: 1, maxLength: 256, description: 'Case-insensitive substring for console (level, message or source) or network (method, URL, resource type, state, status or error) or resources (URL or initiator), after redaction.' })),
   maxItems: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-  mode: Type.Optional(Type.Union(['text', 'links', 'tables'].map(mode => Type.Literal(mode)), { description: 'Content to extract; defaults to text. Tables return caption and indexed rows.' })),
-  selector: Type.Optional(Type.String({ minLength: 1, maxLength: 512, description: 'CSS region in the main document; text defaults to article, main or body.' })),
+  mode: Type.Optional(Type.Union(browserReadModeSchema.options.map(mode => Type.Literal(mode)), { description: 'Defaults to text. Tables return indexed rows. Console, network, memory, performance and resources are tab-wide. Use dom or css with a simple selector or snapshot target; defaults to body.' })),
+  selector: Type.Optional(Type.String({ minLength: 1, maxLength: 512, description: 'CSS region in the main document. For dom/css use simple selectors such as #panel or .form button; no attribute selectors, escapes or :has().' })),
   target: Type.Optional(Type.Object({
     documentRevision: browserRevision,
     frameId: browserFrameId,
@@ -189,12 +196,14 @@ export type BrowserToolFailureCode
   = BrowserErrorCode
     | GrantedPathError['code']
     | 'BROWSER_CAPABILITY_FAILED'
+    | 'BROWSER_FILE_ACTION_UNAVAILABLE'
     | 'CONTEXT_PANEL_UNAVAILABLE'
     | 'VALIDATION_FAILED'
 
 export const browserToolFailureCodes = new Set<string>([
   ...BROWSER_ERROR_CODES,
   'BROWSER_CAPABILITY_FAILED',
+  'BROWSER_FILE_ACTION_UNAVAILABLE',
   'CONTEXT_PANEL_UNAVAILABLE',
   'INVALID_PATH',
   'PATH_NOT_FOUND',
@@ -251,7 +260,7 @@ export function isBrowserActToolInput(input: unknown): input is BrowserCapabilit
   if (!browserCapabilityActToolInputSchema.safeParse(input).success)
     return false
   const { action } = input as BrowserCapabilityActToolInput
-  return action.kind !== 'navigate' || (explicitHttpScheme.test(action.url) && URL.canParse(action.url))
+  return action.kind !== 'navigate' || explicitHttpScheme.test(action.url)
 }
 
 export interface BrowserActionPolicyClassifier {

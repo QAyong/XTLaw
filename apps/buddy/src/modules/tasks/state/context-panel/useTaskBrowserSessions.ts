@@ -7,9 +7,9 @@ import { onScopeDispose, readonly, shallowRef, watch } from 'vue'
 import { browserTabId, isAgentBrowserTab } from '../../model/context-panel/taskContextPanel'
 
 export function useTaskBrowserSessions(options: {
-  browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests'> & Partial<Pick<DesktopBrowserApi, 'setManualTabTask' | 'onDetachedPageClosed'>>
-  guestCatalog?: BrowserGuestCatalog
-  context: Pick<ReturnType<typeof useTaskContextPanel>, 'hasTab' | 'registerAgentBrowser' | 'closeTab' | 'allTabs' | 'groupOf' | 'groupActiveTab' | 'restoreTab' | 'selectTab'>
+  browser: Pick<DesktopBrowserApi, 'setManualTabTask' | 'ensureSession' | 'close' | 'onStateChanged' | 'onDetachedPageClosed'>
+  guestCatalog: BrowserGuestCatalog
+  context: Pick<ReturnType<typeof useTaskContextPanel>, 'hasTab' | 'registerAgentBrowser' | 'closeTab' | 'allTabs'>
   closingTabs: ReadonlyMap<string, Promise<boolean>>
   onError: (error?: unknown) => void
 }) {
@@ -30,7 +30,7 @@ export function useTaskBrowserSessions(options: {
   }, (tasks, previous) => {
     for (const [sessionId, conversationId] of tasks) {
       if (previous?.get(sessionId) !== conversationId)
-        void options.browser.setManualTabTask?.(sessionId, conversationId).catch(options.onError)
+        void options.browser.setManualTabTask(sessionId, conversationId).catch(options.onError)
     }
   })
   let guestRevision = 0
@@ -54,28 +54,9 @@ export function useTaskBrowserSessions(options: {
         return
       }
     }
-    if (Object.values(browserStates.value).some(previous => previous.sessionId === state.sessionId)) {
-      updateBrowserState(state)
-      return
-    }
-    const opener = state.openedFrom
-    if (!opener)
-      return
-    const sourceEntry = Object.entries(browserStates.value).find(([, previous]) => previous.sessionId === opener.sessionId)
-    const source = taskContext.allTabs.value.find(tab => tab.id === sourceEntry?.[0])
-    if (source?.kind !== 'browser' || source.conversationId !== state.conversationId)
-      return
-    const id = browserTabId(state.conversationId, opener.tabId)
-    const group = taskContext.groupOf(source.id)
-    const foreground = taskContext.groupActiveTab(group)?.id === source.id
-    taskContext.restoreTab({ id, kind: 'browser', scope: source.scope, conversationId: state.conversationId, browserKey: opener.tabId, source: source.source }, state.profileMode === 'incognito' ? 'main' : group)
-    if (!taskContext.hasTab(id))
-      return
-    browserStates.value = { ...browserStates.value, [id]: state }
-    if (foreground && taskContext.groupOf(id) === group)
-      taskContext.selectTab(id)
+    updateBrowserState(state)
   })
-  const stopDetachedClose = options.browser.onDetachedPageClosed?.(({ sessionId, pageId }) => {
+  const stopDetachedClose = options.browser.onDetachedPageClosed(({ sessionId, pageId }) => {
     pendingAgentStates.delete(sessionId)
     const entry = Object.entries(browserStates.value).find(([, state]) => state.sessionId === sessionId && state.pageId === pageId)
     if (!entry)
@@ -84,14 +65,11 @@ export function useTaskBrowserSessions(options: {
     taskContext.closeTab(id)
     browserStates.value = Object.fromEntries(Object.entries(browserStates.value).filter(([key]) => key !== id))
   })
-  const stopBrowserGuests = options.guestCatalog
-    ? options.guestCatalog.onChanged(scheduleGuestRefresh)
-    : options.browser.onGuestsChanged(scheduleGuestRefresh)
-  const listGuests = () => options.guestCatalog ? options.guestCatalog.refresh() : options.browser.listGuests()
+  const stopBrowserGuests = options.guestCatalog.onChanged(scheduleGuestRefresh)
   onScopeDispose(() => {
     stopBrowserState()
     stopBrowserGuests()
-    stopDetachedClose?.()
+    stopDetachedClose()
     disposed = true
     pendingAgentStates.clear()
     for (const [id, state] of Object.entries(browserStates.value)) {
@@ -114,7 +92,7 @@ export function useTaskBrowserSessions(options: {
       do {
         revision = guestRevision
         const observed = Object.entries(browserStates.value)
-        const guests = await listGuests()
+        const guests = await options.guestCatalog.refresh()
         if (disposed)
           return
         if (revision !== guestRevision)
@@ -232,7 +210,7 @@ export function useTaskBrowserSessions(options: {
       const source = tab.source
       const revision = guestRevision
       try {
-        const guests = await listGuests()
+        const guests = await options.guestCatalog.refresh()
         if (revision !== guestRevision || guests.some(guest => guest.conversationId === source.conversationId && (source.tabId ? guest.owner?.tabId === source.tabId : guest.owner?.runId === source.runId))) {
           options.onError(error)
           return false

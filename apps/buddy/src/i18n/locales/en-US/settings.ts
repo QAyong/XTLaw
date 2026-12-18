@@ -369,7 +369,7 @@ export default {
   'desktop.settings.typography.sample': 'Typography should feel effortless. Read, think, and create at your own pace. 让文字安静地承载内容。0123456789',
   'desktop.settings.autostartDescription': 'Start Desktop and the local Runtime after signing in.',
   'desktop.settings.developerTools': 'Developer console',
-  'desktop.settings.developerToolsDescription': 'Allow open Developer Tools.',
+  'desktop.settings.developerToolsDescription': 'Allow developer tools for the Lexora main window.',
   'desktop.settings.notifications': 'System notifications',
   'desktop.settings.notificationsDescription': 'Notify when approval is required or a task completes or fails.',
   'desktop.settings.subtaskNotifications': 'Subtask notifications',

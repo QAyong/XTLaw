@@ -4,28 +4,23 @@ import type { DesktopBrowserMovePresentationInput, DesktopBrowserPresentationInp
 import type { BrowserPreferences } from '../../../shared/browser/browserPreferences'
 import type { ApplicationDiagnosticReporter } from '../../../shared/diagnostics/applicationDiagnostic'
 import type { DetachedNavigation } from './DetachedBrowserWindow'
-import { join } from 'node:path'
-import { dialog, net, shell } from 'electron'
 import { canKeepBrowserPageDetached } from '../../../shared/browser/browserDesktopApi'
 import { DESKTOP_IPC_CHANNELS } from '../../shared/desktopApi'
 import { resolveContextContentWindow } from '../contentWindows'
 import { BrowserAdapterServer } from './BrowserAdapterServer'
 import { BrowserAdapterTestLeasePublisher } from './BrowserAdapterTestLeasePublisher'
 import { BrowserDataService } from './BrowserDataService'
-import { confirmBrowserDownloadCancellation } from './browserDownloadConfirmation'
-import { fetchBrowserFavicon } from './browserFavicon'
 import { BrowserHost } from './BrowserHost'
 import { BrowserOperationGuard } from './BrowserOperationGuard'
 import { BrowserPresentationHost } from './BrowserPresentationHost'
 import { BrowserScreenshotService } from './BrowserScreenshotService'
 
 interface BrowserIntegrationOptions {
-  getLanguage?: () => string
   isTaskLinked?: () => boolean
   onActivityError?: () => void
   endpoint: LocalEndpoint
   getPreferences: () => BrowserPreferences
-  getAppName?: () => string
+  getLanguage?: () => 'en-US' | 'zh-CN'
   testBrokerSocketPath?: string
   report?: ApplicationDiagnosticReporter
 }
@@ -36,17 +31,15 @@ export class BrowserIntegration {
   readonly screenshots: BrowserScreenshotService
   readonly #presentation = new BrowserPresentationHost((sessionId, visible) => this.host?.setSurface({ sessionId, visible }, 'presentation'), {
     resolveContextWindow: resolveContextContentWindow,
-    guestPreloadPath: join(import.meta.dirname, '../preload/browserGuest.cjs'),
-    appName: () => this.#options.getAppName?.() ?? 'XTLaw',
     locationsChanged: () => this.#send(DESKTOP_IPC_CHANNELS.browserPresentationLocationsChanged),
-    language: () => this.#options.getLanguage?.() === 'en-US' ? 'en-US' : 'zh-CN',
+    language: () => this.#options.getLanguage?.() ?? 'zh-CN',
     closePage: (sessionId, pageId) => {
       const host = this.host
       if (!host || host.getState(sessionId).pageId !== pageId)
         return
-      void this.#closeDetached(host, sessionId, pageId).catch(() => {
-        this.#options.report?.({ component: 'desktop.browser', event: 'browser.close.failed', level: 'warn' })
-      })
+      const cleanup = host.close(sessionId)
+      void cleanup.catch(() => this.#options.report?.({ component: 'desktop.browser', event: 'browser.close.failed', level: 'warn' }))
+      this.#send(DESKTOP_IPC_CHANNELS.browserDetachedPageClosed, { sessionId, pageId })
     },
     navigate: (sessionId, pageId, action) => {
       void this.#navigateDetached(sessionId, pageId, action).catch(() => {
@@ -61,7 +54,6 @@ export class BrowserIntegration {
   #adapterStarted = false
   #testLeasePublisher: BrowserAdapterTestLeasePublisher | null = null
   readonly #closingHosts = new Set<Promise<void>>()
-  readonly #closingDetachedPages = new Set<string>()
 
   readonly #options: BrowserIntegrationOptions
 
@@ -77,10 +69,8 @@ export class BrowserIntegration {
   }
 
   bindWindow(window: BrowserWindow): void {
-    this.closeWindow()
     this.#window = window
     this.#presentation.bindWindow(window)
-    this.#startHost(window)
   }
 
   acquirePresentation(window: BrowserWindow): string {
@@ -108,31 +98,6 @@ export class BrowserIntegration {
     return this.#presentation.getDetachedSessions()
   }
 
-  getPageWindow(webContentsId: number): BrowserWindow | null {
-    return this.#presentation.getPageWindow(webContentsId)
-  }
-
-  async #closeDetached(host: BrowserHost, sessionId: string, pageId: string): Promise<void> {
-    if (this.#closingDetachedPages.has(pageId))
-      return
-    this.#closingDetachedPages.add(pageId)
-    try {
-      const owner = this.#presentation.getSurfaceWindow(sessionId)
-      if (host.hasActiveDownloads(sessionId)
-        && (!owner || !await confirmBrowserDownloadCancellation(owner, this.#options.getLanguage?.()))) {
-        return
-      }
-      if (this.host !== host || !this.#presentation.isDetached(sessionId) || host.getState(sessionId).pageId !== pageId)
-        return
-      const cleanup = host.close(sessionId)
-      this.#send(DESKTOP_IPC_CHANNELS.browserDetachedPageClosed, { sessionId, pageId })
-      await cleanup
-    }
-    finally {
-      this.#closingDetachedPages.delete(pageId)
-    }
-  }
-
   async #navigateDetached(sessionId: string, pageId: string, action: DetachedNavigation): Promise<void> {
     const host = this.host
     if (!host || !this.#presentation.isDetached(sessionId))
@@ -149,42 +114,13 @@ export class BrowserIntegration {
       await host.reload(sessionId)
   }
 
-  #startHost(window: BrowserWindow): void {
+  #startHost(): void {
     if (this.host)
       return
     this.#host = new BrowserHost({
       onHumanInput: sessionId => this.#presentation.dismissOverlay(sessionId),
       isContextSurface: sessionId => !!this.getContextWindow(sessionId),
       isDetachedSurface: sessionId => this.#presentation.isDetached(sessionId),
-      guestPreloadPath: join(import.meta.dirname, '../preload/browserGuest.cjs'),
-      openExternal: url => shell.openExternal(url),
-      showDialog: async ({ type, message, origin, sessionId }) => {
-        const owner = this.#presentation.getSurfaceWindow(sessionId)
-        if (!owner || owner.isDestroyed())
-          return false
-        const chinese = this.#options.getLanguage?.() === 'zh-CN'
-        const result = await dialog.showMessageBox(owner, {
-          type: type === 'confirm' ? 'question' : 'info',
-          title: chinese ? 'XTLaw — 网页对话框' : 'XTLaw — Web page',
-          message: origin,
-          detail: message,
-          buttons: type === 'confirm' ? (chinese ? ['取消', '确定'] : ['Cancel', 'OK']) : [chinese ? '确定' : 'OK'],
-          defaultId: 0,
-          cancelId: 0,
-          noLink: true,
-        })
-        return type === 'alert' || result.response === 1
-      },
-      selectFiles: async ({ multiple, filters, sessionId }) => {
-        const owner = this.#presentation.getSurfaceWindow(sessionId)
-        if (!owner || owner.isDestroyed())
-          return null
-        const result = await dialog.showOpenDialog(owner, {
-          properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
-          ...(filters ? { filters } : {}),
-        })
-        return result.canceled ? null : result.filePaths
-      },
       getFreezeDelay: (visible) => {
         if (!this.#options.isTaskLinked?.())
           return null
@@ -193,15 +129,12 @@ export class BrowserIntegration {
           ? preferences.freezeDelaySeconds * 1000
           : null
       },
-      fetchFavicon: (url, signal) => fetchBrowserFavicon(url, (target, init) => net.fetch(target, init), signal),
       onActivityError: this.#options.onActivityError,
-      window,
       createPage: descriptor => this.#presentation.createPage(descriptor),
       operations: this.#operations,
       getDefaultZoomFactor: () => this.#options.getPreferences().defaultZoomFactor,
       requestGuestAttachment: () => {
-        if (!window.isDestroyed())
-          window.webContents.send(DESKTOP_IPC_CHANNELS.browserGuestsChanged)
+        this.#send(DESKTOP_IPC_CHANNELS.browserGuestsChanged)
       },
       revokeSession: id => this.adapter.revokeSession(id),
     })
@@ -241,8 +174,6 @@ export class BrowserIntegration {
   closeWindow(): void {
     this.#presentation.detachWindow()
     this.#window = null
-    this.#stopHost()
-    this.#presentation.dispose()
   }
 
   #send(channel: string, ...args: unknown[]): void {
@@ -262,6 +193,7 @@ export class BrowserIntegration {
   }
 
   async startAdapter(): Promise<void> {
+    this.#startHost()
     await this.adapter.start()
     this.#adapterStarted = true
     if (this.#options.testBrokerSocketPath) {
@@ -273,7 +205,7 @@ export class BrowserIntegration {
   }
 
   async stopAdapter(): Promise<void> {
-    this.closeWindow()
+    this.#stopHost()
     await Promise.all([...this.#closingHosts])
     this.#testLeasePublisher?.dispose()
     this.#testLeasePublisher = null
@@ -281,5 +213,6 @@ export class BrowserIntegration {
       this.#adapterStarted = false
       await this.adapter.dispose()
     }
+    this.#presentation.dispose()
   }
 }

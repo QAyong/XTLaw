@@ -7,7 +7,6 @@ import type { BrowserScreenshotResult } from '@buddy-shared/browser/browserDeskt
 import type { Ref } from 'vue'
 import type { DesktopBrowserGuestSurfaceHost } from '@/platform/browser/browserGuestSurface'
 import { computed, onBeforeUnmount, onMounted, readonly, shallowRef, watch } from 'vue'
-import { normalizeBrowserAddress } from './browserAddress'
 import { useBrowserSurface } from './useBrowserSurface'
 
 interface UseBrowserContextSurfaceOptions {
@@ -108,11 +107,8 @@ export function useBrowserContextSurface(options: UseBrowserContextSurfaceOption
       await reload()
   }
 
-  async function navigate(rawAddress: string): Promise<boolean> {
+  async function navigate(url: string): Promise<boolean> {
     const sessionId = state.value?.sessionId
-    const url = normalizeBrowserAddress(rawAddress)
-    if (!url)
-      return false
     if (!sessionId)
       return false
     try {
@@ -157,18 +153,6 @@ export function useBrowserContextSurface(options: UseBrowserContextSurfaceOption
     finally {
       if (mounted && lifecycle === currentLifecycle)
         isSettingZoom.value = false
-    }
-  }
-
-  async function openDevTools(): Promise<boolean> {
-    const sessionId = state.value?.sessionId
-    if (!sessionId)
-      return false
-    try {
-      return await options.api.openDevTools(sessionId)
-    }
-    catch {
-      return false
     }
   }
 
@@ -233,16 +217,11 @@ export function useBrowserContextSurface(options: UseBrowserContextSurfaceOption
     }
   }
 
-  async function revealDownload(): Promise<boolean> {
-    const sessionId = state.value?.sessionId
-    if (!sessionId || !state.value?.download?.path)
-      return false
-    try {
-      return await options.api.revealDownload(sessionId)
-    }
-    catch {
-      return false
-    }
+  function setDevToolsOpen(open: boolean): Promise<boolean> {
+    const pageId = state.value?.pageId
+    if (!pageId)
+      return Promise.resolve(false)
+    return runSessionCommand(sessionId => options.api.setDevToolsOpen({ sessionId, pageId }, open))
   }
 
   function goBack(): Promise<boolean> {
@@ -327,12 +306,11 @@ export function useBrowserContextSurface(options: UseBrowserContextSurfaceOption
     isSwitchingProfile: readonly(isSwitchingProfile),
     isTakingControl: readonly(isTakingControl),
     navigate,
-    openDevTools,
     openExternal,
     presented,
     reload,
-    revealDownload,
     retry,
+    setDevToolsOpen,
     setProfileMode,
     setZoomFactor,
     showFileInFolder,

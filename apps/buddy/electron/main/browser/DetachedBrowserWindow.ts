@@ -7,7 +7,6 @@ export type DetachedNavigation = 'back' | 'forward' | 'reload'
 type Language = 'en-US' | 'zh-CN'
 
 interface DetachedWindowOptions {
-  appName: string
   contents: WebContents
   language: () => Language
   layout: (bounds: Rectangle) => void
@@ -23,7 +22,16 @@ const labels = {
 } as const
 
 export class DetachedBrowserWindow {
-  readonly window: BrowserWindow
+  readonly window = new BrowserWindow({
+    show: false,
+    width: 1024,
+    height: 720,
+    minWidth: 320,
+    minHeight: 240,
+    fullscreenable: false,
+    title: 'Lexora',
+    webPreferences: { partition: 'lexora-browser-shell', sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, devTools: false, navigateOnDragDrop: false },
+  })
 
   readonly pageId: string
   readonly #options: DetachedWindowOptions
@@ -33,16 +41,6 @@ export class DetachedBrowserWindow {
   #disposed = false
 
   constructor(state: DesktopBrowserState, options: DetachedWindowOptions) {
-    this.window = new BrowserWindow({
-      show: false,
-      width: 1024,
-      height: 720,
-      minWidth: 320,
-      minHeight: 240,
-      fullscreenable: false,
-      title: options.appName,
-      webPreferences: { partition: 'xtlaw-browser-shell', sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, devTools: false, navigateOnDragDrop: false, webviewTag: false },
-    })
     this.#options = options
     this.pageId = state.pageId
     this.#state = state
@@ -80,7 +78,7 @@ export class DetachedBrowserWindow {
 
   update(state: DesktopBrowserState): void {
     this.#state = state
-    const title = `${this.#options.appName} — ${new URL(state.url).origin}`
+    const title = `Lexora — ${new URL(state.url).origin}`
     if (this.window.getTitle() !== title)
       this.window.setTitle(title)
     this.#updateMenu()

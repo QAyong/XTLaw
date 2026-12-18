@@ -367,7 +367,7 @@ export default {
   'desktop.settings.typography.sample': '让文字安静地承载内容。阅读、思考与创作，保持自然的节奏。Typography should feel effortless. 0123456789',
   'desktop.settings.autostartDescription': '在登录系统后启动 Desktop 与本地 Runtime。',
   'desktop.settings.developerTools': '调试控制台',
-  'desktop.settings.developerToolsDescription': '允许使用开发者工具。',
+  'desktop.settings.developerToolsDescription': '允许在 Lexora 主窗口使用开发者工具。',
   'desktop.settings.notifications': '系统通知',
   'desktop.settings.notificationsDescription': '在等待审批、任务完成或任务失败时发送系统通知。',
   'desktop.settings.subtaskNotifications': '子任务通知',

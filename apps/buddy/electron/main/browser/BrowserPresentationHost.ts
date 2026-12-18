@@ -23,8 +23,6 @@ interface OwnedPage {
 }
 
 interface PresentationOptions {
-  guestPreloadPath?: string
-  appName?: () => string
   resolveContextWindow?: (owner: ElectronWindow, nativeName: string) => ElectronWindow | null
   locationsChanged: () => void
   language: () => 'en-US' | 'zh-CN'
@@ -50,7 +48,7 @@ export class BrowserPresentationHost {
     if (this.#pages.has(descriptor.sessionId))
       throw new Error('Browser page already exists')
     this.#parking ??= new BrowserWindow({ show: false, width: 1280, height: 800, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
-    const view = new WebContentsView({ webPreferences: { preload: this.#options?.guestPreloadPath, partition: descriptor.partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, devTools: true, backgroundThrottling: false } })
+    const view = new WebContentsView({ webPreferences: { partition: descriptor.partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, devTools: true, backgroundThrottling: false } })
     const clip = new View()
     clip.addChildView(view)
     clip.setBounds({ x: 0, y: 0, width: 1280, height: 800 })
@@ -91,8 +89,8 @@ export class BrowserPresentationHost {
         this.#returnDetached(page)
     }
     const closed = () => this.detachWindow()
-    const navigation = (event: { isMainFrame?: boolean, isSameDocument?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
-      if ((event.isMainFrame ?? mainFrame) && !(event.isSameDocument ?? inPlace))
+    const navigation = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => {
+      if (mainFrame && !inPlace)
         invalidate()
     }
     const closing = (event: { defaultPrevented: boolean }) => {
@@ -126,23 +124,6 @@ export class BrowserPresentationHost {
   getContextWindow(sessionId: string): ElectronWindow | null {
     const presentation = this.#pages.get(sessionId)?.presentation
     return presentation?.kind === 'context' ? presentation.window : null
-  }
-
-  getSurfaceWindow(sessionId: string): ElectronWindow | null {
-    const page = this.#pages.get(sessionId)
-    if (!page)
-      return null
-    const presentation = page.presentation
-    const owner = presentation?.kind === 'detached' ? presentation.shell.window : presentation?.window ?? this.#window
-    return owner && !owner.isDestroyed() ? owner : null
-  }
-
-  getPageWindow(webContentsId: number): ElectronWindow | null {
-    for (const page of this.#pages.values()) {
-      if (!page.contents.isDestroyed() && page.contents.id === webContentsId)
-        return this.getSurfaceWindow(page.sessionId)
-    }
-    return null
   }
 
   isDetached(sessionId: string): boolean {
@@ -179,7 +160,6 @@ export class BrowserPresentationHost {
   #openDetached(page: OwnedPage, state: DesktopBrowserState, options: PresentationOptions): void {
     const detached: DetachedBrowserWindow = new DetachedBrowserWindow(state, {
       contents: page.contents,
-      appName: options.appName?.() ?? 'XTLaw',
       language: options.language,
       layout: (bounds) => {
         page.clip.setBounds(bounds)

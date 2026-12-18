@@ -23,7 +23,7 @@ it('measures and occludes only the owning document, retaining the new anchor aft
     acquirePresentation: async () => 'token',
     listDetachedSessions: async () => [],
     onPresentationLocationsChanged: () => () => {},
-    listGuests: async () => ['one', 'two'].map(sessionId => ({ sessionId, partition: 'fixture' })),
+    listGuests: async () => ['one', 'two'].map(sessionId => ({ sessionId, pageId: sessionId, partition: 'fixture' })),
     onGuestsChanged: () => () => {},
     present: vi.fn<DesktopBrowserApi['present']>().mockResolvedValue(null),
   }
@@ -87,14 +87,14 @@ it('does not present a detached guest and refreshes identical main bounds after 
       changed = listener
       return () => {}
     },
-    listGuests: async () => [{ sessionId: 'session', partition: 'storage' }],
+    listGuests: async () => [{ sessionId: 'session', partition: 'storage', pageId: 'page' }],
     onGuestsChanged: () => () => {},
     present: vi.fn<DesktopBrowserApi['present']>().mockResolvedValue(null),
   }
   const host = shallowRef<DesktopBrowserGuestSurfaceHost | null>(null)
   const catalog = new BrowserGuestCatalog(api)
   const bounds = { x: 100, y: 200, width: 320, height: 280 }
-  const geometry = { bounds, clip: bounds, visible: true, width: bounds.width, height: bounds.height }
+  const geometry = { bounds, clip: bounds, visible: true }
   let lease: SurfaceLayoutOptions | undefined
   const layout: SurfaceLayout = {
     attach(_, options) {

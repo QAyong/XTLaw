@@ -8,7 +8,10 @@ const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()))
 
 it('browses and searches many releases without rendering their entire feature history', async () => {
-  const features: FeatureGuide[] = Array.from({ length: 40 }, (_, index) => ({ id: 'npc-team' as const, version: `0.${index + 1}.0` }))
+  const features: FeatureGuide[] = Array.from({ length: 40 }, (_, index) => [
+    { id: 'navigation-layout' as const, version: `0.${index + 1}.0` },
+    { id: 'npc-team' as const, version: `0.${index + 1}.0` },
+  ]).flat()
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({ render: () => h(FeatureReleaseBrowser, { features, unread: [], busy: false, language: 'zh-CN' }) })
@@ -20,13 +23,13 @@ it('browses and searches many releases without rendering their entire feature hi
   await nextTick()
   expect(root.querySelector('nav button')?.textContent).toContain('v0.40.0')
   expect(root.querySelectorAll('nav button')).toHaveLength(40)
-  expect(root.querySelectorAll('article')).toHaveLength(1)
+  expect(root.querySelectorAll('article')).toHaveLength(2)
   const releases = Array.from(root.querySelectorAll<HTMLButtonElement>('nav button'))
   releases.find(button => button.textContent?.includes('v0.9.0'))!.click()
   await nextTick()
   expect(root.querySelector('h2')?.textContent).toContain('0.9.0')
   const input = root.querySelector('input')!
-  input.value = '协作'
+  input.value = 'NPC'
   input.dispatchEvent(new Event('input', { bubbles: true }))
   await nextTick()
   expect(root.querySelectorAll('article')).toHaveLength(1)
@@ -35,5 +38,5 @@ it('browses and searches many releases without rendering their entire feature hi
   await nextTick()
   expect(root.querySelectorAll('nav button')).toHaveLength(1)
   expect(root.querySelector('h2')?.textContent).toContain('0.12.0')
-  expect(root.querySelectorAll('article')).toHaveLength(1)
+  expect(root.querySelectorAll('article')).toHaveLength(2)
 })

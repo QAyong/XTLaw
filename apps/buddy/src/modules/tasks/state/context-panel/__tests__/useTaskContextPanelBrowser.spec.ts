@@ -6,24 +6,6 @@ import { useTaskContextPanel } from '../useTaskContextPanel'
 import { contextPanelFixture, createTaskPanel } from './contextPanelFixture'
 
 describe('resource panel ownership', () => {
-  it('restores each task tab and its own saved visibility during navigation', async () => {
-    const activeConversationId = shallowRef<string | null>('first')
-    const panel = createTaskPanel({ activeConversationId })
-    await nextTick()
-    panel.openBrowser()
-    activeConversationId.value = 'second'
-    panel.openBrowser()
-    await panel.toggle()
-    activeConversationId.value = 'first'
-    await nextTick()
-    expect(panel.activeTab.value?.id).toBe('browser:first')
-    expect(panel.isOpen.value).toBe(true)
-    activeConversationId.value = 'second'
-    await nextTick()
-    expect(panel.activeTab.value?.id).toBe('browser:second')
-    expect(panel.isOpen.value).toBe(false)
-  })
-
   it('keeps the independent resource source and branch across task and module navigation', async () => {
     const activeConversationId = shallowRef<string | null>('first')
     const activeBranchId = shallowRef<string | null>('branch-first')

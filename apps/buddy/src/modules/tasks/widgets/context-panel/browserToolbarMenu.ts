@@ -5,27 +5,27 @@ export type BrowserToolbarBusyAction = 'external' | 'folder' | 'profile' | 'scre
 
 export type BrowserToolbarMenuActionKey
   = | 'capture-screenshot'
+    | 'close-devtools'
     | 'enter-incognito'
     | 'exit-incognito'
-    | 'responsive-viewport'
-    | 'open-devtools'
     | 'move-to-window'
+    | 'open-devtools'
     | 'open-external'
     | 'show-file-in-folder'
 
 export interface BrowserToolbarMenuAction {
+  checked?: boolean
   disabled: boolean
   key: BrowserToolbarMenuActionKey
   labelKey: BuddyI18nKey
 }
 
 interface BrowserToolbarMenuContext {
-  canDetach?: boolean
+  canDetach: boolean
   busyAction: BrowserToolbarBusyAction | null
   controller: 'agent' | 'human'
+  devToolsOpen: boolean
   profileMode: DesktopBrowserProfileMode
-  responsive?: boolean
-  responsiveBusy?: boolean
   url: string
 }
 
@@ -41,14 +41,6 @@ export function getBrowserToolbarMenuActions(
       ? 'desktop.context.browserExitIncognito'
       : 'desktop.context.browserEnterIncognito',
   }, {
-    disabled: isBusy || !hasPage || context.controller === 'agent',
-    key: 'open-devtools',
-    labelKey: 'desktop.context.browserOpenDevTools',
-  }, {
-    disabled: isBusy || Boolean(context.responsiveBusy) || (!hasPage && !context.responsive) || context.controller === 'agent',
-    key: 'responsive-viewport',
-    labelKey: context.responsive ? 'desktop.context.browserViewportExit' : 'desktop.context.browserResponsive',
-  }, {
     disabled: isBusy || !hasPage,
     key: 'open-external',
     labelKey: 'desktop.context.browserOpenExternal',
@@ -56,6 +48,11 @@ export function getBrowserToolbarMenuActions(
     disabled: isBusy || !hasPage,
     key: 'capture-screenshot',
     labelKey: 'desktop.context.browserCaptureScreenshot',
+  }, {
+    checked: context.devToolsOpen,
+    disabled: isBusy || (!hasPage && !context.devToolsOpen),
+    key: context.devToolsOpen ? 'close-devtools' : 'open-devtools',
+    labelKey: 'desktop.context.browserDevTools',
   }]
 
   if (context.canDetach) {

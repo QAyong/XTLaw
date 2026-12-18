@@ -24,6 +24,7 @@ function fixture(overrides: Partial<PanelOptions> = {}) {
       listDetachedSessions: async () => [],
       onChildTabOpened: () => () => {},
       onDetachedPageClosed: () => () => {},
+      chooseHtml: async () => null,
       setManualTabTask: async () => {},
       ensureSession: async conversationId => state('session', conversationId),
       close: async () => {},
@@ -37,7 +38,7 @@ function fixture(overrides: Partial<PanelOptions> = {}) {
 }
 
 function state(sessionId: string, conversationId: string | null = null) {
-  return { sessionId, conversationId } as DesktopBrowserState
+  return { sessionId, conversationId, profileMode: 'default', url: 'about:blank', status: 'idle' } as DesktopBrowserState
 }
 
 function manualBrowser(panel: ReturnType<typeof useTaskResourcePanel>) {

@@ -1,8 +1,11 @@
 import type { ContextPanelSelectionScope, TaskContextTab } from './taskContextPanel'
+import { browserEnsureSessionInputSchema } from '@buddy-shared/browser/browserDesktopSchemas'
 import { changeSetSummarySchema } from '@buddy-shared/changes/changeApi'
 import { contextPanelSourceSchema } from '@buddy-shared/context-panel/contextPanel'
 import { fileTargetSchema } from '@buddy-shared/spaces/spaceFileApi'
 import { z } from 'zod'
+import { browserRestoreSchema, browserTaskId } from './browserTabRestore'
+import { browserTabId } from './taskContextPanel'
 
 const identity = z.string().min(1).max(256)
 const scopeSchema = z.union([z.literal('independent'), z.literal('workspace'), z.templateLiteral(['task:', z.string().min(1)]), z.templateLiteral(['draft:', z.string().min(1)])])
@@ -11,7 +14,7 @@ const base = z.object({ id: identity, scope: scopeSchema, source: contextPanelSo
 // A tab that showed an output in the old output preview is not restored: that preview is gone, and opening the card again lands in the file manager.
 const tabSchema = z.discriminatedUnion('kind', [
   z.object({ id: identity, scope: scopeSchema, pinned: z.boolean().optional(), kind: z.literal('terminal'), sessionId: z.uuid() }),
-  base.extend({ kind: z.literal('browser'), conversationId: identity.nullable(), browserKey: identity.optional() }),
+  base.extend({ kind: z.literal('browser'), conversationId: identity.nullable(), browserKey: identity.optional(), restore: browserRestoreSchema.optional().catch(undefined) }),
   base.extend({ kind: z.literal('files'), target: fileTargetSchema, treeTarget: z.object({ path: z.string().max(4096), kind: z.enum(['file', 'directory']) }).optional(), rootName: z.string(), expand: z.object({ path: z.string().min(1).max(4096), token: identity }).optional(), tree: z.object({ visible: z.boolean(), token: identity }).optional() }),
   base.extend({ kind: z.literal('changes'), branchId: identity.nullable(), revision: z.string(), changeSet: changeSetSummarySchema.nullable(), conversationId: identity }),
   base.extend({ kind: z.literal('view'), viewId: identity, label: z.string(), dirty: z.boolean().optional() }),
@@ -23,7 +26,18 @@ export function readContextTab(value: unknown): TaskContextTab | null {
     return null
   if (parsed.data.kind === 'terminal' && parsed.data.id !== `terminal:${parsed.data.sessionId}`)
     return null
-  return parsed.data
+  const tab = parsed.data
+  if (tab.kind === 'browser') {
+    const session = browserEnsureSessionInputSchema.safeParse({ conversationId: tab.conversationId, tabId: tab.browserKey })
+    if (!session.success || session.data.tabId?.startsWith('agent:') || session.data.tabId !== tab.browserKey || session.data.conversationId !== tab.conversationId)
+      return null
+    if (tab.restore && (tab.id !== browserTabId(tab.conversationId, tab.browserKey)
+      || (tab.restore.kind === 'file' && tab.restore.target.conversationId !== browserTaskId(tab))
+      || (tab.restore.kind === 'artifact' && !tab.conversationId))) {
+      return null
+    }
+  }
+  return tab
 }
 
 export function readContextSelection(value: unknown): readonly [ContextPanelSelectionScope, string] | null {

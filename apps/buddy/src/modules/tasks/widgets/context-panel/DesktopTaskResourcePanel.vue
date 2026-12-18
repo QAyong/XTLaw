@@ -53,6 +53,8 @@ const entries = computed(() => contentWindows.windows.value.filter(entry => entr
 function canMove(tab: TaskContextTab) {
   if (tab.kind === 'browser') {
     const state = props.panel.browserStates.value[tab.id]
+    if (!state)
+      return !tab.browserKey?.startsWith('agent:')
     const presentation = browserGuests.presentations
     return state?.profileMode === 'default' && !switchingProfiles.has(state.sessionId)
       && (!presentation || (presentation.location(state.sessionId) === 'main' && !presentation.isMoving(state.sessionId)))

@@ -3,6 +3,7 @@ import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPane
 import type { LocalSpaceAdditionalDirectory } from '@buddy-shared/spaces/spaceApi'
 import type { FileTarget, GrantFileTarget, SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { ContextPanelScope, TaskBrowserContextTab, TaskContextTab, TaskFilesContextTab, TaskTerminalContextTab } from '../../model/context-panel/taskContextPanel'
+import type { BrowserLocalRestore } from '../../model/context-panel/browserTabRestore'
 import type { UseTaskContextPanelOptions } from './typing'
 import { absolutePathBasename } from '@buddy-shared/files/fileName'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
@@ -472,6 +473,9 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     focusGroup: store.focusGroup,
     openPanel,
     snapshot: store.snapshot,
+    rememberBrowserFile(id: string, restore: BrowserLocalRestore) {
+      store.update(tab => tab.kind === 'browser' && tab.id === id ? { ...tab, restore } : tab)
+    },
     restoreSelections: store.restoreSelections,
     openView: (viewId: string, label: string, source?: ContextPanelSource, dirty = false, targetGroup?: string) => openTab({ kind: 'view', id: viewId, viewId, label, dirty, scope: source ? taskContextPanelScope(source.conversationId) : store.scope.value, ...(source ? { source } : {}) }, targetGroup),
     revealView: (viewId: string, source?: ContextPanelSource) => {

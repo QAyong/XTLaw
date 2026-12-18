@@ -54,7 +54,7 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   closeContextViews?: (tabIds: readonly string[], signal?: AbortSignal, windowId?: string) => Promise<boolean>
   // Confirms a cross-window move of file and view tabs, including the child views they own, before it commits (a moved iframe reloads).
   prepareContextMove?: PrepareContextMove
-  browser: Pick<DesktopBrowserApi, 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'navigate'> & Partial<Pick<DesktopBrowserApi, 'setManualTabTask' | 'onDetachedPageClosed' | 'listDetachedSessions'>>
+  browser: Pick<DesktopBrowserApi, 'setManualTabTask' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'onStateChanged' | 'onChildTabOpened' | 'onDetachedPageClosed' | 'onGuestsChanged' | 'listGuests' | 'listDetachedSessions' | 'navigate'>
 }
 
 // Office files open in a document plugin tab beside the file manager, so the file manager keeps its tree for browsing.

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/shared/desktopApi'
+import type { DesktopBrowserChildTab } from '@buddy-shared/browser/browserDesktopApi'
 import type { TaskFile } from '@buddy-shared/files/taskFileApi'
 import type { LocalRunOutput } from '@buddy-shared/runs/runApi'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
@@ -15,9 +16,18 @@ function fixture() {
   const gate = deferred<DesktopBrowserState>()
   let sessionOpen = true
   let detachedClose!: Parameters<DesktopBrowserApi['onDetachedPageClosed']>[0]
-  const browser: Pick<DesktopBrowserApi, 'setManualTabTask' | 'onStateChanged' | 'onDetachedPageClosed' | 'onGuestsChanged' | 'listGuests' | 'listDetachedSessions' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
+  let childOpened!: Parameters<DesktopBrowserApi['onChildTabOpened']>[0]
+  let stateChanged!: Parameters<DesktopBrowserApi['onStateChanged']>[0]
+  const browser: Parameters<typeof useTaskResourcePanel>[0]['browser'] = {
     navigate: async (sessionId, url) => ({ sessionId, conversationId: 'conversation', url } as DesktopBrowserState),
-    onStateChanged: () => () => {},
+    onStateChanged(listener) {
+      stateChanged = listener
+      return () => {}
+    },
+    onChildTabOpened(listener) {
+      childOpened = listener
+      return () => {}
+    },
     onDetachedPageClosed(listener) {
       detachedClose = listener
       return () => {}
@@ -47,8 +57,149 @@ function fixture() {
   const fileOpening = { ensureReady: async () => {}, resolve: resolveBuiltinFileOpening, open: vi.fn(async () => {}) }
   const panel = scope.run(() => useTaskResourcePanel({ ...options, artifactFileRoot: async () => ({ conversationId: 'conversation', root: '/workspace', path: 'page.html', kind: 'file' }), autoCollapse: shallowRef(false), linkOpening, spaces: shallowRef([]), activeRunId: shallowRef(null), browser, changeSets: shallowRef([]), runOutputs, files, fileOpening }))!
   const release = () => gate.resolve({ sessionId: 'session', conversationId: 'conversation' } as DesktopBrowserState)
-  return { activeConversationId, mode, browser, linkOpening, panel, detachedClose, release, runOutputs, scope, files, fileOpening, onError: options.onError, sessionOpen: () => sessionOpen }
+  return { activeConversationId, mode, browser, linkOpening, panel, detachedClose, childOpened, stateChanged, release, runOutputs, scope, files, fileOpening, onError: options.onError, sessionOpen: () => sessionOpen }
 }
+
+function browserPage(sessionId: string, conversationId: string | null = null): DesktopBrowserState {
+  return {
+    sessionId,
+    pageId: `page-${sessionId}`,
+    conversationId,
+    profileMode: 'default',
+    title: sessionId,
+    url: `https://example.com/${sessionId}`,
+    security: { kind: 'secure', origin: 'https://example.com' },
+    canGoBack: false,
+    canGoForward: false,
+    controller: 'human',
+    controlEpoch: 0,
+    error: null,
+    status: 'ready',
+    visible: true,
+    zoomFactor: 1,
+  }
+}
+
+function childTab(source: DesktopBrowserState, browserKey: string, background = false): DesktopBrowserChildTab {
+  return {
+    source: { sessionId: source.sessionId, pageId: source.pageId },
+    state: { ...browserPage(`session-${browserKey}`), profileMode: source.profileMode, visible: false },
+    browserKey,
+    background,
+  }
+}
+
+describe('browser child tabs', () => {
+  it('adopts the attached page to the right of its opener and routes later states by session', () => {
+    const f = fixture()
+    const source = browserPage('source', 'conversation')
+    source.profileMode = 'incognito'
+    f.panel.openBrowser()
+    f.panel.retainBrowserSession(source)
+    f.panel.openView('right', 'Right')
+    f.panel.selectTab('browser:conversation')
+    const child = childTab(source, 'child')
+    f.stateChanged({ ...child.state, title: '', url: 'about:blank' })
+    expect(f.panel.activeBrowserState.value).toEqual(source)
+    f.childOpened(child)
+    expect(f.panel.tabs.value.map(tab => tab.id)).toEqual(['browser:conversation', 'browser:manual:child', 'right'])
+    expect(f.panel.activeTab.value).toMatchObject({ conversationId: null, browserKey: 'child', scope: 'task:conversation' })
+    expect(f.panel.activeBrowserState.value).toEqual(child.state)
+    f.stateChanged({ ...source, title: 'Source updated' })
+    expect(f.panel.activeBrowserState.value).toEqual(child.state)
+    f.panel.selectTab('browser:conversation')
+    f.stateChanged({ ...child.state, title: 'Child updated' })
+    expect(f.panel.activeBrowserState.value?.title).toBe('Source updated')
+    f.panel.selectTab('browser:manual:child')
+    expect(f.panel.activeBrowserState.value?.title).toBe('Child updated')
+    f.detachedClose(child.state)
+    f.stateChanged(child.state)
+    expect(f.panel.tabs.value.map(tab => tab.id)).toEqual(['browser:conversation', 'right'])
+    expect(f.panel.browserStates.value['browser:manual:child']).toBeUndefined()
+  })
+
+  it('preserves an implicit selection for a background request and never reopens a collapsed panel', async () => {
+    const f = fixture()
+    const source = browserPage('source', 'conversation')
+    f.panel.restoreTab({ kind: 'browser', scope: 'task:conversation', conversationId: 'conversation', id: 'browser:conversation' })
+    f.panel.retainBrowserSession(source)
+    await f.panel.openPanel()
+    f.childOpened(childTab(source, 'background', true))
+    expect(f.panel.activeBrowserState.value).toEqual(source)
+    await f.panel.closePanel()
+    f.childOpened(childTab(source, 'late'))
+    expect(f.panel.isOpen.value).toBe(false)
+    expect(f.panel.activeBrowserState.value).toEqual(source)
+    expect(f.panel.tabs.value.map(tab => tab.id)).toEqual(['browser:conversation', 'browser:manual:late', 'browser:manual:background'])
+  })
+
+  it.each(['task', 'space', 'independent'] as const)('keeps the task of an inactive manual opener in %s mode', async (mode) => {
+    const f = fixture()
+    const source = browserPage('manual')
+    const owners = new Map<string, string>()
+    f.browser.setManualTabTask = async (sessionId, task) => {
+      owners.set(sessionId, task)
+    }
+    f.panel.addBrowser()
+    const original = f.panel.activeTab.value!
+    if (original.kind !== 'browser')
+      throw new Error('Expected a browser')
+    f.panel.retainBrowserSession(source, original.browserKey)
+    f.mode.value = mode
+    f.activeConversationId.value = 'other'
+    f.panel.openView('other', 'Other', { conversationId: 'other', runId: 'other-run' })
+    f.childOpened(childTab(source, 'child'))
+    await nextTick()
+    expect(f.panel.activeTab.value?.id).toBe('other')
+    expect(owners.get('session-child')).toBe('conversation')
+    f.mode.value = 'task'
+    expect(f.panel.tabs.value.map(tab => tab.id)).toEqual(['other'])
+    f.activeConversationId.value = 'conversation'
+    expect(f.panel.tabs.value.map(tab => tab.id)).toEqual([original.id, 'browser:manual:child'])
+    expect(f.panel.activeBrowserState.value).toEqual(source)
+  })
+
+  it('inserts after the pinned partition in the source window without changing the focused group', async () => {
+    const f = fixture()
+    const source = browserPage('source', 'conversation')
+    f.panel.openView('ordinary', 'Ordinary')
+    f.panel.openBrowser()
+    f.panel.retainBrowserSession(source)
+    f.panel.openView('pin', 'Pinned')
+    f.panel.setTabPinned('browser:conversation', true)
+    f.panel.setTabPinned('pin', true)
+    f.panel.place(['ordinary', 'browser:conversation', 'pin'], 'window', undefined, 'browser:conversation')
+    await f.panel.closePanel()
+    f.childOpened(childTab(source, 'unfocused'))
+    expect(f.panel.groupActiveTab('window')?.id).toBe('browser:conversation')
+    f.panel.focusGroup('window')
+    f.childOpened(childTab(source, 'front'))
+    expect(f.panel.groupTabs('window').map(tab => tab.id)).toEqual(['browser:conversation', 'pin', 'browser:manual:front', 'browser:manual:unfocused', 'ordinary'])
+    expect(f.panel.focusedTab.value?.id).toBe('browser:manual:front')
+    expect(f.panel.tabs.value).toEqual([])
+    expect(f.panel.isOpen.value).toBe(false)
+  })
+
+  it('releases newly created sessions for stale, closing and closed source pages', async () => {
+    const f = fixture()
+    const closed = new Set<string>()
+    f.browser.close = async (sessionId) => {
+      closed.add(sessionId)
+    }
+    const source = browserPage('source', 'conversation')
+    f.panel.openBrowser()
+    f.panel.retainBrowserSession(source)
+    f.childOpened(childTab({ ...source, pageId: 'stale' }, 'stale'))
+    expect(f.panel.activeBrowserState.value).toEqual(source)
+    const closing = f.panel.closeTab('browser:conversation')
+    f.childOpened(childTab(source, 'closing'))
+    await closing
+    f.childOpened(childTab(source, 'closed'))
+    expect(closed).toEqual(new Set(['session-stale', 'session-closing', 'source', 'session-closed']))
+    expect(f.panel.allTabs.value).toEqual([])
+    expect(f.panel.browserStates.value).toEqual({})
+  })
+})
 
 describe('resource panel operations', () => {
   it('switches link destinations live and opens system links without a task session', async () => {

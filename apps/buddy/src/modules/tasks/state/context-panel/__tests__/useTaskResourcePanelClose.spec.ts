@@ -22,6 +22,7 @@ function fixture(overrides: Partial<PanelOptions> = {}) {
       onGuestsChanged: () => () => {},
       listGuests: async () => [],
       listDetachedSessions: async () => [],
+      onChildTabOpened: () => () => {},
       onDetachedPageClosed: () => () => {},
       setManualTabTask: async () => {},
       ensureSession: async conversationId => state('session', conversationId),

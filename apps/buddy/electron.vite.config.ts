@@ -1,22 +1,12 @@
-import type { Plugin } from 'vite'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'electron-vite'
 import UnoCSS from 'unocss/vite'
+import { allowDevelopmentWebSockets } from './electron/developmentCspPlugin.ts'
 import { extensionRuntimePlugin } from './electron/extensionRuntimePlugin.ts'
 import { radiusTokensPlugin } from './electron/radiusTokensPlugin.ts'
-
-function allowDevelopmentWebSockets(): Plugin {
-  return {
-    name: 'lexora-buddy-development-csp',
-    apply: 'serve',
-    transformIndexHtml(html) {
-      return html.replace(/connect-src [^;]+;/, directive => directive.slice(0, -1).concat(' ws://localhost:* ws://127.0.0.1:*;'))
-    },
-  }
-}
 
 const buddyVersion = JSON.parse(
   readFileSync(new URL('./buddy.version.json', import.meta.url), 'utf8'),

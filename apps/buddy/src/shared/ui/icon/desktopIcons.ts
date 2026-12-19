@@ -1,4 +1,6 @@
 import accountAvatarUrl from './assets/account-avatar.svg'
+import browserDevToolsActiveUrl from './assets/browser-devtools-active.svg'
+import browserDevToolsUrl from './assets/browser-devtools.svg'
 import browserPickElementUrl from './assets/browser-pick-element.svg'
 import deleteUrl from './assets/delete.svg'
 import editFilledUrl from './assets/edit-filled.svg'
@@ -34,6 +36,8 @@ import windowRestoreUrl from './assets/window-restore.svg'
 
 export const DESKTOP_ICON_URLS = {
   accountAvatar: accountAvatarUrl,
+  browserDevTools: browserDevToolsUrl,
+  browserDevToolsActive: browserDevToolsActiveUrl,
   browserPickElement: browserPickElementUrl,
   delete: deleteUrl,
   edit: editUrl,

@@ -8,7 +8,101 @@ import { popupDocument } from '../fixtures/context-content-windows.mjs'
 import { expect, test, useSyntheticCredentialStorage } from '../fixtures/electron.mjs'
 import { selectComposerPermission } from '../fixtures/model-controls.mjs'
 
-test('browser follows explicit tabs across turns, preserves the viewport and respects handoff', async ({ buddy }) => {
+async function verifyLoginAndDraft({ app, page, call, current }, testInfo) {
+  const url = 'http://browser.example.test/login'
+  const { tabId } = await call('open', { kind: 'url', url, background: false })
+  const snapshot = () => call('snapshot', { tabId })
+  const act = action => call('act', { tabId, action })
+  const loginPage = expression => app.evaluate(({ webContents }, input) => webContents.getAllWebContents()
+    .find(guest => guest.getURL() === input.url)
+    .executeJavaScript(input.expression), { url, expression })
+  const passwordRequest = page.getByTestId('browser-password-request')
+  const passwordField = page.getByTestId('browser-password-input')
+  const request = async (respond) => {
+    const password = (await snapshot()).elements.find(element => element.name === 'Account entry')
+    expect(password).toMatchObject({ actions: ['fillPassword'], inputMode: 'password', valueState: 'empty' })
+    const [result] = await Promise.all([
+      act({ kind: 'fillPassword', ref: password.ref }),
+      (async () => {
+        await expect(passwordRequest).toContainText(new URL(url).origin)
+        await expect(passwordField).toHaveAttribute('type', 'password')
+        await respond()
+        await expect(passwordRequest).toBeHidden()
+      })(),
+    ])
+    return result
+  }
+  const initial = await snapshot()
+  const user = initial.elements.find(element => element.name === 'User')
+  expect((await act({ kind: 'fill', ref: user.ref, text: 'demo' })).actionKind).toBe('fill')
+  expect((await act({ kind: 'press', key: 'End' })).actionKind).toBe('press')
+  await page.getByTestId('browser-collapse-control').click()
+  const entry = page.getByTestId('browser-expand-control')
+  await expect(entry).toBeVisible()
+  expect(await request(async () => {
+    await expect(entry).toBeHidden()
+    await expect(page.getByTestId('browser-collapse-control')).toBeHidden()
+    await expect(page.getByTestId('browser-pick-element')).toBeDisabled()
+    await page.getByTestId('browser-agent-control').screenshot({ path: testInfo.outputPath('browser-password-request.png') })
+    await page.getByTestId('browser-password-cancel').click()
+  })).toMatchObject({ code: 'BROWSER_PASSWORD_CANCELLED', recovery: null })
+  await expect(entry).toBeVisible()
+  await entry.click()
+  expect(await loginPage('document.querySelector("#login").value.length')).toBe(0)
+  const secret = 'fixture-only-secret'
+  expect(await request(async () => {
+    await passwordField.fill(secret)
+    await loginPage('history.pushState(null, "", "?next")')
+  })).toMatchObject({ code: 'BROWSER_TARGET_STALE', recovery: 'read_again' })
+  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(guest => guest.getURL() === `${url}?next`).executeJavaScript('history.replaceState(null, "", location.pathname)'), url)
+  expect(await loginPage('document.querySelector("#login").value.length')).toBe(0)
+  expect(await request(async () => {
+    await passwordField.fill(secret)
+    await loginPage('document.querySelector("#login").type = "text"')
+    await page.getByTestId('browser-password-submit').click()
+  })).toMatchObject({ code: 'BROWSER_TARGET_STALE', recovery: 'read_again' })
+  expect(await loginPage('document.querySelector("#login").value.length')).toBe(0)
+  await loginPage('document.querySelector("#login").type = "password"')
+  const filled = await request(async () => {
+    await passwordField.fill('initial')
+    const eye = passwordRequest.locator('.n-input__eye')
+    await eye.click()
+    await expect(passwordField).toHaveAttribute('type', 'text')
+    await expect(passwordField).toHaveValue('initial')
+    await passwordField.fill(secret)
+    await eye.click()
+    await expect(passwordField).toHaveAttribute('type', 'password')
+    await passwordField.press('Enter')
+  })
+  expect(filled.actionKind, JSON.stringify(filled).slice(0, 160)).toBe('fillPassword')
+  expect(filled.observation.elements).toContainEqual(expect.objectContaining({ name: 'Account entry', valueState: 'redacted', actions: [] }))
+  expect(JSON.stringify(await current())).not.toContain(secret)
+  await loginPage('console.warn(document.querySelector("#login").value)')
+  const records = await call('read', { mode: 'console', tabId })
+  expect(records.items).toBeDefined()
+  expect(JSON.stringify(records)).not.toContain(secret)
+  await loginPage('document.querySelector("#login").type = "text"')
+  const revealed = await snapshot()
+  expect(JSON.stringify(revealed)).not.toContain(secret)
+  expect(revealed.elements).toContainEqual(expect.objectContaining({ name: 'Account entry', valueState: 'redacted', actions: [] }))
+  expect(await call('snapshot', { tabId, mode: 'screenshot' })).toBe('sensitive-input')
+  const login = (await snapshot()).elements.find(element => element.name === 'Sign in')
+  expect((await act({ kind: 'click', ref: login.ref })).actionKind).toBe('click')
+  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(guest => guest.getURL() === url).sendInputEvent({ type: 'mouseWheel', x: 120, y: 130, deltaX: 0, deltaY: -100, canScroll: true }), url)
+  await expect.poll(() => loginPage('scrollY')).toBeGreaterThan(0)
+  expect((await call('task_tabs', { action: 'list' })).tabs).toContainEqual(expect.objectContaining({ tabId, canControl: true, workState: 'working' }))
+  const add = (await snapshot()).elements.find(element => element.role === 'button' && element.name === '添加')
+  const opened = await act({ kind: 'click', ref: add.ref })
+  expect(opened.outcome).toEqual({ kind: 'blocked', reason: 'popup-blocked', requiresUser: false })
+  const server = opened.observation.elements.find(element => element.name === 'Server')
+  const draft = await act({ kind: 'fill', ref: server.ref, text: 'test-node' })
+  expect(draft.observation.elements).toContainEqual(expect.objectContaining({ name: 'Server', value: 'test-node' }))
+  expect(await loginPage('window.deployed')).toBe(false)
+  expect(JSON.stringify(await current())).not.toContain(secret)
+  expect((await call('task_tabs', { action: 'close', tabId })).action).toBe('close')
+}
+
+test('browser follows explicit tabs across turns, fits the viewport below page controls and respects handoff', async ({ buddy }, testInfo) => {
   let count = 0
   const hits = []
   const calls = []
@@ -16,10 +110,31 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
     if (request.method === 'GET') {
       const pathname = new URL(request.url, 'http://browser.example.test').pathname
       hits.push(pathname)
+      if (pathname === '/login') {
+        response.writeHead(200, { 'content-type': 'text/html; charset=UTF-8' }).end(`<!doctype html><title>Login</title>
+          <style>body{padding:130px 10px;min-height:2000px}input,button{display:block;font:18px sans-serif;margin:8px}</style>
+          <section id="credentials"><input aria-label="User"><input id="login" aria-label="Account entry" type="password">
+          <button onclick="if (document.querySelector('#login').value && window.filled) { this.parentElement.remove(); document.querySelector('#add').hidden = false }">Sign in</button></section>
+          <div id="add" hidden><input type="password" autocomplete="new-password" aria-label="Other password">
+          <button onclick="document.querySelector('#draft').hidden = false; window.open('about:blank')">添加</button></div>
+          <div id="draft" hidden><input aria-label="Server"><button onclick="window.deployed = true">部署</button></div>
+          <script>window.deployed = false; document.querySelector('#login').oninput = () => { window.filled = true }</script>`)
+        return
+      }
+      if (pathname === '/report') {
+        response.writeHead(200, { 'content-disposition': 'attachment; filename="report.txt"' }).end('report')
+        return
+      }
+      if (pathname === '/diagnostic') {
+        response.writeHead(418, { 'x-private': 'hidden-header' }).end('hidden-body')
+        return
+      }
       response.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Draft ${pathname}</title><link rel="icon" href="data:,">
-        <style>body{margin:0;padding:100px 20px;min-height:2000px;background:#d1e9ff}input,button{font:20px sans-serif}</style>
-        <div id="feedback" style="position:absolute;left:16px;top:284px;width:168px;height:72px;background:#286484"></div>
-        <input aria-label="Draft"><button onclick="this.textContent='Done'">Confirm</button><label ondblclick="this.textContent+='!'">Rename draft</label>`)
+        <script>console.warn("Fixture loaded", location.pathname)</script>
+        <style>body{margin:0;padding:100px 20px;min-height:2000px;background:#d1e9ff}input,button{font:20px sans-serif}a{display:block;width:140px;padding:4px}</style>
+        <div id="feedback" data-token="hidden-attribute" style="position:absolute;left:16px;top:284px;width:168px;height:72px;background:#286484;--debug:hidden-css"></div>
+        <input aria-label="Draft"><button onclick="this.textContent='Done'">Confirm</button><label ondblclick="this.textContent+='!'">Rename draft</label>
+        <a href="/child" target="_blank">Open child</a><a href="/report">Download report</a>`)
       return
     }
     const chunks = []
@@ -95,8 +210,11 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
       const payload = await current()
       if (name === 'snapshot' && args.mode === 'screenshot') {
         const content = payload.messages.at(-1).content
-        expect(Array.isArray(content)).toBe(true)
-        return content.find(item => item.type === 'image_url')?.image_url.url.split(',')[1]
+        const image = Array.isArray(content) && content.find(item => item.type === 'image_url')
+        if (image)
+          return image.image_url.url.split(',')[1]
+        const failure = typeof content === 'string' ? content : content[0].text
+        return JSON.parse(failure.split('\n')[0]).screenshotIssue
       }
       const last = payload.messages.at(-1)
       const result = typeof last.content === 'string' ? last.content : last.content[0].text
@@ -107,16 +225,69 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
       await expect.poll(completed).toBe(turn)
     }
     const url = 'http://browser.example.test/first'
-    const guest = expression => app.evaluate(({ webContents }, { url, expression }) => webContents.getAllWebContents().find(page => page.getURL() === url).executeJavaScript(expression), { url, expression })
-    const viewport = () => guest('[innerWidth,innerHeight]')
+    const guest = (expression, targetUrl = url) => app.evaluate(({ webContents }, { url, expression }) => webContents.getAllWebContents().find(page => page.getURL() === url).executeJavaScript(expression), { url: targetUrl, expression })
+    const viewport = targetUrl => guest('[innerWidth,innerHeight]', targetUrl)
     const bar = page.getByTestId('browser-agent-control')
     await send('Open the first browser tab in the context panel and enter a draft.')
     const first = await call('open', { kind: 'url', url, background: false })
     expect(first.tabId, JSON.stringify(first).slice(0, 180)).toMatch(/^t[0-9a-f]{12}$/)
     await expect(bar).toBeVisible()
     const surface = page.getByTestId('browser-guest-surface').last()
-    expect((await surface.boundingBox()).y).toBe((await bar.boundingBox()).y)
+    const controls = await bar.boundingBox()
+    const expanded = await surface.boundingBox()
+    expect(controls.height).toBe(32)
+    expect(expanded.y).toBe(controls.y + controls.height)
+    await expect.poll(async () => (await viewport())[1]).toBe(Math.round(expanded.height))
     const original = await viewport()
+    const full = [original[0], original[1] + controls.height]
+    await expect(bar).toContainText('XTLaw 正在操作')
+    await expect(page.getByTestId('browser-pick-element')).toBeDisabled()
+    await bar.screenshot({ path: testInfo.outputPath('browser-working.png') })
+    await page.getByTestId('browser-collapse-control').press('Enter')
+    const entry = page.getByTestId('browser-expand-control')
+    await expect(entry).toBeFocused()
+    await expect(entry).toHaveText('XTLaw')
+    await expect(bar).toBeHidden()
+    expect((await surface.boundingBox()).y).toBe(controls.y)
+    await expect.poll(viewport).toEqual(full)
+    await page.locator('.desktop-browser-toolbar').filter({ visible: true }).screenshot({ path: testInfo.outputPath('browser-collapsed.png') })
+    await entry.press('Enter')
+    await expect(page.getByTestId('browser-take-control')).toBeFocused()
+    await expect.poll(viewport).toEqual(original)
+    expect(hits.filter(hit => hit === '/first')).toHaveLength(1)
+    const diagnostics = mode => call('read', { tabId: first.tabId, mode })
+    const logs = await diagnostics('console')
+    expect(logs.items).toContainEqual(expect.objectContaining({ kind: 'console', level: 'warning', message: 'Fixture loaded /first' }))
+    const target = { sessionId: first.sessionId, pageId: first.pageId }
+    await page.evaluate(input => window.lexoraDesktop.browser.setDevToolsOpen(input, true), target)
+    await expect.poll(() => app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(contents => contents.getURL() === url).isDevToolsOpened(), url)).toBe(true)
+    await guest('fetch("/diagnostic?value=hidden-query", { headers: { "X-Secret": "hidden-request" } }).then(r => r.text())')
+    const network = await diagnostics('network')
+    expect(network.items).toContainEqual(expect.objectContaining({ kind: 'network', resourceType: 'mainFrame', url, status: 200 }))
+    expect(network.items).toContainEqual(expect.objectContaining({ kind: 'network', method: 'GET', url: 'http://browser.example.test/diagnostic', status: 418, state: 'completed' }))
+    expect(JSON.stringify(network)).not.toContain('hidden-')
+    const memory = await diagnostics('memory')
+    expect(memory.items[0]).toMatchObject({ kind: 'memory', documents: expect.any(Number), jsEventListeners: expect.any(Number) })
+    expect(memory.items[0].jsHeapUsedBytes).toBeGreaterThan(0)
+    expect(memory.items[0].jsHeapTotalBytes).toBeGreaterThanOrEqual(memory.items[0].jsHeapUsedBytes)
+    expect(memory.items[0].nodes).toBeGreaterThan(0)
+    const performance = await diagnostics('performance')
+    expect(performance.items[0]).toMatchObject({ kind: 'performance', readyState: 'complete', ttfbMs: expect.any(Number), domInteractiveMs: expect.any(Number), loadMs: expect.any(Number) })
+    expect(performance.items[0].domInteractiveMs).toBeLessThanOrEqual(performance.items[0].loadMs)
+    const resources = await call('read', { tabId: first.tabId, mode: 'resources', filter: '/DIAGNOSTIC' })
+    expect(resources.items).toMatchObject([{ kind: 'resources', initiatorType: 'fetch', url: 'http://browser.example.test/diagnostic', durationMs: expect.any(Number), decodedBytes: 11 }])
+    expect((await call('read', { tabId: first.tabId, mode: 'resources', filter: 'hidden-query' })).items).toEqual([])
+    const layout = await call('read', { tabId: first.tabId, mode: 'dom', selector: '#feedback' })
+    expect(layout.items).toMatchObject([{ tag: 'div', kind: 'dom', depth: 0, rect: { x: 16, y: 284, width: 168, height: 72 } }])
+    const css = await call('read', { tabId: first.tabId, mode: 'css', selector: '#feedback' })
+    expect(css.items).toMatchObject([{ tag: 'div', kind: 'css', computed: { backgroundColor: 'rgb(40, 100, 132)', position: 'absolute', width: '168px' } }])
+    expect(JSON.stringify({ resources, performance, layout, css })).not.toContain('hidden-')
+    const domPage = await call('read', { tabId: first.tabId, mode: 'dom', maxItems: 1 })
+    expect(domPage.items[0]).toMatchObject({ tag: 'body', depth: 0 })
+    expect((await call('read', { tabId: first.tabId, cursor: domPage.cursor })).items).toContainEqual(expect.objectContaining({ tag: 'input', depth: 1 }))
+    await page.evaluate(input => window.lexoraDesktop.browser.setDevToolsOpen(input, false), target)
+    await guest('document.activeElement.blur()')
+    expect(await viewport()).toEqual(original)
     const capture = clip => app.evaluate(async ({ webContents }, { url, clip }) => {
       const target = webContents.getAllWebContents().find(page => page.getURL() === url)
       return (await target.capturePage(clip)).toPNG().toString('base64')
@@ -155,8 +326,9 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
     }, file)
     await call('act', { action: { kind: 'clickAt', x: 80, y: 315 } })
     await expect.poll(async () => (await atCursor()) !== background).toBe(true)
-    await popup.getByText('截图', { exact: true }).click()
-    await expect(menu).toBeHidden()
+    await popup.getByText('截图', { exact: true }).hover()
+    await popup.getByText('保存为文件…', { exact: true }).click()
+    await expect(popup.locator('.n-dropdown-menu:visible')).toHaveCount(0)
     await expect.poll(() => readFile(file).then(bytes => bytes.toString('base64') === base, () => false)).toBe(true)
     await page.getByTestId('browser-take-control').click()
     await expect(page.getByTestId('browser-return-control')).toBeVisible()
@@ -182,8 +354,13 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
       const png = await call('snapshot', { mode: 'screenshot', selector })
       expect(png === (selector ? region : base)).toBe(true)
     }
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeHidden()
+    await popup.getByText('截图', { exact: true }).hover()
+    await popup.getByText('复制到剪贴板', { exact: true }).click()
+    await expect(popup.locator('.n-dropdown-menu:visible')).toHaveCount(0)
+    await expect.poll(() => app.evaluate(async ({ clipboard }) => {
+      const item = (await clipboard.read()).find(entry => entry.types.includes('image/png'))
+      return item && (await item.getType('image/png')).size > 0
+    })).toBe(true)
     await zoom(1)
     const input = (await call('snapshot', {})).elements.find(element => element.role === 'textbox')
     const filled = await call('act', { action: { kind: 'fill', ref: input.ref, text: 'pending draft' } })
@@ -199,9 +376,26 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
     const point = await guest('(() => { const r = document.querySelector("label").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()')
     await call('act', { action: { kind: 'clickAt', clickCount: 2, ...point } })
     expect(await guest('document.querySelector("label").textContent')).toBe('Rename draft!!')
+    const clickLink = async (name) => {
+      const snapshot = await call('snapshot', { tabId: first.tabId })
+      const link = snapshot.elements.find(element => element.role === 'link' && element.name === name)
+      return call('act', { tabId: first.tabId, action: { kind: 'click', ref: link.ref } })
+    }
+    const opened = await clickLink('Open child')
+    expect(opened).toMatchObject({ tabId: first.tabId, outcome: { kind: 'opened-tab', tabId: expect.stringMatching(/^t[0-9a-f]{12}$/) } })
+    const child = opened.outcome.tabId
+    await expect.poll(() => hits.includes('/child')).toBe(true)
+    expect((await call('snapshot', { tabId: child })).url).toBe('http://browser.example.test/child')
+    expect((await call('task_tabs', { action: 'list' })).tabs).toContainEqual(expect.objectContaining({ tabId: child, visible: false, canControl: true }))
+    expect((await call('task_tabs', { action: 'close', tabId: child })).action).toBe('close')
+    expect(await clickLink('Download report')).toMatchObject({ tabId: first.tabId, outcome: { kind: 'blocked', reason: 'download-blocked', requiresUser: true } })
+    expect(await page.evaluate(id => window.lexoraDesktop.browser.listDownloads(id), first.sessionId)).toEqual([])
+    expect(await guest('document.querySelector("input").value')).toBe('pending draft')
+    await verifyLoginAndDraft({ app, page, call, current }, testInfo)
+    expect((await call('task_tabs', { action: 'show', tabId: first.tabId })).tabId).toBe(first.tabId)
     await finish(1)
     await expect(bar).toBeHidden()
-    expect(await viewport()).toEqual(original)
+    await expect.poll(viewport).toEqual(full)
     await send('Continue on the same browser page. Open a second page in the background, then close it.')
     const list = await call('task_tabs', { action: 'list' })
     expect(list.tabs.map(tab => tab.tabId)).toEqual([first.tabId])
@@ -221,38 +415,55 @@ test('browser follows explicit tabs across turns, preserves the viewport and res
     for (const action of ['show', 'close'])
       expect(await call('task_tabs', { action, tabId: manual.tabId })).toMatchObject({ code: 'BROWSER_CONTROL_REQUIRED', recovery: 'list_tabs' })
     expect(await call('read', { tabId: manual.tabId })).toMatchObject({ code: 'BROWSER_CONTROL_REQUIRED', recovery: 'list_tabs' })
+    for (const mode of ['console', 'dom', 'resources'])
+      expect(await call('read', { tabId: manual.tabId, mode })).toMatchObject({ code: 'BROWSER_CONTROL_REQUIRED', recovery: 'list_tabs' })
     expect((await call('task_tabs', { action: 'list' })).tabs).toContainEqual(manual)
     const second = await call('open', { kind: 'url', url: 'http://browser.example.test/second' })
     expect(second.tabId).not.toBe(first.tabId)
     expect((await call('snapshot', {})).code).toBe('BROWSER_TAB_REQUIRED')
+    expect((await call('read', { tabId: second.tabId, mode: 'console', filter: 'fixture loaded' })).items).toMatchObject([{ message: 'Fixture loaded /second' }])
     await page.getByTestId('context-panel-toggle').click()
     await expect(bar).toBeHidden()
     expect((await call('task_tabs', { action: 'show', tabId: first.tabId })).tabId).toBe(first.tabId)
     const resumed = await call('snapshot', { tabId: first.tabId })
+    for (const mode of ['network', 'resources'])
+      expect(await call('read', { tabId: first.tabId, mode, filter: '/diagnostic' })).toMatchObject({ items: [] })
     expect(resumed.pageId).toBe(first.pageId)
     expect(await guest('document.querySelector("input").value')).toBe('pending draft')
     expect(hits.filter(hit => hit === '/first')).toHaveLength(1)
     await page.getByTestId('browser-take-control').click()
     await expect(page.getByTestId('browser-return-control')).toBeVisible()
+    await expect(page.getByTestId('browser-pick-element')).toBeEnabled()
+    await expect(bar).toContainText('手动模式')
+    await bar.screenshot({ path: testInfo.outputPath('browser-manual.png') })
+    await page.getByTestId('browser-collapse-control').click()
+    await expect(entry).toHaveText('手动模式')
     const paused = await call('task_tabs', { action: 'list' })
     expect(paused.tabs.find(tab => tab.tabId === first.tabId)).toEqual({ tabId: first.tabId, visible: true, workState: 'user_controlled', canControl: false, reason: 'user_controlled' })
-    expect((await call('read', { tabId: first.tabId })).code).toBe('BROWSER_HUMAN_INPUT_REQUIRED')
+    expect(await call('read', { tabId: first.tabId })).toMatchObject({ code: 'BROWSER_USER_CONTROLLED', recovery: 'wait_for_handback' })
+    expect((await diagnostics('network')).code).toBe('BROWSER_USER_CONTROLLED')
+    await entry.click()
     await page.getByTestId('browser-return-control').click()
+    await expect(bar).toHaveText('已允许 XTLaw 再次操作此页')
+    await bar.screenshot({ path: testInfo.outputPath('browser-allowed.png') })
+    await expect(bar).toBeHidden()
+    await expect.poll(viewport).toEqual(full)
     expect((await call('snapshot', { tabId: first.tabId })).pageId).toBe(first.pageId)
     expect((await call('task_tabs', { action: 'close', tabId: second.tabId })).action).toBe('close')
     expect((await call('read', { tabId: second.tabId })).code).toBe('BROWSER_TAB_GONE')
     const claimed = await call('task_tabs', { action: 'claim', tabId: manual.tabId })
     expect(claimed).toMatchObject({ tabId: manual.tabId, canControl: true, userTab: true, visible: false })
+    expect(await call('read', { tabId: manual.tabId, mode: 'console', filter: 'fixture loaded' })).toMatchObject({ items: [] })
     expect((await call('task_tabs', { action: 'close', tabId: manual.tabId })).code).toBe('BROWSER_CONTROL_REQUIRED')
     expect((await call('snapshot', { tabId: manual.tabId })).elements).toContainEqual(expect.objectContaining({ name: 'Draft' }))
     expect((await call('task_tabs', { action: 'show', tabId: manual.tabId })).tabId).toBe(manual.tabId)
     await expect(address).toHaveValue(manual.url)
     await page.getByTestId('browser-take-control').click()
-    expect((await call('read', { tabId: manual.tabId })).code).toBe('BROWSER_HUMAN_INPUT_REQUIRED')
+    expect((await call('read', { tabId: manual.tabId })).code).toBe('BROWSER_USER_CONTROLLED')
     await page.getByTestId('browser-return-control').click()
     await finish(2)
     await expect(bar).toBeHidden()
-    expect(await viewport()).toEqual(original)
+    await expect.poll(() => viewport(manual.url)).toEqual(full)
 
     let turn = 2
     for (const mode of ['人工审批', '智能审批', '本机只读']) {

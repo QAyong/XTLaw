@@ -2,6 +2,7 @@ import type { DesktopContextPanelMode } from '@buddy-electron/shared/desktopApi'
 import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
 import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
 import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
+import type { BrowserRestore } from './browserTabRestore'
 import { browserAgentTabId } from '@buddy-shared/browser/session'
 
 export type ContextPanelScope = `task:${string}` | `draft:${string}` | 'independent' | 'workspace'
@@ -41,6 +42,7 @@ export interface TaskBrowserContextTab extends ContextTabSource {
   id: string
   kind: 'browser'
   browserKey?: string
+  restore?: BrowserRestore
 }
 
 export interface TaskFilesContextTab extends ContextTabSource {
@@ -70,11 +72,11 @@ export interface ContextPanelTab {
   movable?: boolean
   pinned?: boolean
   dirty?: boolean
-  favicon?: string | null
   id: string
   title: string
   tooltip?: string
   icon: 'file' | 'folder' | 'changes' | 'browser' | 'terminal'
+  favicon?: string
   fileName?: string
 }
 

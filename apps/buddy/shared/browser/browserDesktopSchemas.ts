@@ -1,9 +1,9 @@
 import type { DesktopBrowserAttachGuestInput, DesktopBrowserEnsureSessionInput, DesktopBrowserGuestDescriptor, DesktopBrowserMovePresentationInput, DesktopBrowserNavigateInput, DesktopBrowserOpenArtifactInput, DesktopBrowserSecurityState, DesktopBrowserSessionInput, DesktopBrowserSetProfileModeInput, DesktopBrowserSetSurfaceInput, DesktopBrowserState } from './browserDesktopApi'
 import { z } from 'zod'
 import { taskFileTargetSchema } from '../files/taskFileApi'
-import { DESKTOP_BROWSER_BLOCKED_ACTIONS, DESKTOP_BROWSER_ERROR_CODES, DESKTOP_BROWSER_PROFILE_MODES, DESKTOP_BROWSER_SECURITY_KINDS } from './browserDesktopApi'
-import { browserZoomFactorSchema } from './browserPreferences'
-import { BROWSER_FAILURE_REASONS } from './primitives'
+import { DESKTOP_BROWSER_ERROR_CODES, DESKTOP_BROWSER_PROFILE_MODES, DESKTOP_BROWSER_SECURITY_KINDS } from './browserDesktopApi'
+import { browserZoomFactorSchema, screenshotDestinationSchema } from './browserPreferences'
+import { BROWSER_FAILURE_REASONS, BROWSER_NOTICE_KINDS } from './primitives'
 import { browserPageOwnerSchema } from './session'
 
 const browserConversationIdSchema = z.string().trim().min(1).max(128)
@@ -40,7 +40,12 @@ const browserOriginSchema = z.string().min(1).max(4_096).refine((value) => {
 })
 
 export const browserEnsureSessionInputSchema: z.ZodType<DesktopBrowserEnsureSessionInput>
-  = z.object({ conversationId: browserConversationIdSchema.nullable(), tabId: z.string().trim().min(1).max(134).optional() }).strict().refine(input => input.conversationId !== null || Boolean(input.tabId && input.tabId !== 'default'))
+  = z.object({ manualTaskId: browserConversationIdSchema.optional(), conversationId: browserConversationIdSchema.nullable(), tabId: z.string().trim().min(1).max(134).optional() }).strict().refine(input => input.conversationId !== null || Boolean(input.tabId && input.tabId !== 'default'))
+
+export const browserCaptureScreenshotInputSchema = z.object({
+  sessionId: browserSessionIdSchema,
+  destination: screenshotDestinationSchema,
+}).strict()
 
 export const browserNavigateInputSchema: z.ZodType<DesktopBrowserNavigateInput> = z.object({
   sessionId: browserSessionIdSchema,
@@ -52,6 +57,11 @@ export const browserOpenArtifactInputSchema: z.ZodType<DesktopBrowserOpenArtifac
     artifactId: z.string().trim().min(1).max(256),
     sessionId: browserSessionIdSchema,
   }).strict()
+
+export const browserChooseHtmlInputSchema = z.object({
+  sessionId: browserSessionIdSchema,
+  path: taskFileTargetSchema.shape.path.refine(path => !path.includes('\0') && !/^[\\/]{2}/.test(path) && /\.html?$/i.test(path)),
+}).strict()
 
 export const browserOpenFileInputSchema = z.object({
   sessionId: browserSessionIdSchema,
@@ -66,6 +76,7 @@ export const browserAttachGuestInputSchema: z.ZodType<DesktopBrowserAttachGuestI
 
 export const desktopBrowserGuestDescriptorSchema: z.ZodType<DesktopBrowserGuestDescriptor>
   = z.object({
+    pageId: z.uuid().optional(),
     owner: browserPageOwnerSchema.optional(),
     conversationId: browserConversationIdSchema.optional(),
     partition: z.string().trim().min(1).max(256),
@@ -86,6 +97,12 @@ export const browserManualTabTaskInputSchema = z.object({
   conversationId: browserConversationIdSchema,
 }).strict()
 
+export const browserPasswordResponseSchema = z.object({
+  sessionId: browserSessionIdSchema,
+  requestId: z.uuid(),
+  password: z.string().min(1).max(4_096).nullable(),
+}).strict()
+
 export const browserReturnControlInputSchema = z.object({
   sessionId: browserSessionIdSchema,
   controlEpoch: z.number().int().nonnegative(),
@@ -95,15 +112,21 @@ export const browserSessionInputSchema: z.ZodType<DesktopBrowserSessionInput> = 
   sessionId: browserSessionIdSchema,
 }).strict()
 
-export const browserViewportSchema = z.object({
-  width: z.number().int().min(240).max(3_840),
-  height: z.number().int().min(240).max(2_160),
-  scale: z.number().min(0.1).max(2),
-}).strict()
-
-export const browserSetViewportInputSchema = z.object({
+const browserFindPage = z.object({
   sessionId: browserSessionIdSchema,
-  viewport: browserViewportSchema.nullable(),
+  pageId: z.uuid(),
+  documentVersion: z.number().int().nonnegative(),
+})
+
+export const browserFindInputSchema = z.union([
+  browserFindPage.extend({ action: z.enum(['open', 'clear', 'close', 'dismiss']) }).strict(),
+  browserFindPage.extend({ action: z.enum(['search', 'next', 'previous']), text: z.string().min(1).max(2048) }).strict(),
+])
+
+export const browserSetDevToolsOpenInputSchema = z.object({
+  sessionId: browserSessionIdSchema,
+  pageId: z.uuid(),
+  open: z.boolean(),
 }).strict()
 
 export const browserSetZoomFactorInputSchema = z.object({
@@ -129,18 +152,19 @@ const desktopBrowserSecurityStateSchema: z.ZodType<DesktopBrowserSecurityState>
     }).strict(),
   ])
 
-const browserFaviconSchema = z.string().max(48_000).regex(/^data:image\/(?:png|x-icon|vnd\.microsoft\.icon|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i)
-
-export function isBrowserFaviconDataUrl(value: string): boolean {
-  return browserFaviconSchema.safeParse(value).success
-}
+export const browserFaviconSchema = z.string().max(32_768).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/)
 
 export const desktopBrowserStateSchema: z.ZodType<DesktopBrowserState> = z.object({
+  passwordRequest: z.object({ id: z.uuid(), origin: browserOriginSchema }).strict().optional(),
+  favicon: browserFaviconSchema.optional(),
+  notice: z.object({
+    id: z.uuid(),
+    kind: z.enum(BROWSER_NOTICE_KINDS),
+  }).strict().optional(),
   owner: browserPageOwnerSchema.optional(),
-  favicon: browserFaviconSchema.nullable().optional(),
-  viewport: browserViewportSchema.nullable().optional(),
-  openedFrom: z.object({ sessionId: z.uuid(), tabId: z.uuid() }).strict().optional(),
   documentVersion: z.number().int().nonnegative().optional(),
+  devToolsOpen: z.boolean().optional(),
+  pendingUrl: browserPageUrlSchema.optional(),
   zoomFactor: browserZoomFactorSchema,
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
@@ -149,20 +173,11 @@ export const desktopBrowserStateSchema: z.ZodType<DesktopBrowserState> = z.objec
   controlEpoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   conversationId: browserConversationIdSchema.nullable(),
   error: z.object({
-    noticeId: z.string().max(128).optional(),
-    origin: z.string().max(512).optional(),
-    detail: z.enum(['fresh-click', 'unavailable', 'target-changed', 'selection-failed', 'invalid-target', 'dialog-suppressed']).optional(),
-    action: z.enum(DESKTOP_BROWSER_BLOCKED_ACTIONS).optional(),
     code: z.enum(DESKTOP_BROWSER_ERROR_CODES),
     message: z.string().max(1_024),
     reason: z.enum(BROWSER_FAILURE_REASONS).optional(),
+    blockedHost: z.string().min(1).max(253).optional(),
   }).strict().nullable(),
-  download: z.object({
-    id: z.string().max(128).optional(),
-    fileName: z.string().min(1).max(512),
-    path: z.string().min(1).max(4_096).nullable(),
-    state: z.enum(['canceled', 'completed', 'failed', 'started']),
-  }).strict().nullable().optional(),
   pageId: z.uuid(),
   profileMode: z.enum(DESKTOP_BROWSER_PROFILE_MODES),
   security: desktopBrowserSecurityStateSchema,

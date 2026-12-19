@@ -23,7 +23,7 @@ it('measures and occludes only the owning document, retaining the new anchor aft
     acquirePresentation: async () => 'token',
     listDetachedSessions: async () => [],
     onPresentationLocationsChanged: () => () => {},
-    listGuests: async () => ['one', 'two'].map(sessionId => ({ sessionId, partition: 'fixture' })),
+    listGuests: async () => ['one', 'two'].map(sessionId => ({ sessionId, pageId: sessionId, partition: 'fixture' })),
     onGuestsChanged: () => () => {},
     present: vi.fn<DesktopBrowserApi['present']>().mockResolvedValue(null),
   }
@@ -87,7 +87,7 @@ it('does not present a detached guest and refreshes identical main bounds after 
       changed = listener
       return () => {}
     },
-    listGuests: async () => [{ sessionId: 'session', partition: 'storage' }],
+    listGuests: async () => [{ sessionId: 'session', partition: 'storage', pageId: 'page' }],
     onGuestsChanged: () => () => {},
     present: vi.fn<DesktopBrowserApi['present']>().mockResolvedValue(null),
   }

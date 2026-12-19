@@ -5,7 +5,7 @@ import type { Ref } from 'vue'
 import type { SelectionReferenceRequest } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { useEventListener } from '@vueuse/core'
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
-import { useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
+import { getDirectSelectionReferenceTarget, useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 
 /** Guest viewport ratios avoid mixing page zoom / device pixels with workbench CSS pixels. */
 export function browserElementPickMenuPosition(anchor: BrowserElementPickAnchor, rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>) {
@@ -25,7 +25,6 @@ export function useBrowserElementReference(options: {
   state: Readonly<Ref<DesktopBrowserState | null>>
   viewId: Readonly<Ref<string>>
   visible: Readonly<Ref<boolean>>
-  document?: Readonly<Ref<Document | undefined>>
   feedback: (result: BrowserElementReferenceFeedback, title?: string) => void
   choose: (request: SelectionReferenceRequest, anchor: BrowserElementPickAnchor) => void
 }) {
@@ -76,9 +75,10 @@ export function useBrowserElementReference(options: {
         options.feedback('target-changed')
         return
       }
-      if (request.defaultId && request.targets.length === 1) {
-        const added = references!.add(request, request.defaultId)
-        options.feedback(added === 'unavailable' ? 'target-changed' : added, targetLabel.value)
+      const target = getDirectSelectionReferenceTarget(request)
+      if (target) {
+        const added = references!.add(request, target.id)
+        options.feedback(added === 'unavailable' ? 'target-changed' : added, target.label)
       }
       else {
         options.choose(request, result.anchor)
@@ -96,7 +96,7 @@ export function useBrowserElementReference(options: {
     }
   }
   watch([options.viewId, options.visible, () => options.state.value?.sessionId, () => options.state.value?.pageId, () => options.state.value?.documentVersion, () => options.state.value?.url, () => options.state.value?.status, () => options.state.value?.controller], cancel, { flush: 'sync' })
-  useEventListener(() => options.document?.value ?? document, 'keydown', (event: KeyboardEvent) => {
+  useEventListener(document, 'keydown', (event) => {
     if (picking.value && event.key === 'Escape') {
       event.preventDefault()
       cancel()

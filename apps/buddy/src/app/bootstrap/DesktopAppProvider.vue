@@ -34,6 +34,7 @@ import { desktopRouteLocations } from '@/shared/navigation/desktopRoutes'
 import { useProvideWorkbenchCommands } from '@/shared/ui/contributions/workbenchCommands'
 import { useProvideWorkbenchUi } from '@/shared/ui/contributions/workbenchUiContext'
 import { useProvideDesktopUi } from '@/shared/ui/desktopUiContext'
+import { useProvideBrowserDraftAttachmentHost } from '@/shared/ui/selection/browserDraftAttachmentContext'
 import { useReferenceTargetPicker } from '@/shared/ui/selection/useReferenceTargetPicker'
 import { showSelectionReferenceResult, workbenchSelectionReferencesKey } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { useDesktopReadingWidth } from '@/theme/desktopReadingWidth'
@@ -47,6 +48,7 @@ import { commandLabel } from '@/workbench/common/workbench'
 import { useDesktopPages } from '../router/useDesktopPages'
 import { useDesktopShellState } from '../shell/useDesktopShellState'
 import { closeConfirmations, confirmViewClose } from '../workbench/closeConfirmation'
+import { createBrowserDraftAttachmentHost } from '../workbench/createBrowserDraftAttachmentHost'
 import { createWorkbenchDataPort } from '../workbench/createWorkbenchDataPort'
 import { desktopWorkbenchKey } from '../workbench/desktopWorkbenchContext'
 import { createContextMovePreparation } from '../workbench/prepareContextMove'
@@ -75,6 +77,10 @@ const router = useRouter()
 const message = useMessage()
 const appState = useDesktopAppState({ api })
 const { stores } = appState
+onScopeDispose(api.browser.onDownloadsChanged((filename) => {
+  if (filename)
+    message.success(translateBuddy(stores.applicationSettings.language.value, 'desktop.context.browserDownloadFinished', { filename }))
+}))
 const cloudBackup = useCloudBackupFeedback({ api: api.sync, language: stores.applicationSettings.language, notify: (type, content) => message[type](content) })
 
 useDesktopTypography(() => stores.applicationSettings.config.value?.desktop.typography)
@@ -150,6 +156,7 @@ onScopeDispose(() => {
 useProvideWorkbenchUi({ anchors, panes: paneRegistry, controlRenderer: DesktopExtensionControl, slotRenderer: DesktopExtensionSlot, menuRenderer: DesktopExtensionMenu })
 const ui = useExtensionUiContributions(extensions.installed, workbench.controller.configuration)
 useExtensionDocumentReveal({ references: workbench.selectionReferences, controller: workbench.controller, views: extensionViews })
+const chooseTarget = useReferenceTargetPicker(() => stores.applicationSettings.language.value)
 const extensionReferences = useExtensionReferences({
   references: workbench.selectionReferences,
   controller: workbench.controller,
@@ -159,7 +166,7 @@ const extensionReferences = useExtensionReferences({
   views: extensionViews,
   installed: extensions.installed,
   writeClipboard: api.clipboard.writeText,
-  chooseTarget: useReferenceTargetPicker(() => stores.applicationSettings.language.value),
+  chooseTarget,
   prepareNewTaskInput: workbench.prepareNewTaskInput,
   showTarget: workbench.showTaskInput,
   showPage: workbench.showReferencePage,
@@ -171,6 +178,12 @@ useExtensionContributions({ controller: workbench.controller, renderers: workben
 onScopeDispose(workbench.controller.subscribe(() => void nextTick(extensionViews.layout)))
 const selectedTask = workbench.activeTask
 const resources = useTaskResourcePanel({
+  browserTabTasks: {
+    title: id => taskIndex.index.tasks.value.find(task => task.id === id)?.title,
+    loadTitles: async ids => new Map((await api.localChat.conversations.getHistoryEntries(ids)).map(({ conversation }) => [conversation.id, conversation.title])),
+    revealTask: workbench.revealTask,
+    revealDraft: workbench.openRecoveredDraft,
+  },
   scopeSpaceIds: useTaskResourceSpaces({ controller: workbench.controller, pool: workbench.pool, tasks: taskIndex.index.tasks }),
   activeConversationId: workbench.activeTaskId,
   activeDraftId: computed(() => selectedTask.value?.workspace.composer.draftId.value ?? null),
@@ -276,8 +289,8 @@ watch(() => resources.activeTab.value?.id, () => {
   else
     workbench.controller.focusContext()
 }, { flush: 'sync' })
-watch(() => JSON.stringify(resources.snapshot()), (snapshot) => {
-  if (workbench.initialized)
+watch(() => workbench.initialized ? JSON.stringify(resources.snapshot()) : undefined, (snapshot) => {
+  if (snapshot !== undefined)
     workbench.controller.setAuxiliary('context', JSON.parse(snapshot))
 })
 function getResources() {
@@ -363,6 +376,17 @@ const navigation = useDesktopNavigation({
     message.error(translateBuddy(stores.applicationSettings.language.value, key))
   },
 })
+useProvideBrowserDraftAttachmentHost(createBrowserDraftAttachmentHost({
+  references: workbench.selectionReferences,
+  controller: workbench.controller,
+  pool: workbench.pool,
+  taskIndex,
+  router,
+  chooseTarget,
+  prepareNewTaskInput: workbench.prepareNewTaskInput,
+  showTaskInput: workbench.showTaskInput,
+  openTask: conversationId => navigation.openTask(conversationId),
+}))
 const { notificationTarget } = navigation
 let stopOpenTarget: (() => void) | undefined
 watch(lifecycle.dataReady, (ready) => {

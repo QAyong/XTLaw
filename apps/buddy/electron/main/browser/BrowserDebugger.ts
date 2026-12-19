@@ -7,8 +7,6 @@ export interface BrowserDebuggerPort {
   detach: () => void
   isAttached: () => boolean
   sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>
-  on?: (event: 'message', listener: (event: unknown, method: string, params: unknown) => void) => unknown
-  off?: (event: 'message', listener: (event: unknown, method: string, params: unknown) => void) => unknown
 }
 
 interface BrowserDebuggerOptions {
@@ -23,13 +21,6 @@ interface PendingOperation {
 
 export class BrowserDebugger {
   readonly #port: BrowserDebuggerPort
-  readonly #subscriptions = new Map<string, Set<(params: unknown) => void>>()
-  readonly #messageListener = (_event: unknown, method: string, params: unknown): void => {
-    for (const listener of [...this.#subscriptions.get(method) ?? []])
-      listener(params)
-  }
-
-  #bound = false
   readonly #options: BrowserDebuggerOptions
   readonly #pending = new Set<PendingOperation>()
   #ownsAttachment = false
@@ -52,33 +43,14 @@ export class BrowserDebugger {
   ensureAttached(): void {
     if (this.#abortReason)
       throw this.#abortReason
-    if (!this.#port.isAttached()) {
-      this.#port.attach('1.3')
-      this.#ownsAttachment = true
-    }
-    this.#bindMessages()
+    if (this.#port.isAttached())
+      return
+    this.#port.attach('1.3')
+    this.#ownsAttachment = true
   }
 
   sendCommand(...args: Parameters<BrowserDebuggerPort['sendCommand']>): Promise<unknown> {
     return this.run(() => this.#port.sendCommand(...args))
-  }
-
-  /**
-   * Subscribes to a protocol event. Requires an attached debugger, so callers must attach the
-   * connection first; listeners are dropped together with the connection.
-   */
-  onEvent(method: string, listener: (params: unknown) => void): () => void {
-    if (this.#abortReason)
-      return () => {}
-    let listeners = this.#subscriptions.get(method)
-    if (!listeners) {
-      listeners = new Set()
-      this.#subscriptions.set(method, listeners)
-    }
-    listeners.add(listener)
-    return () => {
-      listeners?.delete(listener)
-    }
   }
 
   run<T>(operation: () => Promise<T>, options: { timeoutMs?: number | null } = {}): Promise<T> {
@@ -124,7 +96,6 @@ export class BrowserDebugger {
     if (this.#cleanup)
       return this.#cleanup
     this.#abortReason = reason
-    this.#unbindMessages()
     for (const pending of this.#pending) {
       if (pending.timer)
         clearTimeout(pending.timer)
@@ -168,20 +139,5 @@ export class BrowserDebugger {
 
   dispose(reason: Error = new BrowserHostError('BROWSER_PAGE_FAILED', 'Browser debugger was released')): void {
     void this.abort(reason).catch(() => {})
-  }
-
-  #bindMessages(): void {
-    if (this.#bound || !this.#port.on)
-      return
-    this.#port.on('message', this.#messageListener)
-    this.#bound = true
-  }
-
-  #unbindMessages(): void {
-    if (this.#bound) {
-      this.#port.off?.('message', this.#messageListener)
-      this.#bound = false
-    }
-    this.#subscriptions.clear()
   }
 }

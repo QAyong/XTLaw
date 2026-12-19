@@ -44,6 +44,7 @@ const artifactActions = useProvideArtifactActions({
   task: () => tasks,
   resources: contextActions,
   revealFile: input => requireDesktopApi().localChat.artifacts.revealFile(input),
+  resolveTaskFile: input => requireDesktopApi().localChat.taskFiles.resolve(input),
   writeClipboardText: text => clipboard.writeText(text),
   language: () => language.value,
 })
@@ -94,7 +95,7 @@ useProvideChatContent({
   previewFile: contextActions.previewFile,
   fileLinkMenu: createFileLinkMenu({ resources: contextActions, task: () => tasks, artifacts: artifactActions, files: requireDesktopApi().localChat.taskFiles, opening: useFileOpening()!, language: () => language.value, writeClipboardText: clipboard.writeText }),
   webLinkMenu: createWebLinkMenu({ resources: contextActions, conversationId: () => tasks.session.activeTaskId.value, language: () => language.value, writeClipboardText: clipboard.writeText }),
-  createImageResolver: conversationId => createChatImageResolver(conversationId ?? chatSession.activeConversationId.value, requireDesktopApi().localChat.taskFiles.resolve),
+  createImageResolver: (conversationId, branchId) => createChatImageResolver(conversationId ?? chatSession.activeConversationId.value, requireDesktopApi().localChat.taskFiles.resolve, branchId),
   onLinkError: contextActions.onFileError,
   writeClipboardText: clipboard.writeText,
 })

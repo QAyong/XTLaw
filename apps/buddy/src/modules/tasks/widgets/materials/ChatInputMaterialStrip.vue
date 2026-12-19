@@ -90,7 +90,7 @@ defineExpose({ highlightMaterial, highlightResource: (id: string) => highlightMa
         />
       </div>
     </NScrollbar>
-    <BuddyImagePreview v-if="items.length && !presentationOnly" v-model:show="previewOpen" v-model:current="previewIndex" :language="language" :items="items" :reference-image="referenceImage" :referenced="removable" />
+    <BuddyImagePreview v-if="previewOpen && items.length && !presentationOnly" v-model:show="previewOpen" v-model:current="previewIndex" :language="language" :items="items" :reference-image="referenceImage" :referenced="removable" />
   </div>
 </template>
 

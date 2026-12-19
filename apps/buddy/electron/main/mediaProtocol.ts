@@ -23,8 +23,12 @@ export async function handleMediaRequest(request: Request, runtime: Pick<BuddySe
     if (url.username || url.password || url.port || url.hash)
       return new Response(null, { status: 400 })
     if (url.protocol === 'lexora-artifact:' && url.hostname === 'inline-image') {
-      if (url.pathname !== '/' || keys.length !== 2 || !keys.every(key => ['conversationId', 'artifactId'].includes(key)))
+      // The view uses branchId to bind references. The local read contract still checks conversation and artifact.
+      const branch = url.searchParams.get('branchId')
+      if (url.pathname !== '/' || (branch !== null && !branch) || keys.length !== (branch === null ? 2 : 3)
+        || new Set(keys).size !== keys.length || !keys.every(key => ['conversationId', 'artifactId', 'branchId'].includes(key))) {
         return new Response(null, { status: 400 })
+      }
       const input = artifactsRpc.resolveInlineImage.input.parse({
         conversationId: url.searchParams.get('conversationId'),
         artifactId: url.searchParams.get('artifactId'),

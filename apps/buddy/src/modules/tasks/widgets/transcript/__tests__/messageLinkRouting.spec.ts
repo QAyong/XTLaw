@@ -50,7 +50,7 @@ describe('markdown link destinations', () => {
         else if (mode === 'system')
           expect(openSpy).toHaveBeenCalledWith(href, '_blank', 'noopener,noreferrer')
         else
-          expect(openWebLink).toHaveBeenCalledWith(href)
+          expect(openWebLink).toHaveBeenCalledWith(href, 'default')
       }
       if (mode !== 'system')
         expect(openSpy).not.toHaveBeenCalled()

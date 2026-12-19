@@ -6,6 +6,7 @@ import type { DirectoryGrant } from '../directories/resolveGrantedPath'
 import type { ImageTransformService } from './ImageTransformService'
 import type { ImageTransformToolDetails } from './imageTransformToolContract'
 import { defineTool } from '@earendil-works/pi-coding-agent'
+import { inlineArtifactImageRef } from '../../../shared/artifacts/inlineArtifactImage'
 import { IMAGE_TOOLS } from './imageToolGroup'
 import {
   classifyImageTransformTool,
@@ -67,9 +68,10 @@ export function createImageTransformExtension(
               sourceArtifactId: parameters.sourceArtifactId,
               tolerance: parameters.tolerance ?? 60,
             }, signal, options.createFileWriter?.({ type: 'tool_call', toolCallId, toolName: IMAGE_TRANSFORM_TOOL_NAME, input: parameters as Record<string, unknown>, signal }))
+            const images = [{ name: artifact.name, inlineRef: inlineArtifactImageRef(artifact.id) }]
             return {
               content: [{
-                text: JSON.stringify({ artifactIds: [artifact.id], transformedCount: 1 }),
+                text: JSON.stringify({ artifactIds: [artifact.id], transformedCount: 1, images }),
                 type: 'text' as const,
               }],
               details: { artifactIds: [artifact.id] },
@@ -85,6 +87,7 @@ export function createImageTransformExtension(
         parameters: imageTransformParameters,
         promptGuidelines: [
           'When a PNG conversation artifact has a solid green-screen or other chroma background, use lexora_image_chroma_key with its artifactId instead of shell commands, interpreters, or host image packages.',
+          'Use the returned `inlineRef` as the Markdown image destination when showing the transformed image inline.',
           'Set outputPath to the intended PNG path in the current workspace; use keyColor, tolerance, softness, and despill only when the defaults do not match the source.',
         ],
       }))

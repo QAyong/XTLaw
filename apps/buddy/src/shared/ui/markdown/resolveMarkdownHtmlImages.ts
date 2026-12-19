@@ -32,7 +32,6 @@ export function resolveMarkdownHtmlImages(
       if (active)
         markUnavailable(item.element, item.alt)
     }, { once: true })
-    item.element.src = item.src
   }
 
   if (!pendingImages.length || options.loading)

@@ -145,8 +145,14 @@ describe('preview wheel zoom', () => {
     cleanups.push(() => imageProperties.forEach(property => property.mockRestore()))
     const host = document.createElement('div')
     document.body.append(host)
+    const src = 'lexora-attachment://preview/test'
+    vi.stubGlobal('lexoraDesktop', { imagePreview: {
+      open: async (token: string) => ({ token, src: 'lexora-attachment://opened-image/test', mimeType: 'image/png', name: 'test.png' }),
+      release: async () => {},
+    } })
+    cleanups.push(() => vi.unstubAllGlobals())
     const app = createApp({
-      render: () => h(BuddyImagePreview, { language: 'zh-CN', sources: ['test.png'], show: true }),
+      render: () => h(BuddyImagePreview, { language: 'zh-CN', items: [{ id: src, src, origin: 'attachment' }], show: true }),
     })
     app.mount(host)
     cleanups.push(() => app.unmount())

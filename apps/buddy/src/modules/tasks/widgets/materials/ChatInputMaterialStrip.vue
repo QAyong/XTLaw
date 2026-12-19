@@ -3,6 +3,7 @@ import type { BuddyInputMaterial } from '@buddy-shared/conversation/buddyInputMa
 import type { InputMaterialView } from '../../model/materials/inputMaterialView'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { buddyInputMaterialKey } from '@buddy-shared/conversation/buddyInputMaterial'
+import { imagePreviewItem } from '@buddy-shared/files/imagePreview'
 import { usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { NScrollbar } from 'naive-ui'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
@@ -19,12 +20,16 @@ const highlighted = shallowRef<string | null>(null)
 const { start } = useTimeoutFn(() => highlighted.value = null, 1400, { immediate: false })
 const failedUrls = shallowRef<ReadonlySet<string>>(new Set())
 const materials = computed(() => props.materials.map(material => material.kind === 'resource' && material.previewUrl && failedUrls.value.has(material.previewUrl) ? { ...material, previewUrl: null } : material))
-const previewMaterials = computed(() => materials.value.filter((material): material is Extract<InputMaterialView, { kind: 'resource' }> & { previewUrl: string } => material.kind === 'resource' && !!material.previewUrl))
-const sources = computed(() => previewMaterials.value.map(material => material.previewUrl))
-const previewNames = computed(() => previewMaterials.value.map(material => material.resource.name))
+const previews = computed(() => materials.value.flatMap((material) => {
+  if (material.kind !== 'resource' || !material.previewUrl)
+    return []
+  const item = imagePreviewItem(material.previewUrl, { id: material.id, name: material.resource.name })
+  return item ? [{ item, material }] : []
+}))
+const items = computed(() => previews.value.map(({ item }) => item))
 const referenceImage = computed(() => props.referenceImage
   ? async (index: number) => {
-    const material = previewMaterials.value[index]
+    const material = previews.value[index]?.material
     return material && props.referenceImage ? props.referenceImage(material) : false
   }
   : undefined)
@@ -56,7 +61,9 @@ watch(() => props.materials.map(buddyInputMaterialKey), async (keys, previous) =
 function preview(material: InputMaterialView) {
   if (material.kind !== 'resource' || !material.previewUrl)
     return
-  previewIndex.value = sources.value.indexOf(material.previewUrl)
+  previewIndex.value = items.value.findIndex(item => item.id === material.id)
+  if (previewIndex.value < 0)
+    return
   previewOpen.value = true
 }
 
@@ -83,7 +90,7 @@ defineExpose({ highlightMaterial, highlightResource: (id: string) => highlightMa
         />
       </div>
     </NScrollbar>
-    <BuddyImagePreview v-if="sources.length && !presentationOnly" v-model:show="previewOpen" v-model:current="previewIndex" :language="language" :sources="sources" :names="previewNames" :reference-image="referenceImage" :referenced="removable" />
+    <BuddyImagePreview v-if="items.length && !presentationOnly" v-model:show="previewOpen" v-model:current="previewIndex" :language="language" :items="items" :reference-image="referenceImage" :referenced="removable" />
   </div>
 </template>
 

@@ -2,7 +2,7 @@
 import type { NodeRendererProps, SmoothMarkdownStreamOptions } from 'markstream-vue'
 import type { DropdownOption } from 'naive-ui'
 import type { FileLinkMenuAction, FileLinkMenuProvider, WebLinkOpenMode } from './fileLinkMenu'
-import type { MarkdownImageResolver } from './markdownImage'
+import type { MarkdownImageReference, MarkdownImageResolver, MarkdownRemoteImagePolicy } from './markdownImage'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { localFileLinkPath } from '@buddy-shared/files/fileLink'
 import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
@@ -28,13 +28,16 @@ const props = withDefaults(defineProps<{
   webLinkMenu?: FileLinkMenuProvider
   onLinkError?: (error: unknown) => void
   allowImages?: boolean
+  remoteImages?: MarkdownRemoteImagePolicy
   resolveImage?: MarkdownImageResolver
+  imageReference?: MarkdownImageReference
   codeOverflow?: 'wrap' | 'scroll'
   final?: boolean
   language: BuddyLocale
   writeClipboardText: (text: string) => Promise<void>
 }>(), {
   allowImages: true,
+  remoteImages: 'allow',
   final: true,
 })
 
@@ -43,7 +46,12 @@ const emit = defineEmits<{
 }>()
 
 const { isDark } = useDesktopUi()
-provide(markdownImageContextKey, { resolve: computed(() => props.resolveImage), language: computed(() => props.language) })
+provide(markdownImageContextKey, {
+  resolve: computed(() => props.resolveImage),
+  reference: computed(() => props.imageReference),
+  remoteImages: computed(() => props.remoteImages),
+  language: computed(() => props.language),
+})
 const disableImages: NonNullable<NodeRendererProps['customMarkdownIt']> = md => md.disable('image')
 const themeVariables = computed(() => markdownThemeVariables(desktopThemeSnapshot.value.active.colors))
 const codeBlockProps = computed<NonNullable<NodeRendererProps['codeBlockProps']>>(() => ({
@@ -70,7 +78,7 @@ const nestedRendererProps = computed<Partial<NodeRendererProps>>(() => ({
   smoothStreaming: false,
   typewriter: false,
 }))
-provide(markdownHtmlContextKey, { allowImages: computed(() => props.allowImages), nestedRendererProps })
+provide(markdownHtmlContextKey, { allowImages: computed(() => props.allowImages), remoteImages: computed(() => props.remoteImages), nestedRendererProps })
 
 const smoothStreamingOptions = {
   minCharsPerSecond: 30,

@@ -14,6 +14,7 @@ import type { ContentOverlayRegion, ContentWindowDragGeometry, ContentWindowDrag
 import type { DesktopChatWelcomeItem, DesktopChatWelcomePreference } from './desktopChatWelcome'
 import type { DesktopCommandId, DesktopPlatform } from './desktopCommands'
 import type { DesktopUpdateApi, DesktopUpdateCapabilities, DesktopUpdateCheckResult } from './desktopUpdates'
+import type { ImagePreviewApi } from './imagePreview'
 import type { LocalChatApi } from './localChatApi'
 import type { SiteFeedApi } from './siteFeed'
 import { BUDDY_DEFAULT_PERMISSION_MODE } from '../../shared/permissions/permissionMode'
@@ -139,6 +140,9 @@ export const DESKTOP_IPC_CHANNELS = {
   browserRespondToPassword: 'lexora:browser:respond-to-password',
   browserPasswords: 'lexora:browser:passwords',
   browserTakeControl: 'lexora:browser:take-control',
+  imagePreviewOpen: 'lexora:image-preview:open',
+  imagePreviewRelease: 'lexora:image-preview:release',
+  imagePreviewSave: 'lexora:image-preview:save',
   clipboardWriteText: 'lexora:clipboard:write-text',
   clipboardWriteImage: 'lexora:clipboard:write-image',
   clipboardReadPastedImage: 'lexora:clipboard:read-pasted-image',
@@ -380,6 +384,7 @@ export interface LexoraDesktopApi {
     openReleasePage: (url: string) => Promise<void>
   }
   browser: DesktopBrowserApi
+  imagePreview: ImagePreviewApi
   clipboard: {
     getFilePath: (file: File) => string
     writeText: (text: string, html?: string) => Promise<void>
@@ -396,11 +401,11 @@ export interface LexoraDesktopApi {
   }
   window: {
     readonly supportsNativeImagePreview: boolean
-    closeImagePreview: (sessionId: string) => Promise<void>
+    closeImagePreview: (sessionId: string, windowName?: string) => Promise<void>
     getState: () => Promise<DesktopWindowState>
     minimize: () => Promise<void>
     onStateChanged: (listener: (state: DesktopWindowState) => void) => () => void
-    openImagePreview: (sessionId: string) => Promise<void>
+    openImagePreview: (sessionId: string, windowName?: string) => Promise<void>
     toggleMaximize: () => Promise<DesktopWindowState>
   }
   localChat: LocalChatApi

@@ -7,15 +7,18 @@ import type { LocalMessage } from '@buddy-shared/conversation/conversationApi'
 import type { InputMaterialView } from '../../model/materials/inputMaterialView'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { WebLinkOpenMode } from '@/shared/ui/markdown/fileLinkMenu'
+import { inlineArtifactImageRef } from '@buddy-shared/artifacts/inlineArtifactImage'
 import { isRetiredBuddyPromptCommand } from '@buddy-shared/conversation/buddyChatCommands'
 import { resolveBuddyQuoteReference } from '@buddy-shared/conversation/buddyInputMaterial'
 import { buddyPromptDirectiveToText } from '@buddy-shared/conversation/buddyUserContent'
+import { isImageMimeType } from '@buddy-shared/files/fileMimeTypes'
 import { computed, useTemplateRef } from 'vue'
 import { useBuddyIdentity } from '@/modules/buddies'
 import BuddyChatMarkdownContent from '@/shared/ui/markdown/DesktopMarkdownContent.vue'
 import { resolveBuddyAttachmentPreviewUrl, resolveMessageResourcePreviewUrl } from '../../model/attachments/chatAttachmentView'
 import { getInputMaterialViews, inputMaterialLabel } from '../../model/materials/inputMaterialView'
 import { getChatMessageDisplayText, getChatMessageImageLabels, getChatMessageUserContent } from '../../model/transcript/chatMessageContent'
+import { resolveChatArtifactTarget } from '../../model/transcript/chatToolFileTarget'
 import { useArtifactActions } from '../artifacts/artifactActionsContext'
 import ChatInputMaterialStrip from '../materials/ChatInputMaterialStrip.vue'
 import BuddyChatResourceReference from './BuddyChatResourceReference.vue'
@@ -65,6 +68,19 @@ const webLinkMenu = computed(() => {
   return provider ? (href: string) => provider(href, source) : undefined
 })
 const resolveImage = useChatImageResolver(() => props.message.conversationId)
+const imageReference = computed(() => {
+  if (props.message.role !== 'assistant')
+    return
+  const images = props.hiddenArtifacts.filter(artifact =>
+    artifact.conversationId === props.message.conversationId && artifact.kind === 'file' && isImageMimeType(artifact.mimeType),
+  )
+  if (!images.length)
+    return
+  return (src: string) => {
+    const image = resolveChatArtifactTarget(images, src)
+    return image ? inlineArtifactImageRef(image.artifactId) : undefined
+  }
+})
 const materialStrip = useTemplateRef('materialStrip')
 const text = computed(() => getChatMessageDisplayText(
   props.message,
@@ -209,6 +225,7 @@ function handleWebLink(url: string, mode?: WebLinkOpenMode) {
       :file-link-menu="fileLinkMenu"
       :web-link-menu="webLinkMenu"
       :resolve-image="resolveImage"
+      :image-reference="imageReference"
       :on-link-error="chatContent?.onLinkError"
       @open-link="handleMarkdownLink"
     />

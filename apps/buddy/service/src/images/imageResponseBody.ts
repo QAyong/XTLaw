@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { convertToPng } from '@earendil-works/pi-coding-agent'
 import { publicWebUrl, readResponseBytes } from '../../../platform/network/publicWebTransport'
+import { detectSupportedImageMime, isPngSignature } from '../../../shared/images/imageSignature'
 import { WebError } from '../../../shared/network/webProtocol'
 import { ImageGenerationError } from './ImageGenerationGateway'
 import { runNativeImage } from './runNativeImage'
@@ -9,8 +10,7 @@ const MAX_GENERATED_IMAGE_BYTES = 32 * 1024 * 1024
 const MAX_RESPONSE_BYTES = Math.ceil(MAX_GENERATED_IMAGE_BYTES * 4 / 3) + 2 * 1024 * 1024
 const MAX_IMAGE_URL_LENGTH = 8192
 const MAX_IMAGE_URL_REDIRECTS = 3
-const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
-const JPEG_DATA_URL_PREFIX = /^data:image\/(?:jpeg|jpg);base64,/i
+const DATA_URL_BASE64_PREFIX = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i
 
 export async function* readResponseChunks(response: Response, signal: AbortSignal): AsyncGenerator<string> {
   if (!response.body) {
@@ -65,7 +65,7 @@ export function decodePng(value: string): Uint8Array {
 }
 
 export async function decodeGeneratedImageBase64(value: string, signal: AbortSignal): Promise<Uint8Array> {
-  const normalized = JPEG_DATA_URL_PREFIX.test(value.trim()) ? value.trim().replace(JPEG_DATA_URL_PREFIX, '') : value
+  const normalized = DATA_URL_BASE64_PREFIX.test(value.trim()) ? value.trim().replace(DATA_URL_BASE64_PREFIX, '') : value
   if (!/^[A-Z0-9+/]*={0,2}$/i.test(normalized))
     throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
   return normalizeGeneratedImageBytes(new Uint8Array(Buffer.from(normalized, 'base64')), signal)
@@ -135,20 +135,12 @@ function imageUrl(value: string): string {
   }
 }
 
-function isPngSignature(bytes: Uint8Array): boolean {
-  return bytes.byteLength >= PNG_SIGNATURE.byteLength && PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)
-}
-
-function isJpeg(bytes: Uint8Array): boolean {
-  return bytes.byteLength >= 3 && bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF
-}
-
 async function normalizeGeneratedImageBytes(bytes: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
   if (bytes.byteLength > MAX_GENERATED_IMAGE_BYTES)
     throw new ImageGenerationError('IMAGE_GENERATION_RESPONSE_TOO_LARGE')
   if (isPngSignature(bytes))
     return Buffer.isBuffer(bytes) ? new Uint8Array(bytes) : bytes
-  if (!isJpeg(bytes))
+  if (detectSupportedImageMime(bytes) !== 'image/jpeg')
     throw new ImageGenerationError('IMAGE_GENERATION_INVALID_RESPONSE')
   signal.throwIfAborted()
   const converted = await convertToPng(Buffer.from(bytes).toString('base64'), 'image/jpeg')

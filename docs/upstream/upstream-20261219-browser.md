@@ -20,6 +20,6 @@
 
 ## 验证
 
-WSL 冻结锁文件离线安装通过。应用和主进程 vue-tsc、改动文件 ESLint、Playwright 脚本 Node 语法检查及 `git diff --check` 通过。定向 Vitest 共 88 个文件、963 项通过，覆盖浏览器、资源面板、配置与凭据、对话链接、选区、Office 及工作台相关测试。两分支代码用 `git merge-tree` 试合并无文本冲突，未联合运行测试。
+WSL 冻结锁文件离线安装通过。应用和主进程 vue-tsc、改动文件 ESLint、Playwright 脚本 Node 语法检查及 `git diff --check` 通过。定向 Vitest 共 88 个文件、963 项通过，覆盖浏览器、资源面板、配置与凭据、对话链接、选区、Office 及工作台相关测试。两分支代码用 `git merge-tree` 试合并无文本冲突，当时仅做分支验证。后续三轮联合验证通过，已通过 [PR #102](https://github.com/QAyong/XTLaw/pull/102) 合入主线，详见[合并记录](upstream-20261219-media.md)。
 
 Windows 开发预览、Playwright E2E、打包及安装包验证未跑。实机重点确认现有登录态、保存密码与清理数据、下载或截图加入草稿、网页引用、无痕标签、移窗和控制权交接。

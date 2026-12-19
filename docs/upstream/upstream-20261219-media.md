@@ -1,6 +1,14 @@
 # 2026-12-19 资源菜单、图片预览与正文图片引用
 
-从本地 `master` 的 `5a93d150690634aafb382b2e9974741bda46241b` 创建分支 `codex/upstream-20261219-media` 和工作树 `/home/lenovo/code/xtlaw-1219-media`。为复用已移植的预览工具栏、浏览器草稿附件与资源面板接口，先在本分支汇合桌面四项 `eca76a8cb` 和浏览器七项 `07cf0f0ca`，联合基点为 `4013e5a1879a84f698a1c1fb84894a7d0571e9df`。以下三项覆盖前两份记录中对应的暂缓决定。未修改主分支。
+从本地 `master` 的 `5a93d150690634aafb382b2e9974741bda46241b` 创建分支 `codex/upstream-20261219-media` 和工作树 `/home/lenovo/code/xtlaw-1219-media`。为复用已移植的预览工具栏、浏览器草稿附件与资源面板接口，先在本分支汇合桌面四项 `eca76a8cb` 和浏览器七项 `07cf0f0ca`，联合基点为 `4013e5a1879a84f698a1c1fb84894a7d0571e9df`。以下三项覆盖前两份记录中对应的暂缓决定。
+
+## 云端验证与合并
+
+2026-12-19，[PR #102](https://github.com/QAyong/XTLaw/pull/102) 将本日 14 项和 [12 月 17 日的 3 项](upstream-20261217-integration.md) 一并合入 XTLaw 的 `master`。合并提交 `cabdcdf66147652aac64ff4f5767298eb79b93af` 的文件树与 CI 通过的 `78d3f3df07e774d1286a6a383020a4e70c85d232` 一致。
+
+- [首轮 CI](https://github.com/QAyong/XTLaw/actions/runs/50492088012) 有两项失败。提交 `78d3f3df0` 将图片预览策略测试改为检查实际生产页面和开发环境转换结果，保留访问范围。WSL 取消命令后子进程存活的断言在本地和第二轮均未复现，原因未定，未改动 WSL 逻辑。
+- [第二轮 CI](https://github.com/QAyong/XTLaw/actions/runs/50493538510) 共 12 个任务通过、2 个跳过。工作区测试 8,113 项通过、58 项跳过、0 项失败。跨平台检查不覆盖下列 Windows 实机验收。
+- 已移除本日桌面、浏览器和图片三组工作树及本地临时分支，已删除远端集成分支 `codex/upstream-20261219-media`。
 
 | 上游 | 本地提交 | 范围 |
 | --- | --- | --- |

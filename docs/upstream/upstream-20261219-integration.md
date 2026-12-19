@@ -1,6 +1,6 @@
 # 2026-12-19 图片预览、目录选择与对话滚动
 
-从本地 `master` 的 `5a93d150690634aafb382b2e9974741bda46241b` 创建 `codex/upstream-20261219`，工作树为 `/home/lenovo/code/xtlaw-1219`。逐项试合并 `c32fcbc9d..42168f15b`，按确认范围移植四项。历史缺口和旧自动预备 PR #63 未处理，连续基线保留 `ea0435c3`。
+从本地 `master` 的 `5a93d150690634aafb382b2e9974741bda46241b` 创建 `codex/upstream-20261219`，工作树为 `/home/lenovo/code/xtlaw-1219`。逐项试合并 `c32fcbc9d..42168f15b`，按确认范围移植四项。后续已通过 [PR #102](https://github.com/QAyong/XTLaw/pull/102) 合入主线，详见[联合验证与合并记录](upstream-20261219-media.md)。历史缺口和旧自动预备 PR #63 未处理，连续基线保留 `ea0435c3`。
 
 | 上游 | 本地提交或决定 | 范围与原因 |
 | --- | --- | --- |

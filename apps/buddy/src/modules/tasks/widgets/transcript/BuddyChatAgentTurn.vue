@@ -23,6 +23,7 @@ import { useChatTranscriptRowRemeasure, useChatTranscriptValue } from './chatTra
 
 const props = defineProps<{
   actionsDisabled?: boolean
+  awaitingOutput?: boolean
   branchActionsDisabled?: boolean
   branchNavigator?: ChatMessageBranchNavigator | null
   language: BuddyLocale
@@ -158,6 +159,7 @@ const actionCopyText = computed(() => resultNoticeText.value ?? statusLabel.valu
       :nodes="turn.nodes"
       :status-label="statusLabel"
       :top-toggle="showTopProcessToggle"
+      :awaiting-output="isActive && awaitingOutput"
       @toggle="toggleDisclosure"
     />
     <p

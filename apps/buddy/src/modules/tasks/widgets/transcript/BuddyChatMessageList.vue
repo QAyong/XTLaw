@@ -93,6 +93,11 @@ useEventListener(historyElement, 'load', prepareImage, { capture: true })
 const buddies = inject(chatBuddyIdentitiesKey, null)
 const executionTree = useExecutionTree()
 const groups = computed(() => projected?.groups ?? executionTree?.groups.value)
+const awaitingOutputKey = computed(() => {
+  const activity = props.displayRows.at(-1)
+  const process = props.displayRows.at(-2)
+  return activity?.kind === 'activity' && process?.kind === 'agent-turn' && activity.turn.runId === process.turn.runId ? process.key : null
+})
 if (!projected) {
   const resources = createMountedTranscriptResources()
   provide(mountedTranscriptResourcesKey, resources)
@@ -392,6 +397,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :result-usage="groups?.byRoot.get(item.turn.runId)?.usage ?? null"
           :show-identity="item.showIdentity"
           :show-outcome="item.showOutcome"
+          :awaiting-output="item.key === awaitingOutputKey"
           :turn="item.turn"
           @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @regenerate="emit('regenerateAssistant', item.turn.runId)"

@@ -56,6 +56,7 @@ class DesktopApplication {
       onActivityError: () => environment.events.publish({ level: 'warn', event: 'browser.activity.failed', errorCode: 'BROWSER_ACTIVITY_FAILED' }),
       endpoint: localTransports[currentPlatform.transport](environment.paths.browserAdapterSocket),
       getPreferences: () => this.#runtime.config?.browser ?? DEFAULT_BROWSER_PREFERENCES,
+      notificationsEnabled: () => this.#runtime.config?.desktop.notificationsEnabled ?? true,
       testBrokerSocketPath: environment.paths.profile === 'test' ? process.env.LEXORA_BUDDY_BROWSER_ADAPTER_TEST_BROKER_SOCKET : undefined,
     })
     this.#runtime = new DesktopRuntimeHost(environment, this.#windows, this.#browser)

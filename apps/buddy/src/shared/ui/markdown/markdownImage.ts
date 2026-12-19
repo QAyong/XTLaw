@@ -6,6 +6,8 @@ export type MarkdownImageResolution
     | { kind: 'local', src: string }
     | { kind: 'unavailable' }
 
+export type MarkdownRemoteImagePolicy = 'block' | 'allow'
+export type MarkdownImageReference = (src: string) => string | undefined
 // String and null keep compatibility with XTLaw's existing synchronous file-preview resolvers.
 export type MarkdownImageResolverResult = MarkdownImageResolution | string | null
 export type MarkdownImageResolver = (src: string) => MarkdownImageResolverResult | Promise<MarkdownImageResolverResult>
@@ -24,6 +26,8 @@ export function remoteMarkdownImageUrl(src: string): string | undefined {
 }
 
 interface MarkdownImageContext {
+  remoteImages: ComputedRef<MarkdownRemoteImagePolicy>
+  reference: ComputedRef<MarkdownImageReference | undefined>
   resolve: ComputedRef<MarkdownImageResolver | undefined>
   language: ComputedRef<BuddyLocale>
 }
@@ -67,3 +71,5 @@ export function documentRelativePath(documentPath: string, src: string): string 
   const path = segments.join(separator)
   return absolute ? `${drive}${separator}${path}` : path
 }
+export type RemoteImagePrompt = (placeholder: HTMLElement, src: string, alt: string) => (() => void) | undefined
+export const remoteImagePromptKey: InjectionKey<RemoteImagePrompt> = Symbol('remoteImagePrompt')

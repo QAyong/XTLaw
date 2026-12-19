@@ -1,27 +1,12 @@
-import type { Plugin } from 'vite'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'electron-vite'
 import UnoCSS from 'unocss/vite'
+import { allowDevelopmentWebSockets } from './electron/developmentCspPlugin.ts'
 import { extensionRuntimePlugin } from './electron/extensionRuntimePlugin.ts'
 import { radiusTokensPlugin } from './electron/radiusTokensPlugin.ts'
-
-const FILE_PREVIEW_CONNECT_SRC = 'lexora-file://media lexora-file://grant-media lexora-file://task-media'
-const PRODUCTION_CONNECT_SRC = `connect-src 'self' lexora-attachment://preview lexora-attachment://local-preview lexora-artifact://preview lexora-artifact://inline-image lexora-artifact://media ${FILE_PREVIEW_CONNECT_SRC};`
-const DEVELOPMENT_CONNECT_SRC
-  = `connect-src 'self' lexora-attachment://preview lexora-attachment://local-preview lexora-artifact://preview lexora-artifact://inline-image lexora-artifact://media ${FILE_PREVIEW_CONNECT_SRC} ws://localhost:* ws://127.0.0.1:*;`
-
-function allowDevelopmentWebSockets(): Plugin {
-  return {
-    name: 'lexora-buddy-development-csp',
-    apply: 'serve',
-    transformIndexHtml(html) {
-      return html.replace(PRODUCTION_CONNECT_SRC, DEVELOPMENT_CONNECT_SRC)
-    },
-  }
-}
 
 const buddyVersion = JSON.parse(
   readFileSync(new URL('./buddy.version.json', import.meta.url), 'utf8'),
@@ -65,7 +50,6 @@ export default defineConfig({
         input: {
           index: fileURLToPath(new URL('./electron/preload/index.ts', import.meta.url)),
           extensionHost: fileURLToPath(new URL('./electron/preload/extensionHost.ts', import.meta.url)),
-          browserGuest: fileURLToPath(new URL('./electron/preload/browserGuest.ts', import.meta.url)),
         },
         output: {
           format: 'cjs',

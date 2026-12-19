@@ -96,6 +96,10 @@ export interface BrowserCapabilityServiceOptions {
   conversationId: string
   getGrants: () => readonly DirectoryGrant[]
   host: BrowserCapabilityHost
+  linuxWorkspace?: { uid: number, user: string, home: string } & (
+    | { alias: string, identity: string }
+    | { distributionId: string, distributionName: string }
+  )
 }
 
 type BrowserFailure = Extract<BrowserStateResult, { ok: false }>
@@ -136,7 +140,7 @@ export class BrowserCapabilityService {
   #revision = 0
   #disposing: Promise<void> | undefined
   readonly #conversationId: string
-  readonly #getGrants: () => readonly DirectoryGrant[]
+  readonly #getGrants?: () => readonly DirectoryGrant[]
   readonly #host: BrowserCapabilityHost
   #policyObservation: BrowserPolicyObservation | null = null
   #sessionId: string | null = null
@@ -148,15 +152,20 @@ export class BrowserCapabilityService {
   constructor(options: BrowserCapabilityServiceOptions) {
     this.#conversationId = options.conversationId
     this.#getOwner = options.getOwner
-    this.#getGrants = options.getGrants
+    this.#getGrants = options.linuxWorkspace ? undefined : options.getGrants
     this.#host = options.host
   }
 
   get snapshot() { return copyEventSnapshot({ revision: this.#revision, stopping: this.#shutdown.signal.aborted, pending: this.#pending.size, ...this.#binding() }) }
 
-  open(target: BrowserCapabilityOpenTarget, grants = this.#getGrants(), signal?: AbortSignal): Promise<BrowserOpenResult> {
+  open(target: BrowserCapabilityOpenTarget, grants?: readonly DirectoryGrant[], signal?: AbortSignal): Promise<BrowserOpenResult> {
     const captured = copyEventSnapshot(target)
-    const capturedGrants = grants.map(cloneGrant)
+    let capturedGrants: readonly DirectoryGrant[] = []
+    if (captured.kind === 'local-file') {
+      if (!this.#getGrants)
+        return Promise.resolve({ ok: false, error: { code: 'BROWSER_PERMISSION_DENIED', reason: 'UNSUPPORTED_PROTOCOL', recovery: null } })
+      capturedGrants = (grants ?? this.#getGrants()).map(cloneGrant)
+    }
     return this.#queue(() => this.#open(captured, capturedGrants), signal)
   }
 
@@ -482,7 +491,13 @@ export class BrowserCapabilityService {
     ) {
       return null
     }
-    const ref = getBrowserActionRef(input.action)
+    let action = input.action
+    if (action.kind === 'press' && !action.ref && observation.observationContainsHumanInput) {
+      const focused = [...observation.elements.values()].filter(element => element.states.includes('focused'))
+      if (focused.length === 1 && !focused[0].inputMode && supportsBrowserTargetAction(focused[0], action))
+        action = { ...action, ref: focused[0].ref }
+    }
+    const ref = getBrowserActionRef(action)
     if (ref) {
       const target = observation.elements.get(ref) ?? null
       if (!target)
@@ -491,7 +506,7 @@ export class BrowserCapabilityService {
       if (target.frameId !== frameId)
         return null
       return {
-        action: input.action,
+        action,
         documentRevision,
         frameId,
         observationId,
@@ -717,7 +732,7 @@ function createPolicyObservation(
     documentRevision: captured.documentRevision,
     elements,
     observationContainsHumanInput: captured.elements.some(
-      element => element.inputMode === 'human',
+      element => !!element.inputMode,
     ),
     observationId: captured.observationId,
     pageId: captured.pageId,

@@ -15,6 +15,7 @@ import { useChatActivityNavigation } from './useChatActivityNavigation'
 
 const props = defineProps<{
   active?: boolean
+  awaitingOutput?: boolean
   collapsed?: boolean
   completed?: boolean
   disclosureId?: string
@@ -86,6 +87,7 @@ defineExpose({ revealActivity })
           v-if="row.kind === 'activity-group'"
           :ref="view => navigation.register(row.id, view)"
           :group="row"
+          :awaiting-output="awaitingOutput && row === rows.at(-1)"
           :language="language"
           :open-entries="openEntries"
           @toggle-entry="toggleEntry"

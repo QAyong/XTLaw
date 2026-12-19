@@ -141,10 +141,10 @@ describe('buddyChatMessageContent', () => {
     const externalLink = [...links].find(a => a.textContent === '外部官网')
     expect(externalLink).toBeDefined()
     externalLink!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    expect(openWebLink).toHaveBeenCalledWith('https://example.com')
+    expect(openWebLink).toHaveBeenCalledWith('https://example.com', 'default', undefined)
     const localLink = [...links].find(a => a.textContent === '本机预览')!
     localLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    expect(openWebLink).toHaveBeenCalledWith('http://127.0.0.1:4173/')
+    expect(openWebLink).toHaveBeenCalledWith('http://127.0.0.1:4173/', 'default', undefined)
     expect(openSpy).not.toHaveBeenCalled()
 
     app.unmount()
@@ -224,8 +224,11 @@ describe('buddyChatMessageContent', () => {
 
     const previewUrl = taskFileMediaUrl({ conversationId: 'task', path: '/photos/summer #1.jpg' })
     const photoCard = container.querySelector<HTMLElement>('[data-resource-card="photo"]')!
+    const opened = 'lexora-attachment://opened-image/'
+    const open = vi.fn(async (token: string, src: string) => ({ token, src: opened + encodeURIComponent(src), name: 'photo.png', mimeType: 'image/png' }))
+    vi.stubGlobal('lexoraDesktop', { imagePreview: { open, release: async () => {} } })
     photoCard.querySelector('button')!.click()
-    await vi.waitFor(() => expect(document.querySelector('.buddy-image-viewer__stage img')?.getAttribute('src')).toBe(previewUrl))
+    await vi.waitFor(() => expect(document.querySelector('.buddy-image-viewer__stage img')?.getAttribute('src')).toBe(opened + encodeURIComponent(previewUrl)))
     expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('图片查看')
     document.querySelector<HTMLButtonElement>('button[aria-label="关闭大图"]')!.click()
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
@@ -248,7 +251,8 @@ describe('buddyChatMessageContent', () => {
     expect(container.textContent).not.toContain('重试')
 
     container.querySelector<HTMLElement>('[data-resource-card="upload"] button')!.click()
-    await vi.waitFor(() => expect(document.querySelector('.buddy-image-viewer__stage img')?.getAttribute('src')).toBe('lexora-attachment://preview/upload-1'))
+    await vi.waitFor(() => expect(document.querySelector('.buddy-image-viewer__stage img')?.getAttribute('src')).toBe(opened + encodeURIComponent('lexora-attachment://preview/upload-1')))
+    expect(open.mock.calls.map(call => call[1])).toEqual([previewUrl, 'lexora-attachment://preview/upload-1'])
 
     app.unmount()
     container.remove()

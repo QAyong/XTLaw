@@ -167,7 +167,7 @@ function observeOverlays(doc: Document, name: string): () => void {
     if (records.some(record => !(record.target instanceof owner.Element) || !record.target.closest('[data-browser-session-id]')))
       schedule()
   })
-  observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'open', 'role', 'aria-modal', 'data-content-pointer-drag'] })
+  observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'open', 'role', 'aria-modal'] })
   doc.addEventListener('transitionend', schedule, true)
   doc.addEventListener('animationend', schedule, true)
   return () => {
@@ -183,18 +183,15 @@ async function present(entry: BrowserGuestEntry): Promise<void> {
   const location = presentations.location(entry.descriptor.sessionId)
   if (!presentationId || location === 'window' || guests.get(entry.descriptor.sessionId) !== entry)
     return
-  const surface = surfaces.get(entry.descriptor.sessionId)
-  const pageId = surface?.pageId ?? entry.pageId
+  const pageId = entry.descriptor.pageId
   if (!pageId)
     return
-  const { bounds, clip: viewport } = entry.geometry
+  const { bounds, clip } = entry.geometry
+  const surface = surfaces.get(entry.descriptor.sessionId)
   const doc = entry.element.ownerDocument
   if (surface && (entry.measuredSurface !== surface || surface.element.ownerDocument !== doc))
     return
-  const selected = location === 'main' && !!surface && entry.geometry.visible
-  const bottom = selected ? surface.controlBar?.getBoundingClientRect().bottom : undefined
-  const inset = bottom === undefined ? 0 : Math.min(viewport.height, Math.max(0, bottom - viewport.y))
-  const clip = { ...viewport, y: viewport.y + inset, height: viewport.height - inset }
+  const selected = location === 'main' && surface?.pageId === pageId && entry.geometry.visible
   const covered = selected && browserSurfaceOccluded(clip, doc)
   const visible = selected && clip.height > 0 && !covered
   const geometry = JSON.stringify({ pageId, bounds, clip, visible, covered })
@@ -206,7 +203,7 @@ async function present(entry: BrowserGuestEntry): Promise<void> {
   const input = { presentationId, revision: ++revision, nativeName: entry.nativeName, sessionId: entry.descriptor.sessionId, pageId, visible, occluded: covered, bounds, clip }
   try {
     entry.pageId = pageId
-    if (covered && surface) {
+    if (covered) {
       const [snapshot] = await Promise.all([props.api.present({ ...input, previewOnly: true }).catch(() => null), props.api.present(input)])
       if (!current())
         return
@@ -227,7 +224,7 @@ async function present(entry: BrowserGuestEntry): Promise<void> {
       return
     }
     await props.api.present(input)
-    if (current() && visible && surface) {
+    if (current() && visible) {
       surface.onPresented()
       if (entry.preview) {
         await afterPreviewPaint(doc)
@@ -256,8 +253,7 @@ function removeGuest(entry: BrowserGuestEntry): void {
   clearPreview(entry)
   entry.layout?.dispose()
   if (presentationId && entry.pageId && presentations.location(entry.descriptor.sessionId) !== 'window') {
-    const { bounds, clip, visible } = hiddenSurfaceGeometry
-    void props.api.present({ presentationId, revision: ++revision, nativeName: entry.nativeName, sessionId: entry.descriptor.sessionId, pageId: entry.pageId, bounds, clip, visible }).catch(() => {})
+    void props.api.present({ presentationId, revision: ++revision, nativeName: entry.nativeName, sessionId: entry.descriptor.sessionId, pageId: entry.pageId, ...hiddenSurfaceGeometry }).catch(() => {})
   }
   entry.element.remove()
 }

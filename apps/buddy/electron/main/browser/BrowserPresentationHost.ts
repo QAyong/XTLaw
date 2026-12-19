@@ -1,10 +1,12 @@
-import type { BrowserWindow as ElectronWindow, WebContents } from 'electron'
+import type { BrowserWindow as ElectronWindow, MenuItemConstructorOptions, WebContents } from 'electron'
 import type { DesktopBrowserGuestDescriptor, DesktopBrowserMovePresentationInput, DesktopBrowserPresentationInput, DesktopBrowserState } from '../../../shared/browser/browserDesktopApi'
+import type { BrowserFindInput, BrowserFindResult, BrowserPageCommand } from '../../../shared/browser/browserPageTools'
 import type { DetachedNavigation } from './DetachedBrowserWindow'
 import { randomUUID } from 'node:crypto'
-import { BrowserWindow, View, WebContentsView } from 'electron'
+import { BrowserWindow, Menu, View, WebContentsView } from 'electron'
 import { canDetachBrowserPage, canKeepBrowserPageDetached } from '../../../shared/browser/browserDesktopApi'
 import { ContentOverlay } from '../ContentOverlay'
+import { browserPagePreferences } from './BrowserSecurityPolicy'
 import { DetachedBrowserWindow } from './DetachedBrowserWindow'
 
 type PagePresentation
@@ -23,12 +25,11 @@ interface OwnedPage {
 }
 
 interface PresentationOptions {
-  guestPreloadPath?: string
-  appName?: () => string
   resolveContextWindow?: (owner: ElectronWindow, nativeName: string) => ElectronWindow | null
   locationsChanged: () => void
   language: () => 'en-US' | 'zh-CN'
   navigate: (sessionId: string, pageId: string, action: DetachedNavigation) => void
+  find?: (input: BrowserFindInput) => Promise<BrowserFindResult | null>
   closePage: (sessionId: string, pageId: string) => void
 }
 
@@ -46,11 +47,11 @@ export class BrowserPresentationHost {
     this.#options = options
   }
 
-  createPage(descriptor: DesktopBrowserGuestDescriptor): WebContents {
+  createPage(descriptor: DesktopBrowserGuestDescriptor, webContents?: WebContents): WebContents {
     if (this.#pages.has(descriptor.sessionId))
       throw new Error('Browser page already exists')
     this.#parking ??= new BrowserWindow({ show: false, width: 1280, height: 800, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
-    const view = new WebContentsView({ webPreferences: { preload: this.#options?.guestPreloadPath, partition: descriptor.partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, devTools: true, backgroundThrottling: false } })
+    const view = new WebContentsView({ ...(webContents && { webContents }), webPreferences: browserPagePreferences(descriptor.partition) })
     const clip = new View()
     clip.addChildView(view)
     clip.setBounds({ x: 0, y: 0, width: 1280, height: 800 })
@@ -72,6 +73,35 @@ export class BrowserPresentationHost {
     return page.contents
   }
 
+  pageShortcut(sessionId: string, command: BrowserPageCommand, send: () => void): void {
+    const page = this.#pages.get(sessionId)
+    const target = page?.parent
+    if (!page || !target || target === this.#parking || target.isDestroyed())
+      return
+    if (page.presentation?.kind === 'detached') {
+      page.presentation.shell.shortcut(command)
+      return
+    }
+    if (command === 'address' || command === 'find')
+      target.webContents.focus()
+    send()
+  }
+
+  showPageMenu(sessionId: string, build: (getPage: () => WebContents | null) => MenuItemConstructorOptions[]): void {
+    const page = this.#pages.get(sessionId)
+    const window = page?.parent
+    if (!page || !window || window === this.#parking || window.isDestroyed())
+      return
+    const generation = page.generation
+    const items = build(() => this.#pages.get(sessionId) === page && page.parent === window && page.generation === generation
+      && !window.isDestroyed() && !page.contents.isDestroyed()
+      ? page.contents
+      : null)
+    if (page.presentation?.kind === 'detached')
+      items.push({ type: 'separator' }, ...page.presentation.shell.windowItems())
+    Menu.buildFromTemplate(items).popup({ window })
+  }
+
   dismissOverlay(sessionId: string) {
     const host = this.#pages.get(sessionId)?.parent
     if (host)
@@ -91,8 +121,8 @@ export class BrowserPresentationHost {
         this.#returnDetached(page)
     }
     const closed = () => this.detachWindow()
-    const navigation = (event: { isMainFrame?: boolean, isSameDocument?: boolean }, _url?: string, inPlace?: boolean, mainFrame?: boolean) => {
-      if ((event.isMainFrame ?? mainFrame) && !(event.isSameDocument ?? inPlace))
+    const navigation = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => {
+      if (mainFrame && !inPlace)
         invalidate()
     }
     const closing = (event: { defaultPrevented: boolean }) => {
@@ -126,23 +156,6 @@ export class BrowserPresentationHost {
   getContextWindow(sessionId: string): ElectronWindow | null {
     const presentation = this.#pages.get(sessionId)?.presentation
     return presentation?.kind === 'context' ? presentation.window : null
-  }
-
-  getSurfaceWindow(sessionId: string): ElectronWindow | null {
-    const page = this.#pages.get(sessionId)
-    if (!page)
-      return null
-    const presentation = page.presentation
-    const owner = presentation?.kind === 'detached' ? presentation.shell.window : presentation?.window ?? this.#window
-    return owner && !owner.isDestroyed() ? owner : null
-  }
-
-  getPageWindow(webContentsId: number): ElectronWindow | null {
-    for (const page of this.#pages.values()) {
-      if (!page.contents.isDestroyed() && page.contents.id === webContentsId)
-        return this.getSurfaceWindow(page.sessionId)
-    }
-    return null
   }
 
   isDetached(sessionId: string): boolean {
@@ -179,12 +192,12 @@ export class BrowserPresentationHost {
   #openDetached(page: OwnedPage, state: DesktopBrowserState, options: PresentationOptions): void {
     const detached: DetachedBrowserWindow = new DetachedBrowserWindow(state, {
       contents: page.contents,
-      appName: options.appName?.() ?? 'XTLaw',
       language: options.language,
       layout: (bounds) => {
         page.clip.setBounds(bounds)
-        page.view.setBounds(bounds)
+        page.view.setBounds({ ...bounds, x: 0, y: 0 })
       },
+      find: input => current() && options.find ? options.find(input) : Promise.resolve(null),
       navigate: (action) => {
         if (current())
           options.navigate(state.sessionId, state.pageId, action)
@@ -198,8 +211,16 @@ export class BrowserPresentationHost {
           options.closePage(state.sessionId, state.pageId)
       },
       returnToMain: () => {
-        if (current())
-          this.#returnDetached(page)
+        if (!current())
+          return
+        this.#returnDetached(page)
+        const main = this.#window
+        if (main && !main.isDestroyed()) {
+          if (main.isMinimized())
+            main.restore()
+          main.show()
+          main.focus()
+        }
       },
     })
     function current() {
@@ -268,7 +289,7 @@ export class BrowserPresentationHost {
         !snapshot.isEmpty() && this.#token === input.presentationId && this.#pages.get(input.sessionId) === page && page.generation === generation && page.revision === revision
           ? snapshot.toDataURL()
           : null,
-      )
+      ).catch(() => null)
     }
     if (target !== window && (input.visible || input.occluded))
       this.#bindContext(page, target)

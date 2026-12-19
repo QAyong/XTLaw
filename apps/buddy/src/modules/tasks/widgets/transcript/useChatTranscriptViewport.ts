@@ -51,16 +51,21 @@ export function useChatTranscriptViewport(
   const replacement = shallowRef<{ anchorKey: string, height: number, following: boolean } | null>(null)
   const rows = computed(() => {
     const result: { key: string, messageId: string | null, estimate: number, items: ChatTranscriptDisplayRow[], spacer?: boolean }[] = []
-    let divider: ChatTranscriptDisplayRow | null = null
-    for (const row of options.rows()) {
-      if (row.kind === 'day-divider') {
-        divider = row
+    const source = options.rows()
+    let start = 0
+    for (let index = 0; index < source.length; index++) {
+      const row = source[index]!
+      const next = source[index + 1]
+      if (row.kind === 'day-divider' || isReplyIdentity(row, next))
         continue
-      }
-      result.push({ key: row.key, messageId: messageId(row), estimate: estimateHeight(row, estimateLayout.value) + (divider ? 52 : 0), items: divider ? [divider, row] : [row] })
+      if (next?.kind === 'activity' && canGroupRunActivity(row, next.turn.runId))
+        index++
+      const items = source.slice(start, index + 1)
+      const estimate = items.reduce((height, item) => height + estimateHeight(item, estimateLayout.value), 0)
+      result.push({ key: row.key, messageId: messageId(row), estimate, items })
       if (replacement.value?.following && replacement.value.anchorKey === row.key)
         result.push({ key: replacementGapKey, messageId: null, estimate: 0, items: [], spacer: true })
-      divider = null
+      start = index + 1
     }
     if (options.hasTail())
       result.push({ key: 'pending-user-questions', messageId: null, estimate: 120, items: [] })
@@ -309,20 +314,22 @@ export function useChatTranscriptViewport(
     if (!body || !element.offsetParent)
       return
     const inset = body.getBoundingClientRect().top - element.getBoundingClientRect().top
-    const previous = contentInsets.get(key)
-    contentInsets.set(key, inset)
     const index = Number(element.dataset.index)
     const anchor = requestedAnchor.value
-    if (anchor && anchorIndex(anchor) === index && anchor.contentOffsetTop !== undefined && anchor.contentOffsetTop !== inset) {
-      const offset = anchor.messageOffsetTop + anchor.contentOffsetTop - inset
-      restoreScrollAnchor({ ...anchor, messageOffsetTop: offset, contentOffsetTop: inset })
+    const rowAnchor = anchor && anchorIndex(anchor) === index ? anchor : null
+    const previous = rowAnchor?.contentOffsetTop ?? contentInsets.get(key)
+    contentInsets.set(key, inset)
+    if (previous === undefined || Math.abs(inset - previous) <= 0.5)
+      return
+    if (rowAnchor?.contentOffsetTop !== undefined) {
+      restoreScrollAnchor(rowAnchor)
     }
-    else if (!anchor && previous !== undefined && previous !== inset && !options.following()) {
+    else if (!anchor && !options.following()) {
       const item = instance.measurementsCache[index]
       const offset = instance.scrollOffset ?? 0
       const metrics = readScrollMetrics()
       if (item && metrics && item.start <= offset && item.end > offset) {
-        restoreScrollAnchor({ rowKey: key, rowSize: item.size, contentOffsetTop: inset, messageId: rows.value[index]?.messageId ?? '', messageOffsetTop: item.start - offset + previous - inset, metrics })
+        restoreScrollAnchor({ rowKey: key, rowSize: item.size, contentOffsetTop: previous, messageId: rows.value[index]?.messageId ?? '', messageOffsetTop: item.start - offset, metrics })
       }
     }
   }
@@ -375,11 +382,14 @@ export function useChatTranscriptViewport(
       return null
     if (requestedAnchor.value)
       return { ...requestedAnchor.value, metrics }
+    const scrollTop = programmaticTop !== null && Math.abs(programmaticTop - metrics.scrollTop) <= 0.5
+      ? programmaticTop
+      : metrics.scrollTop
     const items = virtualizer.value.getVirtualItems()
-    const item = items.find(item => item.end > metrics.scrollTop && !rows.value[item.index]?.spacer)
-      ?? items.findLast(item => item.start <= metrics.scrollTop && !rows.value[item.index]?.spacer)
+    const item = items.find(item => item.end > scrollTop && !rows.value[item.index]?.spacer)
+      ?? items.findLast(item => item.start <= scrollTop && !rows.value[item.index]?.spacer)
     const row = item && rows.value[item.index]
-    return item && row ? { rowKey: row.key, rowSize: item.size, ...(contentInsets.has(row.key) ? { contentOffsetTop: contentInsets.get(row.key)! } : {}), messageId: row.messageId ?? '', messageOffsetTop: item.start - metrics.scrollTop, metrics } : null
+    return item && row ? { rowKey: row.key, rowSize: item.size, ...(contentInsets.has(row.key) ? { contentOffsetTop: contentInsets.get(row.key)! } : {}), messageId: row.messageId ?? '', messageOffsetTop: item.start - scrollTop, metrics } : null
   }
 
   function anchorIndex(anchor: ChatMessageScrollAnchor): number | undefined {
@@ -441,6 +451,7 @@ export function useChatTranscriptViewport(
 
   function readerIntent() {
     generation++
+    programmaticTop = null
     requestedAnchor.value = null
     layoutAnchor = null
     virtualizer.value.cancelScroll()
@@ -580,6 +591,17 @@ export function useChatTranscriptViewport(
     clearTimeout(layoutTimer)
   })
   return { handle, handleScroll, measureRow, syncRowHeight, virtualRows, totalHeight, tailOffset }
+}
+
+function canGroupRunActivity(row: ChatTranscriptDisplayRow, runId: string) {
+  if (row.kind === 'agent-turn')
+    return row.turn.runId === runId
+  return row.kind === 'message' && row.message.role === 'assistant' && row.message.runId === runId
+}
+
+function isReplyIdentity(row: ChatTranscriptDisplayRow, next: ChatTranscriptDisplayRow | undefined) {
+  return row.kind === 'agent-turn' && row.turn.status === 'running' && row.showIdentity !== false && !row.turn.nodes.length
+    && next?.kind === 'message' && next.message.role === 'assistant' && next.message.runId === row.turn.runId
 }
 
 function messageId(row: ChatTranscriptDisplayRow): string | null {

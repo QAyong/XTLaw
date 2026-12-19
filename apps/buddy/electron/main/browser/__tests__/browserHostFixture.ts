@@ -6,7 +6,7 @@ import { createTemporaryDirectory } from '@buddy-tests/temporaryDirectories'
 import { vi } from 'vitest'
 import { BrowserHost } from '../BrowserHost'
 
-export function createFixture(options: Pick<ConstructorParameters<typeof BrowserHost>[0], 'operations' | 'getDefaultZoomFactor' | 'getFreezeDelay' | 'isDetachedSurface' | 'isContextSurface' | 'showDialog' | 'fetchFavicon' | 'openExternal' | 'selectFiles'> = {}) {
+export function createFixture(options: Pick<ConstructorParameters<typeof BrowserHost>[0], 'operations' | 'getDefaultZoomFactor' | 'getFreezeDelay' | 'isDetachedSurface' | 'isContextSurface' | 'onChildTabOpened' | 'onChildTabClosed' | 'openExternal'> = {}) {
   const ids = Array.from({ length: 16 }, (_, index) => (
     `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`
   ))
@@ -116,10 +116,7 @@ class FakeWebContents extends EventEmitter {
     }),
   })
 
-  readonly debuggerEvents = this.debugger
-
   readonly focus = vi.fn()
-  readonly openDevTools = vi.fn()
   readonly sendInputEvent = vi.fn()
   readonly insertText = vi.fn(async () => {})
   readonly loadURL = vi.fn(async (url: string) => {
@@ -165,8 +162,6 @@ class FakeWebContents extends EventEmitter {
 
 export function configureSemanticObservation(webContents: FakeWebContents): void {
   webContents.debugger.sendCommand.mockImplementation(async (method) => {
-    if (method === 'DOM.describeNode')
-      return { node: { nodeName: 'INPUT', attributes: ['type', 'file'] } }
     if (method === 'Page.createIsolatedWorld')
       return { executionContextId: 1 }
     if (method === 'Runtime.evaluate')
@@ -348,6 +343,9 @@ class FakeBrowserSession extends EventEmitter {
   })
 
   readonly webRequest = {
+    onBeforeRedirect: vi.fn(),
+    onCompleted: vi.fn(),
+    onErrorOccurred: vi.fn(),
     onHeadersReceived: vi.fn(),
     onBeforeRequest: vi.fn(),
   }

@@ -5,6 +5,7 @@ import { browserAgentTabId } from '@buddy-shared/browser/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, effectScope, h, nextTick, shallowRef } from 'vue'
 import { deferred } from '../../../../../../__tests__/deferred'
+import { browserHtmlPath, normalizeBrowserAddress } from '../browserAddress'
 import { useBrowserAddress } from '../useBrowserAddress'
 import { useBrowserContextSurface } from '../useBrowserContextSurface'
 import { useBrowserSurface } from '../useBrowserSurface'
@@ -23,7 +24,7 @@ function mountBrowser(ensureSession: DesktopBrowserApi['ensureSession'] = async 
     ensureSession: vi.fn(ensureSession),
     navigate: vi.fn(),
     takeControl: vi.fn(),
-    setProfileMode: vi.fn(),
+    setSurface: vi.fn().mockResolvedValue(undefined),
   }
   const app = createApp({ setup() {
     hook = useBrowserContextSurface({
@@ -57,6 +58,23 @@ function mountBrowser(ensureSession: DesktopBrowserApi['ensureSession'] = async 
   } }
 }
 
+describe('local browser addresses', () => {
+  it.each([
+    ['file:///tmp/%E9%A1%B5%20%231%25.HTML', '/tmp/页 #1%.HTML'],
+    ['/tmp/页 #1%.html', '/tmp/页 #1%.html'],
+    ['file:///C:/docs/demo.htm', 'C:/docs/demo.htm'],
+    ['C:\\docs\\demo.htm', 'C:\\docs\\demo.htm'],
+    ['file://example.com/demo.html', null],
+    ['file:///tmp/file%00.html', null],
+    ['file:///tmp/code.js', null],
+    ['//server/share/index.html', null],
+    ['/tmp/a.txt', null],
+  ])('routes %s separately from web navigation', (value, expected) => {
+    expect(browserHtmlPath(value)).toBe(expected)
+    expect(normalizeBrowserAddress(value)).toBeNull()
+  })
+})
+
 describe('browser context ownership', () => {
   it('shows initialization work, exposes failure and can retry without replacing the tab', async () => {
     const initial = deferred<DesktopBrowserState>()
@@ -66,11 +84,16 @@ describe('browser context ownership', () => {
     await nextTick()
     expect(hook.isLoading.value).toBe(false)
     expect(hook.failed.value).toBe(true)
+    expect(hook.tabLimitReached.value).toBe(false)
+    api.ensureSession.mockRejectedValueOnce(new Error('BrowserHostError: BROWSER_SESSION_LIMIT_REACHED'))
+    await hook.retry()
+    expect(hook.tabLimitReached.value).toBe(true)
     const retry = deferred<DesktopBrowserState>()
     api.ensureSession.mockReturnValueOnce(retry.promise)
     const retrying = hook.retry()
     expect(hook.isLoading.value).toBe(true)
     expect(hook.failed.value).toBe(false)
+    expect(hook.tabLimitReached.value).toBe(false)
     retry.resolve(browserState())
     await retrying
     expect(hook.state.value?.sessionId).toBe('session')
@@ -78,7 +101,7 @@ describe('browser context ownership', () => {
     expect(hook.failed.value).toBe(false)
   })
 
-  it('preserves the owner page through human control and profile replacement', async () => {
+  it('preserves the owner page through human control', async () => {
     const key = browserAgentTabId('child-run')
     let hostState: DesktopBrowserState = {
       ...browserState(),
@@ -106,10 +129,6 @@ describe('browser context ownership', () => {
       owner: { runId: 'child-run', buddyId: 'child' },
     })
     expect(hook.failed.value).toBe(false)
-    const replacement = { ...hostState, sessionId: 'private-session', pageId: 'private-page', profileMode: 'incognito' as const }
-    api.setProfileMode.mockResolvedValue(replacement)
-    expect(await hook.setProfileMode('incognito')).toBe(true)
-    expect(hook.state.value).toEqual(replacement)
   })
 
   it('keeps the newest navigation result when commands finish out of order', async () => {
@@ -154,6 +173,9 @@ describe('browser context ownership', () => {
     const address = scope.run(() => useBrowserAddress(state, () => pending.promise))!
     address.updateAddress('a.example')
     const opening = address.openAddress()
+    expect(address.address.value).toBe('https://a.example/')
+    state.value = { ...browserState(), status: 'loading', pendingUrl: 'https://redirected.example/' }
+    expect(address.address.value).toBe('https://redirected.example/')
     address.updateAddress('b.example')
     address.updateAddress('a.example')
     state.value = browserState('https://navigated.example/')
@@ -162,60 +184,41 @@ describe('browser context ownership', () => {
     expect(address.address.value).toBe('a.example')
   })
 
-  it('ignores presentation callbacks for a stale binding', () => {
+  it('publishes only the current page and mount acknowledgement, including A → B → A', () => {
     const scope = effectScope()
     cleanups.push(() => scope.stop())
     const sessionId = shallowRef('session')
-    const pageId = shallowRef('page')
+    const pageId = shallowRef('page-a')
     const element = shallowRef(document.createElement('div'))
-    const surfaces: BrowserGuestSurface[] = []
+    const visible = shallowRef(true)
+    const mounts: BrowserGuestSurface[] = []
+    const mounted = new Set<BrowserGuestSurface>()
     const host = {
-      show: (_id: string, surface: BrowserGuestSurface) => { surfaces.push(surface) },
-      hide: vi.fn(),
+      show: (_: string, surface: BrowserGuestSurface) => {
+        mounts.push(surface)
+        mounted.add(surface)
+      },
+      hide: (_: string, surface: BrowserGuestSurface) => mounted.delete(surface),
     }
-    const presented = scope.run(() => useBrowserSurface({ guestHost: host, sessionId, pageId, element }))!
-    element.value = document.createElement('div')
-    surfaces[0]!.onPresented()
-    expect(presented.value).toBe(false)
-    surfaces[1]!.onPresented()
-    expect(presented.value).toBe(true)
-    expect(host.hide).toHaveBeenCalledExactlyOnceWith('session', surfaces[0])
-    scope.stop()
-    expect(presented.value).toBe(false)
-  })
-
-  it('hides and restores the same guest without changing the session or address draft', async () => {
-    const scope = effectScope()
-    cleanups.push(() => scope.stop())
-    const sessionId = shallowRef<string | null>('session')
-    const element = shallowRef<HTMLElement | null>(document.createElement('div'))
-    const visible = shallowRef(false)
-    const state = shallowRef<DesktopBrowserState | null>(browserState())
-    let shown: HTMLElement | null = null
-    const host = {
-      show: (_id: string, surface: BrowserGuestSurface) => { shown = surface.element },
-      hide: () => { shown = null },
-    }
-    const address = scope.run(() => {
-      useBrowserSurface({ guestHost: host, sessionId, pageId: shallowRef('page'), element, visible })
-      return useBrowserAddress(state, async () => true)
-    })!
-    address.updateAddress('unfinished.example')
-    await nextTick()
-    expect(shown).toBeNull()
-    visible.value = true
-    await nextTick()
-    expect(shown).toBe(element.value)
+    const ready = scope.run(() => useBrowserSurface({ guestHost: host, sessionId, pageId, element, visible }))!
+    expect(ready.value).toBe(false)
+    pageId.value = 'page-b'
+    pageId.value = 'page-a'
+    mounts[0]!.onPresented()
+    mounts[1]!.onPresented()
+    expect(ready.value).toBe(false)
+    expect([...mounted]).toEqual([mounts[2]])
+    mounts[2]!.onPresented()
+    expect(ready.value).toBe(true)
     visible.value = false
-    await nextTick()
-    expect(shown).toBeNull()
+    mounts[2]!.onPresented()
+    expect(ready.value).toBe(false)
+    expect(mounted.size).toBe(0)
     visible.value = true
-    await nextTick()
-    expect(shown).toBe(element.value)
-    expect(state.value?.sessionId).toBe('session')
-    expect(state.value?.url).toBe('https://example.com/')
-    expect(address.address.value).toBe('unfinished.example')
+    expect(ready.value).toBe(false)
+    mounts[3]!.onPresented()
+    expect(ready.value).toBe(true)
     scope.stop()
-    expect(shown).toBeNull()
+    expect(mounted.size).toBe(0)
   })
 })

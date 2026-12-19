@@ -14,12 +14,13 @@ import type { ContentOverlayRegion, ContentWindowDragGeometry, ContentWindowDrag
 import type { DesktopChatWelcomeItem, DesktopChatWelcomePreference } from './desktopChatWelcome'
 import type { DesktopCommandId, DesktopPlatform } from './desktopCommands'
 import type { DesktopUpdateApi, DesktopUpdateCapabilities, DesktopUpdateCheckResult } from './desktopUpdates'
+import type { ImagePreviewApi } from './imagePreview'
 import type { LocalChatApi } from './localChatApi'
 import type { SiteFeedApi } from './siteFeed'
 import { BUDDY_DEFAULT_PERMISSION_MODE } from '../../shared/permissions/permissionMode'
 import { DEFAULT_DESKTOP_CHAT_WELCOME_ITEMS } from './desktopChatWelcome'
 
-export { DESKTOP_BROWSER_BLOCKED_ACTIONS, DESKTOP_BROWSER_ERROR_CODES, DESKTOP_BROWSER_PROFILE_MODES, DESKTOP_BROWSER_SECURITY_KINDS } from '../../shared/browser/browserDesktopApi'
+export { DESKTOP_BROWSER_ERROR_CODES, DESKTOP_BROWSER_PROFILE_MODES, DESKTOP_BROWSER_SECURITY_KINDS } from '../../shared/browser/browserDesktopApi'
 
 export const WORKBENCH_DOCUMENT_ARGUMENT = '--lexora-workbench-document='
 export type ContentWindowKind = 'task' | 'context'
@@ -93,11 +94,23 @@ export const DESKTOP_IPC_CHANNELS = {
   browserLocateElement: 'lexora:browser:locate-element',
   browserAttachGuest: 'lexora:browser:attach-guest',
   browserCaptureScreenshot: 'lexora:browser:capture-screenshot',
+  browserCaptureScreenshotImage: 'lexora:browser:capture-screenshot-image',
   browserClearData: 'lexora:browser:clear-data',
   browserGetDataSummary: 'lexora:browser:get-data-summary',
-  browserSetViewport: 'lexora:browser:set-viewport',
+  browserListSiteData: 'lexora:browser:list-site-data',
+  browserClearSiteData: 'lexora:browser:clear-site-data',
+  browserSetDevToolsOpen: 'lexora:browser:set-devtools-open',
+  browserFindInPage: 'lexora:browser:find-in-page',
+  browserPageShortcut: 'lexora:browser:page-shortcut',
   browserSetZoomFactor: 'lexora:browser:set-zoom-factor',
   browserClose: 'lexora:browser:close',
+  browserChildTabOpened: 'lexora:browser:child-tab-opened',
+  browserListDownloads: 'lexora:browser:list-downloads',
+  browserDownloadsChanged: 'lexora:browser:downloads-changed',
+  browserDownloadAction: 'lexora:browser:download-action',
+  browserReadDownloadAttachment: 'lexora:browser:read-download-attachment',
+  browserClearDownloads: 'lexora:browser:clear-downloads',
+  browserDownloadDirectory: 'lexora:browser:download-directory',
   browserEnsureSession: 'lexora:browser:ensure-session',
   browserGoBack: 'lexora:browser:go-back',
   browserGoForward: 'lexora:browser:go-forward',
@@ -106,6 +119,7 @@ export const DESKTOP_IPC_CHANNELS = {
   browserNavigate: 'lexora:browser:navigate',
   browserOpenArtifact: 'lexora:browser:open-artifact',
   browserOpenFile: 'lexora:browser:open-file',
+  browserChooseHtml: 'lexora:browser:choose-html',
   browserOpenExternal: 'lexora:browser:open-external',
   browserOpenDevTools: 'lexora:browser:open-dev-tools',
   browserReload: 'lexora:browser:reload',
@@ -123,7 +137,12 @@ export const DESKTOP_IPC_CHANNELS = {
   browserStateChanged: 'lexora:browser:state-changed',
   browserStop: 'lexora:browser:stop',
   browserReturnControl: 'lexora:browser:return-control',
+  browserRespondToPassword: 'lexora:browser:respond-to-password',
+  browserPasswords: 'lexora:browser:passwords',
   browserTakeControl: 'lexora:browser:take-control',
+  imagePreviewOpen: 'lexora:image-preview:open',
+  imagePreviewRelease: 'lexora:image-preview:release',
+  imagePreviewSave: 'lexora:image-preview:save',
   clipboardWriteText: 'lexora:clipboard:write-text',
   clipboardWriteImage: 'lexora:clipboard:write-image',
   clipboardReadPastedImage: 'lexora:clipboard:read-pasted-image',
@@ -201,7 +220,7 @@ export interface DesktopTaskSidebarPreferences {
   width: number | null
 }
 
-export type { DesktopBrowserApi, DesktopBrowserAttachGuestInput, DesktopBrowserBlockedAction, DesktopBrowserDownload, DesktopBrowserEnsureSessionInput, DesktopBrowserError, DesktopBrowserErrorCode, DesktopBrowserGuestDescriptor, DesktopBrowserNavigateInput, DesktopBrowserOpenArtifactInput, DesktopBrowserProfileMode, DesktopBrowserSecurityKind, DesktopBrowserSecurityState, DesktopBrowserSessionInput, DesktopBrowserSetProfileModeInput, DesktopBrowserSetSurfaceInput, DesktopBrowserState, DesktopBrowserStatus } from '../../shared/browser/browserDesktopApi'
+export type { DesktopBrowserApi, DesktopBrowserAttachGuestInput, DesktopBrowserEnsureSessionInput, DesktopBrowserError, DesktopBrowserErrorCode, DesktopBrowserGuestDescriptor, DesktopBrowserNavigateInput, DesktopBrowserOpenArtifactInput, DesktopBrowserProfileMode, DesktopBrowserSecurityKind, DesktopBrowserSecurityState, DesktopBrowserSessionInput, DesktopBrowserSetProfileModeInput, DesktopBrowserSetSurfaceInput, DesktopBrowserState, DesktopBrowserStatus } from '../../shared/browser/browserDesktopApi'
 export type { ContentOverlayRegion, ContentWindowDragGeometry, ContentWindowDragHost, ContentWindowDragMode, ContentWindowDragPoint, ContentWindowDragSession, ContentWindowOpenOptions, ContentWindowPlacement } from './contentWindowPlacement'
 export type DesktopContextPanelMode = 'task' | 'space' | 'independent'
 
@@ -365,6 +384,7 @@ export interface LexoraDesktopApi {
     openReleasePage: (url: string) => Promise<void>
   }
   browser: DesktopBrowserApi
+  imagePreview: ImagePreviewApi
   clipboard: {
     getFilePath: (file: File) => string
     writeText: (text: string, html?: string) => Promise<void>
@@ -381,11 +401,11 @@ export interface LexoraDesktopApi {
   }
   window: {
     readonly supportsNativeImagePreview: boolean
-    closeImagePreview: (sessionId: string) => Promise<void>
+    closeImagePreview: (sessionId: string, windowName?: string) => Promise<void>
     getState: () => Promise<DesktopWindowState>
     minimize: () => Promise<void>
     onStateChanged: (listener: (state: DesktopWindowState) => void) => () => void
-    openImagePreview: (sessionId: string) => Promise<void>
+    openImagePreview: (sessionId: string, windowName?: string) => Promise<void>
     toggleMaximize: () => Promise<DesktopWindowState>
   }
   localChat: LocalChatApi

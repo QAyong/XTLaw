@@ -23,7 +23,9 @@ import { ContentWindowPointerSensor } from './contentWindowPointerSensor'
 import { useResourcePanelMenu } from './useResourcePanelMenu'
 import WorkbenchLauncherIcon from './WorkbenchLauncherIcon.vue'
 import WorkbenchResourcePanelAction from './WorkbenchResourcePanelAction.vue'
+import WorkbenchResourcePanelActions from './WorkbenchResourcePanelActions.vue'
 import WorkbenchResourcePanelTab from './WorkbenchResourcePanelTab.vue'
+import './resourcePanelMenu.scss'
 
 const props = withDefaults(defineProps<{
   activeTabId: string | null
@@ -75,6 +77,7 @@ const tabMenu = useResourcePanelMenu({
     void nextTick(() => tabsScrollRoot.value?.ownerDocument.getElementById(`${panelId}-${id}`)?.focus())
   },
 })
+const { preview, groupMenu } = tabMenu
 const { overlayTarget, marker } = useContentWindowPopup(tabMenu.show, tabMenu.dismiss, undefined, true)
 const tabMenuPlacement = computed(() => {
   const host = tabsScrollRoot.value?.ownerDocument.defaultView
@@ -213,12 +216,12 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
 
 <template>
   <section class="desktop-task-context-panel" data-testid="task-context-panel" :data-context-group="groupId ?? 'main'" data-theme-surface="layout">
-    <NDropdown :to="overlayTarget" :menu-props="() => marker" class="min-w-36" trigger="manual" :placement="tabMenuPlacement" :flip="!overlayTarget" :show="tabMenu.show.value" :x="tabMenu.position.value.x" :y="tabMenu.position.value.y" :options="tabMenu.entries.value" @clickoutside="tabMenu.clickOutside" @select="tabMenu.select" @update:show="show => !show && tabMenu.dismiss()" />
+    <NDropdown :to="overlayTarget" :menu-props="() => marker" class="resource-panel-menu" role="menu" trigger="manual" :placement="tabMenuPlacement" :flip="!overlayTarget" :show="tabMenu.show.value" :x="tabMenu.position.value.x" :y="tabMenu.position.value.y" :options="tabMenu.entries.value" @clickoutside="tabMenu.clickOutside" @select="tabMenu.select" @update:show="show => !show && tabMenu.dismiss()" />
     <header v-content-window-drop="{ kind: 'context', acceptsTab }" data-content-tab-strip="context" class="desktop-task-context-panel__header" :style="{ '--tab-count': tabs.length }" data-theme-surface="header">
       <div v-if="tabs.length" ref="tabsScrollRoot" class="desktop-task-context-panel__tabs-scroll" @wheel="scrollWheelHorizontally">
         <DragDropProvider :sensors="sensors" :plugins="plugins" @drag-start="dragStart" @drag-move="dragMove" @drag-end="dragEnd">
           <div class="desktop-task-context-panel__tabs" role="tablist" :aria-label="t('desktop.context.tabCount', { count: tabs.length })">
-            <WorkbenchResourcePanelTab v-for="(tab, index) in tabs" :key="tab.id" v-content-window-drop="{ kind: 'context', beforeId: tab.id }" :tab-id="tab.id" :movable="!useNativeTabDrag && (!!tab.movable || (tab.pinned ? pinnedCount : tabs.length - pinnedCount) > 1)" :data-pinned="!!tab.pinned" class="desktop-task-context-panel__tab" :data-tab-index="index" :style="{ '--tab-index': index }" :class="{ 'is-active': tab.id === selectedTabId }" @contextmenu.prevent="tabMenu.open(tab.id, $event)">
+            <WorkbenchResourcePanelTab v-for="(tab, index) in tabs" :key="tab.id" v-content-window-drop="{ kind: 'context', beforeId: tab.id }" :tab-id="tab.id" :movable="!useNativeTabDrag && (!!tab.movable || (tab.pinned ? pinnedCount : tabs.length - pinnedCount) > 1)" :data-pinned="!!tab.pinned" :data-preview-edge="preview?.move?.id === tab.id ? preview.move.edge : undefined" :data-preview-close="preview?.closing?.has(tab.id) || undefined" class="desktop-task-context-panel__tab" :data-tab-index="index" :style="{ '--tab-index': index }" :class="{ 'is-active': tab.id === selectedTabId }" @contextmenu.prevent="tabMenu.open(tab.id, $event)">
               <div data-tab-face class="desktop-task-context-panel__tab-face">
                 <ContentWindowTooltip :disabled="!tab.tooltip || tab.tooltip === tab.title" :delay="650" placement="bottom-start">
                   <template #trigger>
@@ -251,7 +254,8 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
           </button>
         </div>
       </ContentWindowPopover>
-      <div v-if="maximized !== undefined || $slots.headerActions || $slots['header-actions']" class="desktop-task-context-panel__header-actions">
+      <div v-if="groupMenu.entries.length || maximized !== undefined || $slots.headerActions || $slots['header-actions']" class="desktop-task-context-panel__header-actions">
+        <WorkbenchResourcePanelActions v-if="groupMenu.entries.length" :language="language" :group-menu="groupMenu" />
         <WorkbenchResourcePanelAction
           v-if="maximized !== undefined"
           :icon="maximized ? ArrowMinimize20Regular : ArrowMaximize20Regular"
@@ -335,6 +339,21 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
   flex: 0 1 11rem;
 }
 
+.desktop-task-context-panel__tab[data-preview-edge]::after {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  width: 2px;
+  background: var(--buddy-accent-solid);
+  border-radius: var(--buddy-radius-micro);
+  pointer-events: none;
+}
+.desktop-task-context-panel__tab[data-preview-edge='left']::after { left: 0; }
+.desktop-task-context-panel__tab[data-preview-edge='right']::after { right: 0; }
+.desktop-task-context-panel__tab[data-preview-close] [data-tab-face],
+.desktop-task-context-panel__tab[data-preview-close] .desktop-task-context-panel__tab-close {
+  color: var(--buddy-status-warning-text);
+}
 .desktop-task-context-panel__tab-face {
   position: absolute;
   inset: 0 auto 0 0;
@@ -352,7 +371,7 @@ useResizeObserver(tabsScrollRoot, revealActiveTab)
   touch-action: pan-x;
 }
 @media (hover: hover) {
-  .desktop-task-context-panel__tab:not(:hover, :focus-within, .is-active, [data-pinned='true']) .desktop-task-context-panel__tab-close {
+  .desktop-task-context-panel__tab:not(:hover, :focus-within, .is-active, [data-pinned='true'], [data-preview-close]) .desktop-task-context-panel__tab-close {
     opacity: 0;
   }
 }

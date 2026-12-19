@@ -9,6 +9,7 @@ import type { ImageGenerationDescription, ImageGenerationErrorCode, ImageGenerat
 import type { ImageGenerationService } from './ImageGenerationService'
 import type { ImageGenerationToolDetails } from './imageGenerationToolContract'
 import { defineTool } from '@earendil-works/pi-coding-agent'
+import { inlineArtifactImageRef } from '../../../shared/artifacts/inlineArtifactImage'
 import { readImageGenerationError } from './ImageGenerationGateway'
 import { classifyImageGenerationTool, IMAGE_GENERATION_TOOL_NAME, readImageGenerationToolDetails } from './imageGenerationToolContract'
 import { createImageGenerationParameters, describeImageGeneration, isImageGenerationToolInput } from './imageGenerationToolParameters'
@@ -91,9 +92,10 @@ function createImageGenerationTool(options: CreateImageGenerationExtensionOption
       const executionSignal = signal ?? new AbortController().signal
       try {
         const result = await options.service.generate(parameters, model, executionSignal, options.getExecutionGrants?.(toolCallId), options.createFileWriter?.({ type: 'tool_call', toolCallId, toolName: IMAGE_GENERATION_TOOL_NAME, input: parameters as unknown as Record<string, unknown>, signal: executionSignal }), { runId: options.getRunId()!, toolCallId })
+        const outputs = result.outputs.map(output => ({ ...output, inlineRef: inlineArtifactImageRef(output.artifactId) }))
         return {
           content: [{
-            text: JSON.stringify({ artifactIds: result.artifactIds, generatedCount: result.artifactIds.length, outputs: result.outputs, ...(result.source ? { source: result.source } : {}) }),
+            text: JSON.stringify({ artifactIds: result.artifactIds, generatedCount: result.artifactIds.length, outputs, ...(result.source ? { source: result.source } : {}) }),
             type: 'text' as const,
           }],
           details: result,
@@ -120,6 +122,7 @@ function createImageGenerationTool(options: CreateImageGenerationExtensionOption
       'A follow-up or confirmation continues the original image task and its relevant references. Use lexora_image_list to recover missing conversation IDs. Local files go directly in referencePaths without registration. Do not switch to text-only generation, guess IDs, pass image: hashes, include unrelated images or use legacy reference/mode parameters.',
       'For workspace output, use a relative outputPath such as output/edited.png. A leading / means the filesystem root: do not invent /workspace or /output paths. An absolute path must be the actual intended, writable destination. The tool appends the image extension when omitted and numeric suffixes when multiple images are returned.',
       'A successful image receipt proves file creation, not visual correctness. Compare the actual output with the relevant original references before claiming character, pose or style preservation. A partial outcome with retainedOutputs means images were generated and saved, but the requested destination was not fully published: copy the retained files to an authorized destination and present them using existing file tools, keeping the originals. Do not inspect the input images to fix a local save failure. For unknown or partial outcomes, do not call image generation again or change prompt, path or references to evade the pending request.',
+      'To show a generated image inline, use its returned `inlineRef` as the Markdown image destination instead of its file path.',
     ],
   })
 }

@@ -2,7 +2,7 @@
 import type { NodeRendererProps } from 'markstream-vue'
 import MarkdownRender from 'markstream-vue'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
-import { markdownImageContextKey } from './markdownImage'
+import { markdownImageContextKey, remoteImagePromptKey } from './markdownImage'
 import { resolveMarkdownHtmlImages } from './resolveMarkdownHtmlImages'
 import { isAllowedMarkdownHtmlTag, markdownHtmlContextKey, sanitizeMarkdownHtmlAttrs, sanitizeMarkdownHtmlFragment } from './safeMarkdownHtml'
 
@@ -23,12 +23,14 @@ interface HtmlBlockNodeLike {
   loading?: boolean
 }
 
+const prompt = inject(remoteImagePromptKey, undefined)
 const htmlContext = inject(markdownHtmlContextKey, undefined)
 const imageContext = inject(markdownImageContextKey, undefined)
 const host = useTemplateRef<HTMLElement>('host')
 const empty = shallowRef(false)
 
 const allowImages = computed(() => htmlContext?.allowImages.value ?? true)
+const remoteImages = computed(() => htmlContext?.remoteImages.value ?? 'block')
 const normalizedTag = computed(() => props.node.tag?.trim().toLowerCase() ?? '')
 const children = computed(() => Array.isArray(props.node.children) ? props.node.children : [])
 
@@ -41,6 +43,7 @@ const isStructured = computed(() => (
 
 const containerAttrs = computed(() => sanitizeMarkdownHtmlAttrs(props.node.attrs, normalizedTag.value, {
   allowImages: allowImages.value,
+  remoteImages: remoteImages.value,
 }))
 
 const summaryChild = computed<HtmlBlockNodeLike | null>(() => {
@@ -54,6 +57,7 @@ const summaryHost = useTemplateRef<HTMLElement>('summaryHost')
 const summaryAttrs = computed(() => summaryChild.value
   ? sanitizeMarkdownHtmlAttrs(summaryChild.value.attrs, 'summary', {
       allowImages: allowImages.value,
+      remoteImages: remoteImages.value,
     })
   : {})
 const summaryInnerHtml = computed(() => {
@@ -62,8 +66,6 @@ const summaryInnerHtml = computed(() => {
 })
 
 const bodyChildren = computed(() => summaryChild.value ? children.value.slice(1) : children.value)
-// Markstream can append a separator to an otherwise unchanged HTML block.
-const blockHtml = computed(() => props.node.content.replace(/(?<=>)\s+$/u, ''))
 
 const nestedProps = computed(() => ({
   ...htmlContext?.nestedRendererProps.value,
@@ -71,12 +73,15 @@ const nestedProps = computed(() => ({
 }))
 
 watch(
-  [() => host.value, isStructured, blockHtml, allowImages, () => imageContext?.resolve.value, () => props.node.loading, () => imageContext?.language.value],
-  ([element, structured, raw, images, resolve, loading, language], _, onCleanup) => {
+  [host, isStructured, () => props.node.content.replace(/(?<=>)\s+$/u, ''), allowImages, remoteImages, () => imageContext?.resolve.value, () => props.node.loading, () => imageContext?.language.value, () => imageContext?.reference.value],
+  ([element, structured, raw, images, remotePolicy, resolve, loading, language, reference], _, onCleanup) => {
     if (!element || structured)
       return
     const result = sanitizeMarkdownHtmlFragment(raw, {
       allowImages: images,
+      remoteImages: remotePolicy,
+      prompt: loading ? undefined : prompt,
+      reference,
       language,
     })
     empty.value = !result.hasContent
@@ -91,12 +96,15 @@ watch(
 )
 
 watch(
-  [() => summaryHost.value, summaryInnerHtml, allowImages, () => imageContext?.resolve.value, () => props.node.loading, () => imageContext?.language.value],
-  ([element, raw, images, resolve, loading, language], _, onCleanup) => {
+  [summaryHost, summaryInnerHtml, allowImages, remoteImages, () => imageContext?.resolve.value, () => props.node.loading, () => imageContext?.language.value, () => imageContext?.reference.value],
+  ([element, raw, images, remotePolicy, resolve, loading, language, reference], _, onCleanup) => {
     if (!element)
       return
     const result = sanitizeMarkdownHtmlFragment(raw, {
       allowImages: images,
+      remoteImages: remotePolicy,
+      prompt: loading ? undefined : prompt,
+      reference,
       language,
     })
     element.replaceChildren(result.fragment)

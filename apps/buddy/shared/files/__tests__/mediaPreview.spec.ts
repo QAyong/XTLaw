@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { allowDevelopmentWebSockets } from '../../../electron/developmentCspPlugin'
 import { fileMediaUrl, spaceFileMediaUrl, taskFileMediaUrl } from '../mediaPreview'
 
 const html = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8')
 
-function rendererDirective(name: string): string[] {
-  const policy = /http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(html)?.[1]
+function rendererDirective(name: string, page = html): string[] {
+  const policy = /http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(page)?.[1]
   const directive = policy?.split(';').map(part => part.trim().split(/\s+/)).find(([key]) => key === name)
   return directive?.slice(1) ?? []
 }
@@ -46,15 +47,21 @@ describe('renderer media-src policy', () => {
 })
 
 describe('renderer connect-src for annotated image previews', () => {
-  const config = readFileSync(new URL('../../../electron.vite.config.ts', import.meta.url), 'utf8')
-  const hosts = /const FILE_PREVIEW_CONNECT_SRC = '([^']+)'/.exec(config)?.[1] ?? ''
+  const plugin = allowDevelopmentWebSockets()
+  const development = plugin.transformIndexHtml(html)
 
-  it('allows only the file-manager preview hosts in production and development', () => {
-    expect(hosts).toBe('lexora-file://media lexora-file://grant-media lexora-file://task-media')
-    expect(config).toContain(`lexora-artifact://media \$` + '{FILE_PREVIEW_CONNECT_SRC};')
-    expect(config).toContain('$' + '{FILE_PREVIEW_CONNECT_SRC} ws://localhost:* ws://127.0.0.1:*;')
-    const connect = rendererDirective('connect-src').filter(source => source.startsWith('lexora-file:'))
-    expect(html).toContain(`lexora-artifact://media ${hosts};`)
+  it('adds only local development WebSockets to the production policy', () => {
+    expect(plugin.apply).toBe('serve')
+    expect(rendererDirective('connect-src', development)).toEqual([
+      ...rendererDirective('connect-src'),
+      'ws://localhost:*',
+      'ws://127.0.0.1:*',
+    ])
+  })
+
+  it.each([['production', html], ['development', development]])('allows only the file-manager preview hosts in %s', (_, page) => {
+    const connect = rendererDirective('connect-src', page).filter(source => source.startsWith('lexora-file:'))
+    expect(connect.sort()).toEqual(['lexora-file://grant-media', 'lexora-file://media', 'lexora-file://task-media'])
     for (const url of [
       'lexora-file://media/?path=shot.webp',
       'lexora-file://grant-media/?path=shot.png',

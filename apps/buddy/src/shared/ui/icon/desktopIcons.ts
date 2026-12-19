@@ -1,4 +1,6 @@
 import accountAvatarUrl from './assets/account-avatar.svg'
+import browserDevToolsActiveUrl from './assets/browser-devtools-active.svg'
+import browserDevToolsUrl from './assets/browser-devtools.svg'
 import browserPickElementUrl from './assets/browser-pick-element.svg'
 import deleteUrl from './assets/delete.svg'
 import editFilledUrl from './assets/edit-filled.svg'
@@ -22,6 +24,7 @@ import pinOffUrl from './assets/pin-off.svg'
 import pluginAddUrl from './assets/plugin-add.svg'
 import sidebarChevronUrl from './assets/sidebar-chevron.svg'
 import spaceNoneUrl from './assets/space-none.svg'
+import tabMoveLeftUrl from './assets/tab-move-left.svg'
 import toolCreateFileUrl from './assets/tool-create-file.svg'
 import toolEditFileUrl from './assets/tool-edit-file.svg'
 import toolSearchUrl from './assets/tool-search.svg'
@@ -34,6 +37,8 @@ import windowRestoreUrl from './assets/window-restore.svg'
 
 export const DESKTOP_ICON_URLS = {
   accountAvatar: accountAvatarUrl,
+  browserDevTools: browserDevToolsUrl,
+  browserDevToolsActive: browserDevToolsActiveUrl,
   browserPickElement: browserPickElementUrl,
   delete: deleteUrl,
   edit: editUrl,
@@ -57,6 +62,7 @@ export const DESKTOP_ICON_URLS = {
   pluginAdd: pluginAddUrl,
   sidebarChevron: sidebarChevronUrl,
   spaceNone: spaceNoneUrl,
+  tabMoveLeft: tabMoveLeftUrl,
   toolCreateFile: toolCreateFileUrl,
   toolEditFile: toolEditFileUrl,
   toolSearch: toolSearchUrl,

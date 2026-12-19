@@ -5,8 +5,9 @@ import type { TaskChatWorkspace } from '@/modules/tasks/contracts'
 import type { TaskContextTab } from '@/modules/tasks/model/context-panel/taskContextPanel'
 import type { TaskResourcePanel } from '@/modules/tasks/state/context-panel/useTaskResourcePanel'
 import type { WorkbenchView } from '@/workbench/common/workbench'
+import { INCOGNITO_TAB_PREFIX } from '@buddy-shared/browser/browserDesktopApi'
 import { WindowNew20Regular } from '@vicons/fluent'
-import { computed, onScopeDispose, shallowReactive, watchEffect } from 'vue'
+import { computed, onScopeDispose, watchEffect } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { resourceOpenTarget } from '@/modules/tasks/model/context-panel/resourceOpenTarget'
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
@@ -32,19 +33,9 @@ const emit = defineEmits<{ focusTab: [tab: TaskContextTab | null], toggleMaximiz
 const openTarget = computed(() => resourceOpenTarget(props.panel.activeTab.value, props.resourceView))
 const { t } = useBuddyI18n(() => props.language)
 const { browser, browserGuests } = useTaskEnvironment()
-const switchingProfiles = shallowReactive(new Set<string>())
 const browserApi: DesktopBrowserApi = {
   ...browser,
   ensureSession: (conversation, key) => props.panel.ensureBrowserSession(conversation, key),
-  async setProfileMode(sessionId, mode) {
-    switchingProfiles.add(sessionId)
-    try {
-      return await browser.setProfileMode(sessionId, mode)
-    }
-    finally {
-      switchingProfiles.delete(sessionId)
-    }
-  },
 }
 const { layout } = useWorkbench()
 const views = useContextResourceViews(props.panel, props.context)
@@ -52,9 +43,13 @@ const mainWindow = window
 const entries = computed(() => contentWindows.windows.value.filter(entry => entry.kind === 'context'))
 function canMove(tab: TaskContextTab) {
   if (tab.kind === 'browser') {
+    if (tab.browserKey?.startsWith(INCOGNITO_TAB_PREFIX))
+      return false
     const state = props.panel.browserStates.value[tab.id]
+    if (!state)
+      return !tab.browserKey?.startsWith('agent:')
     const presentation = browserGuests.presentations
-    return state?.profileMode === 'default' && !switchingProfiles.has(state.sessionId)
+    return state?.profileMode === 'default'
       && (!presentation || (presentation.location(state.sessionId) === 'main' && !presentation.isMoving(state.sessionId)))
   }
   // A view tab must still exist in the workbench; plugin views and views owning inline children are movable.
@@ -84,10 +79,15 @@ function present(tab: TaskContextTab) {
 const groups = computed(() => [null, ...entries.value].map((entry, index) => {
   const id = entry?.id ?? 'main'
   const tabs = props.panel.groupTabs(id).map(present)
-  const title = entries.value.length > 1 ? t('desktop.context.windowNumber', { number: index }) : t('desktop.context.windowTitle')
-  return { entry, id, title, tabs }
+  return { entry, id, index, tabs }
 }))
-const windows = computed(() => groups.value.filter(group => group.entry && props.panel.groupIds.value.includes(group.id)).map(({ id, title }) => ({ id, title })))
+const windows = computed(() => groups.value
+  .filter(group => group.entry && props.panel.groupIds.value.includes(group.id))
+  .map(({ id, index }) => ({
+    id,
+    title: t('desktop.context.destinationWindow', { number: index }),
+    windowTitle: entries.value.length > 1 ? t('desktop.context.windowNumber', { number: index }) : t('desktop.context.windowTitle'),
+  })))
 const fileSpacePickerOverlay = computed(() => {
   const groupId = props.panel.fileSpacePickerGroup.value
   if (groupId === 'main')
@@ -96,7 +96,7 @@ const fileSpacePickerOverlay = computed(() => {
 })
 watchEffect(() => {
   for (const group of windows.value)
-    contentWindows.setTitle(group.id, group.title)
+    contentWindows.setTitle(group.id, group.windowTitle)
 })
 </script>
 

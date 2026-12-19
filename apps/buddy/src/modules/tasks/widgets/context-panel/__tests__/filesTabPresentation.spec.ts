@@ -25,8 +25,17 @@ describe('filesTabPresentation', () => {
     })
   })
 
-  it('uses the translated files title and folder icon when no file is selected', () => {
-    expect(filesTabPresentation(tab(''), '文件')).toEqual({
+  it('shows the root only until a file is selected and keeps the pinned tab identity', () => {
+    const current = tab('')
+    expect(filesTabPresentation(current, '文件')).toMatchObject({ title: 'workspace', tooltip: '文件 · workspace', icon: 'folder' })
+    for (const name of ['a.md', 'b.md']) {
+      const next = { ...current, target: { ...current.target, path: `docs/${name}` } }
+      expect(filesTabPresentation(next, '文件')).toEqual({ id: current.id, pinned: true, title: name, fileName: name, tooltip: next.target.path, icon: 'file' })
+    }
+  })
+
+  it('falls back to the translated files title without a root name', () => {
+    expect(filesTabPresentation({ ...tab(''), rootName: '' }, '文件')).toEqual({
       id: 'files:example',
       pinned: true,
       title: '文件',

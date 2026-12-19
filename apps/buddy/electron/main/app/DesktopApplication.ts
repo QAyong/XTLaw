@@ -11,6 +11,7 @@ import { ServiceLifecycleSource } from '../../../shared/lifecycle/ServiceLifecyc
 import { observeLifecycleDiagnostics } from '../../../shared/observability/lifecycleDiagnostics'
 import { runsRpc } from '../../../shared/runs/runApi'
 import { BrowserIntegration } from '../browser/BrowserIntegration'
+import { createCredentialVault } from '../secrets/CredentialVault'
 import { INSTALLER_EXIT_ARGUMENT, isInstallerExitRequest, resolveDesktopLaunchIntent } from '../startupIntent'
 import { showStorageMigration } from '../storage/StorageMigrationWindow'
 import { showStorageUnavailable, StorageUnavailableError } from '../storage/storageUnavailable'
@@ -49,13 +50,14 @@ class DesktopApplication {
     ]
     this.#windows = new DesktopWindowHost(environment)
     this.#browser = new BrowserIntegration({
-      getAppName: () => environment.paths.appName,
       getLanguage: () => this.#runtime.language,
+      vault: createCredentialVault({ buddyHome: environment.paths.buddyHome, reportDiagnostic: environment.events.publish }),
       report: event => environment.events.publish(event),
       isTaskLinked: () => this.#runtime.config?.desktop.contextPanelMode === 'task',
       onActivityError: () => environment.events.publish({ level: 'warn', event: 'browser.activity.failed', errorCode: 'BROWSER_ACTIVITY_FAILED' }),
       endpoint: localTransports[currentPlatform.transport](environment.paths.browserAdapterSocket),
       getPreferences: () => this.#runtime.config?.browser ?? DEFAULT_BROWSER_PREFERENCES,
+      notificationsEnabled: () => this.#runtime.config?.desktop.notificationsEnabled ?? true,
       testBrokerSocketPath: environment.paths.profile === 'test' ? process.env.LEXORA_BUDDY_BROWSER_ADAPTER_TEST_BROKER_SOCKET : undefined,
     })
     this.#runtime = new DesktopRuntimeHost(environment, this.#windows, this.#browser)

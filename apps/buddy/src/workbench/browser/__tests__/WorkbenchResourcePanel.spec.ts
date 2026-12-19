@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, shallowRef } from 'vue'
 import { ContributionRegistry } from '../../services/ContributionRegistry'
 import { WorkbenchController } from '../../services/WorkbenchController'
+import { useResourcePanelMenu } from '../useResourcePanelMenu'
 import { useWorkbenchLaunchers } from '../useWorkbenchLaunchers'
 import WorkbenchResourcePanel from '../WorkbenchResourcePanel.vue'
 
@@ -12,6 +13,34 @@ vi.hoisted(() => {
     unobserve() {}
     disconnect() {}
   }
+})
+
+it('limits moves to the unpinned range and excludes pins from group closure', () => {
+  const closeMany = vi.fn()
+  const move = vi.fn()
+  const tabs = [{ id: 'pin', pinned: true }, { id: 'first' }, { id: 'last' }]
+  const menu = useResourcePanelMenu({
+    tabs: () => tabs,
+    language: () => 'en-US',
+    group: () => 'main',
+    windows: () => [],
+    close: vi.fn(),
+    closeMany,
+    move,
+    pin: vi.fn(),
+    transfer: vi.fn(),
+    transferGroup: vi.fn(),
+  })
+  const button = document.createElement('button')
+  button.oncontextmenu = event => menu.open('first', event)
+  button.dispatchEvent(new MouseEvent('contextmenu'))
+  expect(menu.entries.value.map(row => row.key)).not.toContain('closeAll')
+  menu.select('moveLeft')
+  expect(move).not.toHaveBeenCalled()
+  menu.select('moveRight')
+  expect(move).toHaveBeenCalledWith('first', 'last')
+  menu.groupMenu.value.select('closeAll')
+  expect(closeMany).toHaveBeenCalledWith(['first', 'last'])
 })
 
 it('reveals the selected resource tab after the panel is resized', async () => {
@@ -167,7 +196,7 @@ it('places optional header actions to the right of maximize without moving the a
     expect(add.previousElementSibling?.classList.contains('desktop-task-context-panel__tabs-scroll')).toBe(true)
     const maximize = element.querySelector('[data-testid="context-panel-maximize"]')!
     const actions = element.querySelector('.desktop-task-context-panel__header-actions')!
-    expect([...actions.querySelectorAll('button')]).toEqual([maximize, element.querySelector('[data-test-open]')])
+    expect([...actions.querySelectorAll('button')]).toEqual([element.querySelector('[data-testid="context-panel-more"]'), maximize, element.querySelector('[data-test-open]')])
   }
   finally {
     app.unmount()

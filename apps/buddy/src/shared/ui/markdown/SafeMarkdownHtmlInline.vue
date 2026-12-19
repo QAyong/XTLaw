@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
-import { markdownImageContextKey } from './markdownImage'
+import { markdownImageContextKey, remoteImagePromptKey } from './markdownImage'
 import { resolveMarkdownHtmlImages } from './resolveMarkdownHtmlImages'
 import { isForbiddenMarkdownHtmlTag, markdownHtmlContextKey, sanitizeMarkdownHtmlFragment } from './safeMarkdownHtml'
 
@@ -16,12 +16,14 @@ const props = defineProps<{
   }
 }>()
 
+const prompt = inject(remoteImagePromptKey, undefined)
 const htmlContext = inject(markdownHtmlContextKey, undefined)
 const imageContext = inject(markdownImageContextKey, undefined)
 const host = useTemplateRef<HTMLElement>('host')
 const empty = shallowRef(false)
 
 const allowImages = computed(() => htmlContext?.allowImages.value ?? true)
+const remoteImages = computed(() => htmlContext?.remoteImages.value ?? 'block')
 const streamingTextFallback = computed(() => (
   Boolean(props.node.loading)
   && !props.node.autoClosed
@@ -29,12 +31,15 @@ const streamingTextFallback = computed(() => (
 ))
 
 watch(
-  [() => host.value, streamingTextFallback, () => props.node.content, allowImages, () => imageContext?.resolve.value, () => props.node.loading, () => imageContext?.language.value],
-  ([element, fallback, raw, images, resolve, loading, language], _, onCleanup) => {
+  [host, streamingTextFallback, () => props.node.content, allowImages, remoteImages, () => imageContext?.resolve.value, () => props.node.loading, () => imageContext?.language.value, () => imageContext?.reference.value],
+  ([element, fallback, raw, images, remotePolicy, resolve, loading, language, reference], _, onCleanup) => {
     if (!element || fallback)
       return
     const result = sanitizeMarkdownHtmlFragment(raw, {
       allowImages: images,
+      remoteImages: remotePolicy,
+      prompt: loading ? undefined : prompt,
+      reference,
       language,
     })
     empty.value = !result.hasContent

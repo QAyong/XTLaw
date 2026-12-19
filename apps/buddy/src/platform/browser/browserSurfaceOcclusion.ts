@@ -4,7 +4,7 @@ const modalSelector = '[aria-modal="true"], dialog:modal, .n-modal-mask, .n-draw
 const overlaySelector = `${modalSelector}, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], .n-popover-shared, .n-dropdown-menu, .n-base-select-menu, .n-cascader-menu, .n-date-panel, .n-drawer, .n-notification, .n-message, .workbench-interactions, .desktop-update-reminder, [data-extension-overlay], [data-workbench-hit-regions], [data-browser-occluder]`
 
 export function browserSurfaceOccluded(clip: SurfaceRect, document: Document = window.document): boolean {
-  if (document.querySelector('.workbench.is-dragging, [data-content-pointer-drag]'))
+  if (document.querySelector('.workbench.is-dragging'))
     return true
   for (const overlay of document.querySelectorAll<HTMLElement>(overlaySelector)) {
     const rect = overlay.getBoundingClientRect()

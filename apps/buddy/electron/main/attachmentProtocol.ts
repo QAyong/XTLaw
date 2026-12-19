@@ -1,8 +1,9 @@
+import type { ImagePreviewSessions } from './images/registerImageSessionIpc'
 import type { BuddyServiceSupervisor } from './runtime/BuddyServiceSupervisor'
 import { readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import process from 'node:process'
-import { app, protocol } from 'electron'
+import { app, net, protocol } from 'electron'
 import { readNativeBoundedFile } from '../../platform/filesystem/nativeBoundedFile'
 import { resolveBuddyFileReader } from '../../platform/native/nativeHost'
 import { artifactsRequestSchemas, artifactsResponseSchemas } from '../../shared/artifacts/artifactApi'
@@ -21,7 +22,16 @@ export const attachmentSchemePrivileges: Electron.CustomScheme[] = [ATTACHMENT_P
   privileges: { secure: true, standard: true, stream: true, supportFetchAPI: true, corsEnabled: true },
 }))
 
-export function installAttachmentProtocol(runtime: BuddyServiceSupervisor): () => void {
+export function createLocalPreviewReader(runtime: Pick<BuddyServiceSupervisor, 'request'>) {
+  const fileReader = resolveBuddyFileReader({ appPath: app.getAppPath(), isPackaged: app.isPackaged, resourcesPath: process.resourcesPath })
+  return (url: URL, signal: AbortSignal) => {
+    if (url.protocol === 'lexora-attachment:')
+      return net.fetch(url.href, { signal, cache: 'no-store', redirect: 'error' })
+    return handleMediaRequest(new Request(url, { signal }), runtime, fileReader, true)
+  }
+}
+
+export function installAttachmentProtocol(runtime: BuddyServiceSupervisor, images: ImagePreviewSessions): () => void {
   const fileReader = resolveBuddyFileReader({ appPath: app.getAppPath(), isPackaged: app.isPackaged, resourcesPath: process.resourcesPath })
   const developmentUrl = resolveDevelopmentRendererUrl(process.env.ELECTRON_RENDERER_URL, app.isPackaged)
   const rendererOrigin = developmentUrl ? new URL(developmentUrl).origin : 'lexora-app://renderer'
@@ -40,6 +50,14 @@ export function installAttachmentProtocol(runtime: BuddyServiceSupervisor): () =
       return new Response(null, { status: 405 })
 
     const url = new URL(request.url)
+    if (scheme === ATTACHMENT_PROTOCOL && url.hostname === 'opened-image') {
+      for (const { session } of images.values()) {
+        const response = session.response(request.url)
+        if (response)
+          return response
+      }
+      return new Response(null, { status: 404 })
+    }
     if (scheme === ATTACHMENT_PROTOCOL && url.hostname === 'local-preview') {
       try {
         const [draftId, resourceId, extra] = url.pathname.slice(1).split('/').map(decodeURIComponent)

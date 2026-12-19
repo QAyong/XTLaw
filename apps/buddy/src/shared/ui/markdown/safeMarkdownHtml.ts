@@ -1,9 +1,10 @@
 import type { NodeRendererProps } from 'markstream-vue'
 import type { ComputedRef, InjectionKey } from 'vue'
+import type { MarkdownImageReference, MarkdownRemoteImagePolicy, RemoteImagePrompt } from './markdownImage'
+import { readInlineArtifactImageId } from '@buddy-shared/artifacts/inlineArtifactImage'
 import DOMPurify from 'dompurify'
-import { remoteMarkdownImageUrl } from './markdownImage'
 
-export type MarkdownImageSrcKind = 'remote-https' | 'remote-http' | 'local-protocol' | 'relative' | 'blocked'
+export type MarkdownImageSrcKind = 'remote-https' | 'remote-http' | 'local-protocol' | 'artifact-reference' | 'relative' | 'blocked'
 
 export interface MarkdownHtmlPendingImage {
   element: HTMLImageElement
@@ -13,7 +14,6 @@ export interface MarkdownHtmlPendingImage {
 
 export interface MarkdownHtmlRemoteImage {
   element: HTMLImageElement
-  src: string
   alt: string
 }
 
@@ -26,6 +26,7 @@ export interface SanitizedMarkdownHtmlResult {
 
 export interface MarkdownHtmlContext {
   allowImages: ComputedRef<boolean>
+  remoteImages: ComputedRef<MarkdownRemoteImagePolicy>
   nestedRendererProps: ComputedRef<Partial<NodeRendererProps>>
 }
 
@@ -241,6 +242,8 @@ export function classifyMarkdownImageSrc(rawSrc: string): MarkdownImageSrcKind {
   const trimmed = rawSrc.trim()
   if (!trimmed)
     return 'blocked'
+  if (readInlineArtifactImageId(trimmed))
+    return 'artifact-reference'
   const compact = stripControlChars(trimmed).replace(/\s+/g, '')
   if (!compact || compact.startsWith('//'))
     return 'blocked'
@@ -248,7 +251,7 @@ export function classifyMarkdownImageSrc(rawSrc: string): MarkdownImageSrcKind {
   if (protocolMatch) {
     const protocol = protocolMatch[1]!.toLowerCase()
     if (protocol === 'https:')
-      return remoteMarkdownImageUrl(trimmed) ? 'remote-https' : 'blocked'
+      return 'remote-https'
     if (protocol === 'http:')
       return 'remote-http'
     if (SAFE_LOCAL_IMAGE_PROTOCOLS.has(protocol))
@@ -372,13 +375,14 @@ function preprocessMarkdownHtml(raw: string, allowImages: boolean): string {
 export function sanitizeMarkdownHtmlAttrs(
   attrs: readonly [string, string][] | null | undefined,
   tagName: string,
-  options: { allowImages: boolean },
+  options: { allowImages: boolean, remoteImages?: MarkdownRemoteImagePolicy },
 ): Record<string, string | boolean> {
   const result: Record<string, string | boolean> = {}
   if (!attrs?.length)
     return result
 
   const normalizedTag = tagName.trim().toLowerCase()
+  const allowRemoteHttps = options.remoteImages === 'allow'
   let hasHref = false
   let targetBlank = false
 
@@ -409,8 +413,13 @@ export function sanitizeMarkdownHtmlAttrs(
         result.rel = value
       continue
     }
-    if (key === 'src')
+    if (key === 'src') {
+      if (!options.allowImages || (normalizedTag !== 'img' && normalizedTag !== 'source'))
+        continue
+      if (allowRemoteHttps && classifyMarkdownImageSrc(value) === 'remote-https')
+        result.src = value.trim()
       continue
+    }
     if (BOOLEAN_HTML_ATTRS.has(key)) {
       result[key] = true
       continue
@@ -433,7 +442,7 @@ export function sanitizeMarkdownHtmlAttrs(
 
 export function sanitizeMarkdownHtmlFragment(
   rawHtml: string,
-  options: { allowImages: boolean, language?: 'zh-CN' | 'en-US' },
+  options: { allowImages: boolean, remoteImages?: MarkdownRemoteImagePolicy, language?: 'zh-CN' | 'en-US', prompt?: RemoteImagePrompt, reference?: MarkdownImageReference },
 ): SanitizedMarkdownHtmlResult {
   const empty = document.createDocumentFragment()
   if (!rawHtml)
@@ -458,6 +467,7 @@ export function sanitizeMarkdownHtmlFragment(
     RETURN_DOM_FRAGMENT: true,
   })
 
+  const allowRemoteHttps = options.remoteImages === 'allow'
   const pendingImages: MarkdownHtmlPendingImage[] = []
   const remoteImages: MarkdownHtmlRemoteImage[] = []
 
@@ -482,7 +492,7 @@ export function sanitizeMarkdownHtmlFragment(
   }
 
   for (const source of [...fragment.querySelectorAll('source')]) {
-    if (!options.allowImages) {
+    if (!options.allowImages || !allowRemoteHttps) {
       source.remove()
       continue
     }
@@ -496,27 +506,30 @@ export function sanitizeMarkdownHtmlFragment(
       image.remove()
       continue
     }
-    const rawSrc = image.getAttribute('src')?.trim() ?? ''
+    const src = image.getAttribute('src')?.trim() ?? ''
+    const rawSrc = options.reference?.(src) ?? src
     const alt = image.getAttribute('alt') ?? ''
     const kind = classifyMarkdownImageSrc(rawSrc)
     if (kind === 'blocked') {
       image.remove()
       continue
     }
-    if (kind === 'remote-http') {
-      image.replaceWith(createBlockedImageFallback(alt, options.language))
+    if (kind === 'remote-http' || (kind === 'remote-https' && !allowRemoteHttps)) {
+      const placeholder = createBlockedImageFallback(alt, options.language)
+      image.replaceWith(placeholder)
+      if (kind === 'remote-https')
+        options.prompt?.(placeholder, rawSrc, alt)
       continue
     }
     image.classList.add('buddy-markdown-html-img')
     image.setAttribute('loading', 'lazy')
     image.setAttribute('decoding', 'async')
     if (kind === 'remote-https') {
-      image.removeAttribute('src')
       image.setAttribute('referrerpolicy', 'no-referrer')
-      remoteImages.push({ element: image, src: rawSrc, alt })
+      remoteImages.push({ element: image, alt })
       continue
     }
-    if (kind === 'relative') {
+    if (kind === 'relative' || kind === 'artifact-reference') {
       image.removeAttribute('src')
       pendingImages.push({
         element: image,

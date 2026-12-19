@@ -18,11 +18,13 @@ import { NButton, NSpin } from 'naive-ui'
 import { computed, inject, onBeforeUnmount, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import BuddyImagePreview from '@/shared/ui/media/BuddyImagePreview.vue'
+import { useDocumentImagePreview } from '@/shared/ui/media/useDocumentImagePreview'
 import { getChatMessageFollowupSourceId } from '../../model/transcript/chatMessageActions'
 import {
   formatChatDayDividerLabel,
 } from '../../model/transcript/chatMessageTime'
 import { useExecutionTree } from '../../state/runs/chatExecutionContext'
+import { useArtifactActions } from '../artifacts/artifactActionsContext'
 import BuddyExecutionGroup from '../executions/BuddyExecutionGroup.vue'
 import BuddyQuestionHistory from '../questions/BuddyQuestionHistory.vue'
 import BuddyChatAgentTurn from './BuddyChatAgentTurn.vue'
@@ -40,7 +42,6 @@ import { chatBuddyIdentitiesKey } from './chatBuddyIdentity'
 import { provideChatImageScope } from './chatContentContext'
 import { provideChatTranscriptPresentation } from './chatTranscriptPresentation'
 import { createMountedTranscriptResources, mountedTranscriptResourcesKey, projectedTranscriptKey, registerTaskTranscript } from './taskTranscriptProjection'
-import { useChatImagePreview } from './useChatImagePreview'
 
 const props = defineProps<{
   activeBranchId: string
@@ -84,7 +85,11 @@ const emit = defineEmits<{
 defineSlots<{ tail?: () => unknown }>()
 
 const { t } = useBuddyI18n(() => props.language)
-const { preview, prepareImage, openImage } = useChatImagePreview(() => props.language)
+const { preview, prepareImage, openImage } = useDocumentImagePreview(() => props.language)
+const artifactActions = useArtifactActions()
+const referenceImage = computed(() => preview.value
+  ? artifactActions?.chatImageReference(preview.value, props.conversationId, props.activeBranchId)
+  : undefined)
 provideChatImageScope(() => ({ conversationId: props.conversationId, branchId: props.activeBranchId }))
 const projected = inject(projectedTranscriptKey, null)
 const presentation = provideChatTranscriptPresentation(() => `${props.conversationId}:${props.activeBranchId}`, () => props.displayRows.map(row => row.key), projected?.presentation)
@@ -93,6 +98,11 @@ useEventListener(historyElement, 'load', prepareImage, { capture: true })
 const buddies = inject(chatBuddyIdentitiesKey, null)
 const executionTree = useExecutionTree()
 const groups = computed(() => projected?.groups ?? executionTree?.groups.value)
+const awaitingOutputKey = computed(() => {
+  const activity = props.displayRows.at(-1)
+  const process = props.displayRows.at(-2)
+  return activity?.kind === 'activity' && process?.kind === 'agent-turn' && activity.turn.runId === process.turn.runId ? process.key : null
+})
 if (!projected) {
   const resources = createMountedTranscriptResources()
   provide(mountedTranscriptResourcesKey, resources)
@@ -243,7 +253,7 @@ onBeforeUnmount(clearOutlineHighlight)
     @keydown="openImage"
   >
     <BuddyImagePreview
-      v-if="preview" show click-to-inspect :language="language" :sources="[preview.src]" :names="[preview.name]"
+      v-if="preview" show click-to-inspect :language="language" :items="[preview]" :reference-image="referenceImage"
       @update:show="show => { if (!show) preview = null }"
     />
     <div
@@ -392,6 +402,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :result-usage="groups?.byRoot.get(item.turn.runId)?.usage ?? null"
           :show-identity="item.showIdentity"
           :show-outcome="item.showOutcome"
+          :awaiting-output="item.key === awaitingOutputKey"
           :turn="item.turn"
           @activate-branch="(branchId, beside) => emit('activateBranch', branchId, beside)"
           @regenerate="emit('regenerateAssistant', item.turn.runId)"

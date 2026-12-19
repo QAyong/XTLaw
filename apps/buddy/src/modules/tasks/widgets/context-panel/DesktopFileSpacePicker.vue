@@ -2,8 +2,8 @@
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { getActiveSpaceDirectories, isSpaceWorkspaceDirectoryId } from '@buddy-shared/spaces/spaceApi'
-import { NModal } from 'naive-ui'
-import { computed } from 'vue'
+import { NModal, NScrollbar } from 'naive-ui'
+import { computed, useId } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopSpaceIcon from '../space/DesktopSpaceIcon.vue'
 
@@ -16,7 +16,22 @@ const emit = defineEmits<{ select: [spaceId: string, directoryId: string] }>()
 const show = defineModel<boolean>('show', { required: true })
 const { t } = useBuddyI18n(() => props.language)
 
-const directories = computed(() => props.spaces.flatMap(space => getActiveSpaceDirectories(space).map(directory => ({ space, directory }))))
+const pickerId = useId()
+const groups = computed(() => props.spaces.flatMap((space) => {
+  const directories = getActiveSpaceDirectories(space)
+  if (!directories.length)
+    return []
+  const sections = Object.groupBy(directories, ({ id }) => {
+    if (isSpaceWorkspaceDirectoryId(id))
+      return 'workspace'
+    return id === space.primaryDirectory?.id ? 'primary' : 'additional'
+  })
+  return [{ id: `${pickerId}-${space.id}`, space, sections }]
+}))
+
+function segments(root: string) {
+  return root.split(root.startsWith('/') ? /(?<=\/)/ : /(?<=[\\/])/)
+}
 
 function select(spaceId: string, directoryId: string) {
   emit('select', spaceId, directoryId)
@@ -29,46 +44,98 @@ function select(spaceId: string, directoryId: string) {
     v-model:show="show"
     :to="overlayTarget"
     preset="card"
-    :style="{ width: 'min(28rem, calc(100vw - 2rem))' }"
-    :content-style="{ padding: '0 16px 16px' }"
+    :aria-labelledby="pickerId"
+    :style="{ width: 'min(540px, calc(100vw - 2rem))' }"
+    :content-style="{ padding: '0 8px 20px 20px' }"
   >
     <template #header>
-      {{ t('desktop.context.selectFileSpace') }}
+      <span :id="pickerId">{{ t('desktop.tasks.selectSpaceDirectory') }}</span>
     </template>
-    <div class="desktop-file-space-picker" data-testid="file-space-picker">
-      <button
-        v-for="{ space, directory } in directories"
-        :key="directory.id"
-        class="desktop-file-space-picker__space"
-        type="button"
-        @click="select(space.id, directory.id)"
-      >
-        <DesktopSpaceIcon :icon="space.icon" :icon-color="space.iconColor" :size="20" />
-        <span class="desktop-file-space-picker__copy">
-          <span>{{ space.name }}</span>
-          <span class="desktop-file-space-picker__directory">{{ isSpaceWorkspaceDirectoryId(directory.id) ? t('desktop.context.defaultFolder') : directory.root }}</span>
-        </span>
-      </button>
-      <div v-if="!directories.length" class="desktop-file-space-picker__empty">
-        {{ t('desktop.context.noFileSpaces') }}
+    <NScrollbar
+      class="desktop-file-space-picker max-h-[min(560px,_72vh)]"
+      container-class="overscroll-contain"
+      content-class="grid grid-cols-1 gap-3 pr-3"
+      data-testid="file-space-picker"
+    >
+      <fieldset v-for="{ id, space, sections } in groups" :key="space.id">
+        <legend :id="id">
+          <DesktopSpaceIcon :icon="space.icon" :icon-color="space.iconColor" :size="20" />
+          {{ space.name }}
+        </legend>
+        <div v-for="(directories, kind) in sections" :key="kind" class="desktop-file-space-picker__section">
+          <span v-if="kind !== 'workspace'" :id="`${id}-${kind}`" :class="{ 'is-primary': kind === 'primary' }">
+            {{ t(kind === 'primary' ? 'desktop.context.directoryPrimary' : 'desktop.context.directoryAdditional') }}
+          </span>
+          <div>
+            <button
+              v-for="directory in directories"
+              :key="directory.id"
+              class="desktop-file-space-picker__space"
+              type="button"
+              :aria-labelledby="[id, kind === 'workspace' ? null : `${id}-${kind}`, `${id}-path-${directory.id}`].filter(Boolean).join(' ')"
+              @click="select(space.id, directory.id)"
+            >
+              <span :id="`${id}-path-${directory.id}`" class="desktop-file-space-picker__directory">
+                <template v-if="kind === 'workspace'">{{ t('desktop.context.defaultFolder') }}</template>
+                <span v-for="(segment, index) in segments(directory.root)" v-else :key="index">{{ segment }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </fieldset>
+      <div v-if="!groups.length" class="desktop-file-space-picker__empty">
+        {{ t('desktop.context.noFileDirectories') }}
       </div>
-    </div>
+    </NScrollbar>
   </NModal>
 </template>
 
 <style scoped>
-.desktop-file-space-picker {
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 3px 8px 7px;
+  border: 1px solid var(--buddy-border-subtle);
+  border-radius: var(--buddy-composer-control-radius);
+}
+
+legend {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 0 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.desktop-file-space-picker__section {
   display: grid;
-  max-height: min(24rem, 60vh);
-  gap: 0.25rem;
-  overflow-y: auto;
+  grid-template-columns: clamp(62px, 22%, 76px) minmax(0, 1fr);
+  color: var(--buddy-text-secondary);
+}
+
+.desktop-file-space-picker__section + .desktop-file-space-picker__section {
+  border-top: 1px solid var(--buddy-border-subtle);
+}
+
+.desktop-file-space-picker__section > span {
+  padding: 10px 0 0 2px;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.desktop-file-space-picker__section > div:only-child {
+  grid-column: 1 / -1;
+}
+
+.is-primary {
+  color: var(--buddy-accent-text);
 }
 
 .desktop-file-space-picker__space {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 0.75rem;
+  display: block;
+  width: 100%;
   border: 0;
   border-radius: var(--buddy-icon-button-radius);
   background: transparent;
@@ -88,16 +155,23 @@ function select(spaceId: string, directoryId: string) {
   outline-offset: -2px;
 }
 
-.desktop-file-space-picker__copy {
-  display: grid;
-  min-width: 0;
-  gap: 0.2rem;
+.desktop-file-space-picker__directory {
+  display: block;
+  color: var(--buddy-text-secondary);
+  font: 14px/22px monospace;
+  white-space: pre-wrap;
+}
+
+.desktop-file-space-picker__directory > span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
   overflow-wrap: anywhere;
 }
 
-.desktop-file-space-picker__directory {
-  color: var(--buddy-text-secondary);
-  font-size: 0.75rem;
+.desktop-file-space-picker__directory > span:last-child {
+  color: var(--buddy-text-strong);
+  font-weight: 600;
 }
 
 .desktop-file-space-picker__empty {

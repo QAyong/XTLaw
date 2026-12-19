@@ -36,6 +36,22 @@ describe('model selector after service removal', () => {
     const trigger = root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
     expect(trigger.textContent).toContain('Removed model')
 
+    const effort = root.querySelector<HTMLButtonElement>('.desktop-model-selector__effort')!
+    trigger.click()
+    await nextTick()
+    expect(root.querySelector('.desktop-model-selector__panel--advanced')).not.toBeNull()
+    effort.click()
+    await nextTick()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(effort.getAttribute('aria-expanded')).toBe('true')
+    expect(root.querySelector('.desktop-model-selector__panel--advanced')).toBeNull()
+    trigger.click()
+    await nextTick()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    trigger.click()
+    await nextTick()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+
     props.selectedModel = null
     props.models = hasRemaining ? [remaining] : []
     await nextTick()

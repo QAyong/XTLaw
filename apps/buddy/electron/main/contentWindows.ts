@@ -39,9 +39,13 @@ const defaultAppearance: ContentWindowAppearance = {
   colors: { canvas: '#ffffff', muted: '#6b7280' },
 }
 
-export function resolveContextContentWindow(owner: BrowserWindow, name: string): BrowserWindow | null {
+export function resolveContentWindow(owner: BrowserWindow, name: string, kind?: ContentWindowKind): BrowserWindow | null {
   const entry = stateByOwner.get(owner)?.windows.get(name)
-  return entry?.kind === 'context' && !entry.window.isDestroyed() ? entry.window : null
+  return entry && (!kind || entry.kind === kind) && !entry.released && !entry.window.isDestroyed() ? entry.window : null
+}
+
+export function resolveContextContentWindow(owner: BrowserWindow, name: string) {
+  return resolveContentWindow(owner, name, 'context')
 }
 
 export function updateContentWindowsAppearance(owner: BrowserWindow, colors: DesktopWindowColors, controls: DesktopWindowControls): void {

@@ -4,8 +4,9 @@ import type { ContextPanelGroupTarget, ContextPanelTab } from '../../model/conte
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { LiveDetachHandle } from '@/platform/desktop/chromeTabDrag'
 import type { WorkbenchLauncherAction } from '@/workbench/browser/useWorkbenchLaunchers'
+import { browserFaviconSchema } from '@buddy-shared/browser/browserDesktopSchemas'
 import { Code16Regular, Globe16Regular, WindowConsole20Regular } from '@vicons/fluent'
-import { shallowRef } from 'vue'
+import { reactive } from 'vue'
 import { FileIcon, FolderIcon } from '@/shared/ui/file-icon'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import WorkbenchResourcePanel from '@/workbench/browser/WorkbenchResourcePanel.vue'
@@ -34,9 +35,10 @@ const emit = defineEmits<{
   toggleMaximize: []
 }>()
 defineSlots<{ default?: () => unknown, toolbar?: () => unknown, headerActions?: () => unknown }>()
-const failedFavicons = shallowRef<ReadonlySet<string>>(new Set())
-function faviconFailed(url: string): void {
-  failedFavicons.value = new Set([...failedFavicons.value, url].slice(-64))
+
+const failedFavicons = reactive(new WeakSet<ContextPanelTab>())
+function canDisplayFavicon(tab: ContextPanelTab) {
+  return tab.icon === 'browser' && !!tab.favicon && !failedFavicons.has(tab) && browserFaviconSchema.safeParse(tab.favicon).success
 }
 </script>
 
@@ -45,7 +47,7 @@ function faviconFailed(url: string): void {
     <template #icon="{ tab }">
       <FileIcon v-if="tab.icon === 'file'" :name="tab.fileName ?? tab.title" />
       <FolderIcon v-else-if="tab.icon === 'folder'" class="desktop-task-context-panel__folder-icon" />
-      <img v-else-if="tab.icon === 'browser' && tab.favicon && !failedFavicons.has(tab.favicon)" :key="tab.favicon" :src="tab.favicon" class="desktop-task-context-panel__favicon" alt="" referrerpolicy="no-referrer" @error="faviconFailed(tab.favicon)">
+      <img v-else-if="canDisplayFavicon(tab)" :key="tab.favicon" :src="tab.favicon" alt="" aria-hidden="true" draggable="false" class="w-4 h-4 flex-none object-contain pointer-events-none" @error="failedFavicons.add(tab)">
       <DesktopIcon v-else :component="tab.icon === 'terminal' ? WindowConsole20Regular : tab.icon === 'browser' ? Globe16Regular : Code16Regular" />
     </template>
     <template v-if="$slots.headerActions" #headerActions>

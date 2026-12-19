@@ -3,6 +3,7 @@ import type { BuddyCapability } from '../agent/extensions/BuddyCapability'
 import type { BuddyInProcessExtension } from '../agent/extensions/BuddyInProcessExtension'
 import type { DirectoryGrant } from '../directories/resolveGrantedPath'
 import { defineTool } from '@earendil-works/pi-coding-agent'
+import { inlineArtifactImageRef } from '../../../shared/artifacts/inlineArtifactImage'
 import { classifyOutputPresentTool, isOutputPresentToolInput, OUTPUT_PRESENT_TOOL_NAME, OUTPUT_TOOLS, outputPresentParameters, readOutputPresentToolDetails } from './artifactToolContract'
 
 export function createOutputPresentationCapability(options: CreateOutputPresentationExtensionOptions): BuddyCapability {
@@ -21,7 +22,7 @@ export interface CreateOutputPresentationExtensionOptions {
       cwd: string
       grants: readonly DirectoryGrant[]
       paths: readonly string[]
-    }) => Promise<Array<{ id: string }>>
+    }) => Promise<Array<{ id: string, kind?: string, mimeType?: string | null, name?: string }>>
   }
   conversationId: string
   cwd: string
@@ -51,9 +52,11 @@ export function createOutputPresentationExtension(
               paths: parameters.paths,
             })
             const artifactIds = artifacts.map(artifact => artifact.id)
+            const images = artifacts.filter(artifact => artifact.kind === 'file' && artifact.mimeType?.startsWith('image/'))
+              .map(artifact => ({ name: artifact.name, inlineRef: inlineArtifactImageRef(artifact.id) }))
             return {
               content: [{
-                text: JSON.stringify({ artifactIds, presentedCount: artifactIds.length }),
+                text: JSON.stringify({ artifactIds, presentedCount: artifactIds.length, ...(images.length ? { images } : {}) }),
                 type: 'text' as const,
               }],
               details: { artifactIds },

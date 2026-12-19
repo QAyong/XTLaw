@@ -77,6 +77,16 @@ describe('lexoraConfigStore', () => {
     expect((await store.read()).desktop.chat.readingWidth).toBe('wide')
   })
 
+  it('persists browser download preferences across partial updates and restart', async () => {
+    const { configPath, store } = await createConfigStore('[browser]\nfuture=true\n')
+    expect((await store.read()).browser).toMatchObject({ downloadDirectory: '', askDownloadLocation: true, notifyDownloadComplete: true })
+    const downloads = { downloadDirectory: '/sample/downloads', askDownloadLocation: false, notifyDownloadComplete: false }
+    await store.update({ browser: downloads })
+    await store.update({ browser: { linkOpening: 'system' } })
+    expect((await new LexoraConfigStore({ configPath }).read()).browser).toMatchObject({ ...downloads, linkOpening: 'system' })
+    expect(await readFile(configPath, 'utf8')).toContain('future = true')
+  })
+
   it('defaults link opening to in-app and persists a validated system preference across restart', async () => {
     const { configPath, store } = await createConfigStore()
     expect((await store.read()).browser.linkOpening).toBe('in-app')

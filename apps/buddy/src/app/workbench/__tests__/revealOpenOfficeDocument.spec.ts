@@ -45,10 +45,15 @@ function fixture(extra: { mode?: 'task' | 'space' | 'independent', providers?: F
     scope.view({ id: 'office-test.fallback', renderer: 'office-test.fallback', label: 'Preview', locations: ['context'], multiple: true, supports: resource => resource.scheme === 'file-preview' })
   })
   const controller = new WorkbenchController(registry)
-  const browser: Pick<DesktopBrowserApi, 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
+  const browser: Pick<DesktopBrowserApi, 'onChildTabOpened' | 'onDetachedPageClosed' | 'setManualTabTask' | 'listDetachedSessions' | 'chooseHtml' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
     onGuestsChanged: () => () => {},
     listGuests: async () => [],
     onStateChanged: () => () => {},
+    onChildTabOpened: () => () => {},
+    onDetachedPageClosed: () => () => {},
+    setManualTabTask: async () => {},
+    listDetachedSessions: async () => [],
+    chooseHtml: async () => { throw new Error('Unexpected HTML') },
     ensureSession: async () => { throw new Error('unexpected browser session') },
     close: async () => {},
     openArtifact: async () => { throw new Error('unexpected browser preview') },

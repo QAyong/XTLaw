@@ -17,6 +17,11 @@ function createResourcePanel(overrides: Parameters<typeof contextPanelFixture>[0
     files: { resolve: async () => { throw new Error('Unexpected file resolution') } },
     browser: {
       onStateChanged: () => () => {},
+      onChildTabOpened: () => () => {},
+      onDetachedPageClosed: () => () => {},
+      setManualTabTask: async () => {},
+      listDetachedSessions: async () => [],
+      chooseHtml: async () => { throw new Error('Unexpected HTML') },
       onGuestsChanged: () => () => {},
       listGuests: async () => [],
       close: async () => {},

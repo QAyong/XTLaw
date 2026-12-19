@@ -20,7 +20,7 @@ export interface SettingsContext {
   registry: SettingsRegistryState
   pluginSettings: PluginSettings
   shortcuts: ShortcutSettings
-  browser: Pick<DesktopBrowserApi, 'clearData' | 'getDataSummary' | 'downloadDirectory'>
+  browser: DesktopBrowserApi
   appInfo: Readonly<Ref<DesktopAppInfo | null>>
   applicationSettings: ApplicationSettings
   dataSettings: DesktopDataSettingsCapability

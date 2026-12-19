@@ -94,7 +94,7 @@ it('does not present a detached guest and refreshes identical main bounds after 
   const host = shallowRef<DesktopBrowserGuestSurfaceHost | null>(null)
   const catalog = new BrowserGuestCatalog(api)
   const bounds = { x: 100, y: 200, width: 320, height: 280 }
-  const geometry = { bounds, clip: bounds, visible: true }
+  const geometry = { bounds, clip: bounds, visible: true, width: bounds.width, height: bounds.height }
   let lease: SurfaceLayoutOptions | undefined
   const layout: SurfaceLayout = {
     attach(_, options) {

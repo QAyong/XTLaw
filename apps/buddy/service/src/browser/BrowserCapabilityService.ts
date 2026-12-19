@@ -29,7 +29,6 @@ import type { BrowserTabsResult } from '../../../shared/browser/results'
 import type { BrowserWorkspaceParams } from '../../../shared/browser/session'
 import type { NetworkAuthorizer } from '../../../shared/network/networkAuthorization'
 import type { BrowserApprovalReviewInput } from '../../../shared/permissions/approvalReviewPayload'
-import type { LinuxWorkspace } from '../../../shared/spaces/linuxWorkspace'
 import type { BrowserActionClassification } from '../approvals/browser/classifyBrowserAction'
 import type { DirectoryGrant } from '../directories/resolveGrantedPath'
 import type {
@@ -97,7 +96,10 @@ export interface BrowserCapabilityServiceOptions {
   conversationId: string
   getGrants: () => readonly DirectoryGrant[]
   host: BrowserCapabilityHost
-  linuxWorkspace?: LinuxWorkspace
+  linuxWorkspace?: { uid: number, user: string, home: string } & (
+    | { alias: string, identity: string }
+    | { distributionId: string, distributionName: string }
+  )
 }
 
 type BrowserFailure = Extract<BrowserStateResult, { ok: false }>

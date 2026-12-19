@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
 }>(), { maximized: undefined })
 
 const emit = defineEmits<{ focusTab: [tab: TaskContextTab | null], toggleMaximize: [] }>()
+const DesktopBrowserTabOverview = defineAsyncComponent(() => import('./DesktopBrowserTabOverview.vue'))
 const DesktopTerminalContextSurface = defineAsyncComponent(() => import('./terminal/DesktopTerminalContextSurface.vue'))
 
 const { t } = useBuddyI18n(() => props.language)
@@ -41,6 +42,7 @@ const message = useMessage()
 const { actions, launch } = useWorkbenchLaunchers(controller)
 const { browserGuests } = useTaskEnvironment()
 const main = computed(() => props.groupId === 'main')
+const overviewOpen = shallowRef(false)
 const detachBlocked = computed(() => {
   if (!main.value || props.tabs.every(tab => tab.movable))
     return undefined
@@ -102,6 +104,7 @@ async function detachTabLive(tabId: string, placement: ContentWindowPlacement): 
     <template v-if="main && $slots['header-actions']" #headerActions>
       <slot name="header-actions" :detach-group="{ disabledReason: detachBlocked, run: detachGroup, empty: !tabs.length }" />
     </template>
+    <DesktopBrowserTabOverview v-if="overviewOpen" :panel="panel" :guests="browserGuests" :language="language" @dismiss="overviewOpen = false" />
     <div v-if="unsupported" class="m-auto max-w-80 p-4 text-sm text-muted" role="status">
       {{ t('desktop.context.moveUnsupported') }}
     </div>
@@ -114,7 +117,7 @@ async function detachTabLive(tabId: string, placement: ContentWindowPlacement): 
       </template>
     </DesktopFilesContextSurface>
     <DesktopChangesContextSurface v-if="activeTab?.kind === 'changes'" :key="activeTab.id" :tab="activeTab" :changes="views.changes(activeTab.id)" :language="language" />
-    <DesktopBrowserContextSurface :tab="activeTab?.kind === 'browser' ? activeTab : null" :api="browserApi" :open-local-file="panel.openBrowserAddressFile" :guest-host="browserGuests" :state="activeTab ? panel.browserStates.value[activeTab.id] ?? null : null" :can-move-tab="!!activeTab && panel.canTransferTab(activeTab.id)" :update-state="panel.updateBrowserState" :session-ready="panel.retainBrowserSession" :language="language" :visible="visible && activeTab?.kind === 'browser'" @detach-tab="activeTab && panel.transferTab(activeTab.id, 'new')" @presented="presentedBrowserTab = $event" />
+    <DesktopBrowserContextSurface :tab="activeTab?.kind === 'browser' ? activeTab : null" :api="browserApi" :open-local-file="panel.openBrowserAddressFile" :guest-host="browserGuests" :state="activeTab ? panel.browserStates.value[activeTab.id] ?? null : null" :can-move-tab="!!activeTab && panel.canTransferTab(activeTab.id)" :update-state="panel.updateBrowserState" :session-ready="panel.retainBrowserSession" :language="language" :visible="visible && activeTab?.kind === 'browser'" @new-incognito-tab="activeTab && panel.addIncognitoTab(activeTab.id, $event)" @detach-tab="activeTab && panel.transferTab(activeTab.id, 'new')" @manage-tabs="overviewOpen = true" @presented="presentedBrowserTab = $event" />
     <DesktopTerminalContextSurface v-if="visible && activeTab?.kind === 'terminal'" :key="activeTab.id" :tab="activeTab" :api="panel.terminalApi" :language="language" />
     <slot v-if="!unsupported && activeTab?.kind === 'view'" name="view" :view-id="activeTab.viewId" :visible="visible" />
   </DesktopTaskContextPanel>

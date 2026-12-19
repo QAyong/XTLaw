@@ -39,7 +39,7 @@ import { browserReadModeSchema } from '../../../shared/browser/reading'
 import { toPiToolGroup } from '../agent/extensions/piToolGroup'
 import { createToolClassificationFailure } from '../approvals/toolClassification'
 
-export const BROWSER_TOOLS = toPiToolGroup({ name: 'lexora_browser', description: 'List browser tabs, claim a user tab or resume a task tab by ID, open new tabs in the background or show them in Lexora’s context panel. Read pages, inspect console, network, memory, performance, resource timings, DOM layout and CSS, and interact with elements.', tools: [{ name: 'task_tabs' }, { name: 'open' }, { name: 'snapshot' }, { name: 'read' }, { name: 'act' }] })
+export const BROWSER_TOOLS = toPiToolGroup({ name: 'lexora_browser', description: 'List browser tabs, claim a user tab or resume a task tab by ID, open new tabs in the background or show them in XTLaw’s context panel. Read pages, inspect console, network, memory, performance, resource timings, DOM layout and CSS, and interact with elements.', tools: [{ name: 'task_tabs' }, { name: 'open' }, { name: 'snapshot' }, { name: 'read' }, { name: 'act' }] })
 
 export const BROWSER_TASK_TABS_TOOL_NAME = BROWSER_TOOLS.task_tabs.name
 const browserTabId = Type.String({ pattern: '^t[0-9a-f]{12}$', description: 'Use the tabId returned by open or task_tabs.list. Required when multiple tabs are open.' })
@@ -100,7 +100,7 @@ const browserOpenWaitSpec = Type.Union([
 ])
 
 const browserOpenOptions = {
-  background: Type.Optional(Type.Boolean({ description: 'Defaults to true. Set false to show this page in the context panel; Lexora opens the panel automatically.' })),
+  background: Type.Optional(Type.Boolean({ description: 'Defaults to true. Set false to show this page in the context panel; XTLaw opens the panel automatically.' })),
   until: Type.Optional(browserOpenWaitSpec),
 }
 

@@ -72,7 +72,6 @@ export interface ContextPanelTab {
   movable?: boolean
   pinned?: boolean
   dirty?: boolean
-  favicon?: string | null
   id: string
   title: string
   tooltip?: string

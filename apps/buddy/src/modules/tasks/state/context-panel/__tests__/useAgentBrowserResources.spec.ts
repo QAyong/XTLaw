@@ -83,7 +83,6 @@ function fixture(mode: 'task' | 'space' | 'independent' = 'task') {
     autoCollapse: shallowRef(false),
     linkOpening: shallowRef('in-app'),
     files: { resolve: async () => { throw new Error('Unexpected file') } },
-    openFile: async () => { throw new Error('Unexpected file') },
   }
   const panel = f.scope.run(() => useTaskResourcePanel(panelOptions))!
   return {
@@ -250,7 +249,7 @@ describe('agent browser resources', () => {
     f.publish(agentState('live'))
     await vi.waitFor(() => expect(f.panel.hasTab(tabId('live'))).toBe(true))
     f.panel.selectTab(tabId('live'))
-    expect(f.panel.snapshot()).toEqual({ tabs: [], selections: [] })
+    expect(f.panel.snapshot()).toEqual({ tabs: [], selections: [], openStates: [] })
   })
 
   it.each(['absent', 'live', 'unavailable'] as const)('closes an unbound live tab only when its owner is confirmed absent: %s', async (inspection) => {

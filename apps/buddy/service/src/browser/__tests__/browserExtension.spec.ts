@@ -6,7 +6,6 @@ import type {
 } from '../../../../shared/browser'
 import type { ContextPanelOperationRecord } from '../../../../shared/context-panel/contextPanel'
 import type { RuntimeRpcPeerContract } from '../../../../shared/runtime/rpcPeer'
-import type { LinuxWorkspace } from '../../../../shared/spaces/linuxWorkspace'
 import { Check } from 'typebox/value'
 import { describe, expect, it, vi } from 'vitest'
 import { ContextPanelHost } from '../../../../electron/main/context-panel/ContextPanelHost'
@@ -690,7 +689,7 @@ function createFixture(onOpening?: () => Promise<void>) {
   return { service, tools: registerTools(extension) }
 }
 
-function createCoreBrowser(linuxWorkspace: LinuxWorkspace) {
+function createCoreBrowser(linuxWorkspace: typeof ssh | typeof wsl) {
   const request = vi.fn<RuntimeRpcPeerContract['request']>()
   const onRequest = vi.fn<RuntimeRpcPeerContract['onRequest']>()
   const host = new BrowserHostClient({ request, onRequest })

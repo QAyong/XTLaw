@@ -11,6 +11,49 @@ import { useTaskContextPanel } from '../useTaskContextPanel'
 import { contextPanelFixture, createTaskPanel } from './contextPanelFixture'
 
 describe('useTaskContextPanel', () => {
+  it('keeps ordered documents across search, folder moves, independent opens and restore', () => {
+    const space = fileSpace()
+    const options = { spaces: shallowRef([space]), activeSpace: shallowRef(space) }
+    const panel = createTaskPanel(options)
+    panel.openFiles(space.id)
+    const id = panel.activeTab.value!.id
+    panel.selectFile(id, 'src/a.md')
+    panel.selectFile(id, 'other/a.md')
+    panel.selectFile(id, 'src/b.ts', { lineNumber: 4, column: 3, length: 5 })
+    expect(panel.activeTab.value).toMatchObject({ documents: ['src/a.md', 'other/a.md', 'src/b.ts'], linkPosition: { lineNumber: 4, column: 3, length: 5 } })
+    panel.mapFileDocuments(id, path => path.replace(/^src\//, 'lib/'))
+    panel.selectFile(id, 'lib/a.md')
+    const restored = createTaskPanel(options)
+    restored.restoreSnapshot(JSON.parse(JSON.stringify(panel.snapshot())))
+    expect(restored.activeTab.value).toMatchObject({ id, documents: ['lib/a.md', 'other/a.md', 'lib/b.ts'], target: { path: 'lib/a.md' } })
+    restored.openFileInTab(id, 'lib/b.ts')
+    const separate = restored.activeTab.value!.id
+    expect(separate).not.toBe(id)
+    restored.openFileInTab(id, 'lib/b.ts')
+    expect(restored.activeTab.value?.id).toBe(separate)
+    expect(restored.allTabs.value).toHaveLength(2)
+    restored.mapFileDocuments(id, path => path.startsWith('lib/') ? '' : path)
+    expect(restored.allTabs.value.find(tab => tab.id === id)).toMatchObject({ documents: ['other/a.md'], target: { path: 'other/a.md' } })
+  })
+
+  it('activates a background document when a card opens it without duplicating the manager', () => {
+    const space = fileSpace()
+    const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space), activeConversationId: shallowRef('a') })
+    panel.openFiles(space.id)
+    const id = panel.activeTab.value!.id
+    panel.selectFile(id, 'a.md')
+    panel.selectFile(id, 'b.md')
+    panel.previewFile('/workspace/a.md', { conversationId: 'a', runId: 'run' }, false)
+    expect(panel.allTabs.value).toHaveLength(1)
+    expect(panel.activeTab.value).toMatchObject({ id, documents: ['a.md', 'b.md'], target: { path: 'a.md' } })
+  })
+
+  it('restores old grant tabs and filters invalid or duplicate child paths', () => {
+    const tab = { id: 'files:g', kind: 'files', scope: 'independent', rootName: 'out', target: { root: '/out', path: 'source.md', conversationId: 'owner' } }
+    expect(readContextTab(tab)).toEqual(tab)
+    expect(readContextTab({ ...tab, documents: ['a.md', '../x', '/private', 'a.md', 'C:/x', ''] })).toMatchObject({ documents: ['a.md', 'source.md'] })
+  })
+
   it('reuses a bound file tab for explicit file and directory locations without opening directories as files', () => {
     const space = fileSpace()
     const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space) })

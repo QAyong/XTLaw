@@ -49,6 +49,8 @@ export interface TaskFilesContextTab extends ContextTabSource {
   id: string
   kind: 'files'
   target: FileTarget
+  // Relative to this tab's binding; older snapshots only have target.path.
+  documents?: readonly string[]
   linkPosition?: { lineNumber: number, column: number, length?: number }
   rootName: string
   // Where "locate" points in the tree; selecting a file clears it.

@@ -49,6 +49,43 @@ function manualBrowser(panel: ReturnType<typeof useTaskResourcePanel>) {
   return tab
 }
 
+describe('closing file documents', () => {
+  it('waits for unsaved changes and never closes sibling files on cancel or overlapping requests', async () => {
+    const gate = deferred<boolean>()
+    const calls: unknown[] = []
+    const { panel } = fixture({ closeFileViews: async (id, paths, group) => {
+      calls.push([id, paths, group])
+      return gate.promise
+    } })
+    panel.openGrantedFile({ conversationId: 'task-a', root: '/out', path: 'a.md' }, undefined, true)
+    const id = panel.activeTab.value!.id
+    panel.selectFile(id, 'b.md')
+    const pending = panel.closeDocuments(id, ['a.md', 'a.md', 'missing.md'])
+    expect(await panel.closeDocuments(id, ['b.md'])).toBe(false)
+    expect(await panel.closeTab(id)).toBe(false)
+    gate.resolve(false)
+    expect(await pending).toBe(false)
+    expect(calls).toEqual([[id, ['a.md'], 'main']])
+    expect(panel.activeTab.value).toMatchObject({ documents: ['a.md', 'b.md'], target: { path: 'b.md' } })
+  })
+
+  it('selects the next document, falls back to the left and keeps the empty manager open', async () => {
+    const { panel } = fixture({ closeFileViews: async () => true })
+    panel.openGrantedFile({ conversationId: 'task-a', root: '/out', path: 'a.md' }, undefined, false)
+    const id = panel.activeTab.value!.id
+    panel.selectFile(id, 'b.md')
+    panel.selectFile(id, 'c.md')
+    panel.selectFile(id, 'b.md', { lineNumber: 8, column: 2 })
+    expect(await panel.closeDocuments(id, ['b.md'])).toBe(true)
+    expect(panel.activeTab.value).toMatchObject({ documents: ['a.md', 'c.md'], target: { path: 'c.md' }, linkPosition: undefined })
+    await panel.closeDocuments(id, ['c.md'])
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'a.md' } })
+    await panel.closeDocuments(id, ['a.md'])
+    expect(panel.activeTab.value).toMatchObject({ id, documents: [], target: { path: '' }, tree: { visible: true } })
+    expect(panel.allTabs.value).toHaveLength(1)
+  })
+})
+
 describe('terminal tab ownership', () => {
   it('keeps a deferred open with its original task, and restores only an opaque session reference', async () => {
     const id = crypto.randomUUID()

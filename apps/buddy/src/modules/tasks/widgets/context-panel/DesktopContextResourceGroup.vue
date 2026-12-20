@@ -6,13 +6,16 @@ import type { TaskChatWorkspace } from '@/modules/tasks/contracts'
 import type { ContextPanelGroupTarget, ContextPanelTab, TaskContextTab } from '@/modules/tasks/model/context-panel/taskContextPanel'
 import type { TaskResourcePanel } from '@/modules/tasks/state/context-panel/useTaskResourcePanel'
 import type { LiveDetachHandle } from '@/platform/desktop/chromeTabDrag'
+import { fileTargetKey } from '@buddy-shared/spaces/spaceFileApi'
 import { useMessage } from 'naive-ui'
-import { computed, defineAsyncComponent, onScopeDispose, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, inject, onScopeDispose, shallowRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { fileOperationsKey } from '@/modules/files/ui'
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
 import { contentWindows } from '@/platform/desktop/contentWindows'
 import { useWorkbenchLaunchers } from '@/workbench/browser/useWorkbenchLaunchers'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
+import { documentPaths } from '../../model/context-panel/fileDocuments'
 import DesktopBrowserContextSurface from './DesktopBrowserContextSurface.vue'
 import DesktopChangesContextSurface from './DesktopChangesContextSurface.vue'
 import DesktopFilesContextSurface from './DesktopFilesContextSurface.vue'
@@ -37,7 +40,7 @@ const DesktopBrowserTabOverview = defineAsyncComponent(() => import('./DesktopBr
 const DesktopTerminalContextSurface = defineAsyncComponent(() => import('./terminal/DesktopTerminalContextSurface.vue'))
 
 const { t } = useBuddyI18n(() => props.language)
-const { controller } = useWorkbench()
+const { controller, copies } = useWorkbench()
 const message = useMessage()
 const { actions, launch } = useWorkbenchLaunchers(controller)
 const { browserGuests } = useTaskEnvironment()
@@ -57,6 +60,16 @@ function detachGroup() {
     void props.panel.transferGroup('main', 'new')
 }
 const activeTab = computed(() => props.panel.groupActiveTab(props.groupId))
+const dirtyRevision = shallowRef(0)
+onScopeDispose(copies.onDidChangeDirty(() => dirtyRevision.value++).dispose)
+onScopeDispose(copies.onDidRelease(() => dirtyRevision.value++).dispose)
+const dirtyPaths = computed(() => {
+  void dirtyRevision.value
+  const tab = activeTab.value
+  if (tab?.kind !== 'files')
+    return new Set<string>()
+  return new Set(documentPaths(tab).filter(path => copies.dirty({ scheme: 'file', id: fileTargetKey({ ...tab.target, path }), data: {} })))
+})
 const presentedBrowserTab = shallowRef<string | null>(null)
 const unsupported = computed(() => props.groupId !== 'main' && (activeTab.value?.kind === 'files' || activeTab.value?.kind === 'view') && !props.panel.canTransferTab(activeTab.value.id))
 const presentationPending = computed(() => activeTab.value?.kind === 'browser' && activeTab.value.id !== presentedBrowserTab.value)
@@ -70,7 +83,42 @@ function windowFocused() {
     focus()
 }
 props.hostWindow.addEventListener('focus', windowFocused)
-onScopeDispose(() => props.hostWindow.removeEventListener('focus', windowFocused))
+// Cycle inner file tabs only in the focused, visible file manager group; keep editor focus in place.
+function cycleFileDocument(event: KeyboardEvent) {
+  if (event.key !== 'Tab' || !event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.defaultPrevented)
+    return
+  const tab = activeTab.value
+  if (!props.visible || unsupported.value || tab?.kind !== 'files' || props.panel.focusedTab.value?.id !== tab.id)
+    return
+  const target = event.target as Element | null
+  if (typeof target?.closest !== 'function' || target.closest('[role="dialog"], .n-modal') || target.closest('[data-context-group]')?.getAttribute('data-context-group') !== props.groupId)
+    return
+  const paths = documentPaths(tab)
+  if (paths.length < 2)
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  const index = paths.indexOf(tab.target.path)
+  const next = index < 0 ? (event.shiftKey ? paths.length - 1 : 0) : (index + (event.shiftKey ? -1 : 1) + paths.length) % paths.length
+  props.panel.selectFile(tab.id, paths[next]!)
+}
+props.hostWindow.addEventListener('keydown', cycleFileDocument, true)
+onScopeDispose(() => {
+  props.hostWindow.removeEventListener('focus', windowFocused)
+  props.hostWindow.removeEventListener('keydown', cycleFileDocument, true)
+})
+const fileOperations = inject(fileOperationsKey, null)
+async function copyDocumentPath(tabId: string, path: string) {
+  const tab = props.panel.allTabs.value.find(item => item.id === tabId)
+  if (tab?.kind !== 'files' || !fileOperations)
+    return
+  try {
+    await fileOperations.copyPath({ ...tab.target, path })
+  }
+  catch {
+    message.error(t('desktop.artifacts.copyPathFailed'))
+  }
+}
 async function add(id: string) {
   try {
     await props.panel.runInGroup(props.groupId, () => launch(id))
@@ -108,7 +156,19 @@ async function detachTabLive(tabId: string, placement: ContentWindowPlacement): 
     <div v-if="unsupported" class="m-auto max-w-80 p-4 text-sm text-muted" role="status">
       {{ t('desktop.context.moveUnsupported') }}
     </div>
-    <DesktopFilesContextSurface v-if="!unsupported && activeTab?.kind === 'files'" :key="activeTab.id" :tab="activeTab" :file-preview="views.files(activeTab.id)" :files="context.files" :language="language" @select="panel.selectFile">
+    <DesktopFilesContextSurface
+      v-if="!unsupported && activeTab?.kind === 'files'"
+      :key="activeTab.id"
+      :tab="activeTab"
+      :file-preview="views.files(activeTab.id)"
+      :files="context.files"
+      :language="language"
+      :dirty-paths="dirtyPaths"
+      :close-documents="panel.closeDocuments"
+      :open-file-in-tab="panel.openFileInTab"
+      @select="panel.selectFile"
+      @copy="copyDocumentPath"
+    >
       <template #file-toolbar="bindings">
         <slot name="file-toolbar" v-bind="bindings" />
       </template>

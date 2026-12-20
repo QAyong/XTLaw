@@ -146,7 +146,7 @@ test('file explorer preserves edits and undo through rename, rejects copy confli
   expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
 })
 
-test('markdown links open sibling resource tabs and reuse the source on return', async ({ buddy }) => {
+test('markdown links open second-level tabs in one file manager and reuse documents', async ({ buddy }) => {
   const instance = await buddy.createInstance('markdown-links')
   const directory = path.join(instance.home, 'documents')
   const specs = path.join(directory, 'specs')
@@ -168,23 +168,55 @@ test('markdown links open sibling resource tabs and reuse the source on return',
   await tree.locator('[data-path="specs/template.md"]').click()
   const preview = page.locator('.desktop-document-content__markdown:visible')
   const link = text => preview.getByRole('link').filter({ hasText: text })
+  const documentTab = relativePath => page.locator(`[data-file-tab="${relativePath}"]`)
+  const expectSelectedDocument = relativePath => expect(documentTab(relativePath).getByRole('tab')).toHaveAttribute('aria-selected', 'true')
+  const openDocuments = () => page.locator('[data-file-tab]').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('data-file-tab')))
   const files = page.locator('[data-resource-tab^="files:"]')
   await expect(files).toHaveCount(1)
   const original = await files.first().getAttribute('data-resource-tab')
+  const expectSingleManager = async () => {
+    await expect(files).toHaveCount(1)
+    await expect(page.locator(`[data-resource-tab="${original}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true')
+  }
+  await expect(documentTab('specs/template.md')).toBeVisible()
+  await expectSelectedDocument('specs/template.md')
+
   await link('F-0001').click()
-  await expect(files).toHaveCount(2)
   await expect(preview.getByRole('heading', { name: 'Jobnet picker' })).toBeVisible()
+  await expectSelectedDocument('specs/0001-jobnet-picker/spec.md')
+  await expectSingleManager()
+  await expect.poll(openDocuments).toEqual(['specs/template.md', 'specs/0001-jobnet-picker/spec.md'])
+
   await link('Back').press('Enter')
-  await expect(files).toHaveCount(2)
-  await expect(page.locator(`[data-resource-tab="${original}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true')
   await expect(preview.getByRole('heading', { name: 'Template' })).toBeVisible()
+  await expectSelectedDocument('specs/template.md')
+  await expectSingleManager()
+  await expect.poll(openDocuments).toEqual(['specs/template.md', 'specs/0001-jobnet-picker/spec.md'])
+
+  await documentTab('specs/0001-jobnet-picker/spec.md').click()
+  await expect(preview.getByRole('heading', { name: 'Jobnet picker' })).toBeVisible()
+  await expectSelectedDocument('specs/0001-jobnet-picker/spec.md')
+  await documentTab('specs/template.md').click()
+  await expect(preview.getByRole('heading', { name: 'Template' })).toBeVisible()
+  await expectSelectedDocument('specs/template.md')
+
   await link('Outside').click()
   await expect(page.getByText('无法打开此文件链接，请检查路径和目录权限。')).toBeVisible()
   await expect(preview.getByRole('heading', { name: 'Template' })).toBeVisible()
+  await expectSelectedDocument('specs/template.md')
+  await expectSingleManager()
+
   await link('Plan').click()
   await expect(preview.getByRole('heading', { name: 'Plan A' })).toBeVisible()
+  await expectSelectedDocument('specs/计划 A.md')
+  await expectSingleManager()
+  await expect.poll(openDocuments).toEqual(['specs/template.md', 'specs/0001-jobnet-picker/spec.md', 'specs/计划 A.md'])
+
   await link('Implementation').click()
   await expect(page.getByTestId('workbench-text-editor').locator('.view-lines')).toContainText('export const picker')
+  await expectSelectedDocument('picker.ts')
+  await expectSingleManager()
+  await expect.poll(openDocuments).toEqual(['specs/template.md', 'specs/0001-jobnet-picker/spec.md', 'specs/计划 A.md', 'picker.ts'])
   expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
 })
 

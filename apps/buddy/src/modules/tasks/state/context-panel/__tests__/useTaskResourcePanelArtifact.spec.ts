@@ -93,7 +93,7 @@ function fixture(activeSpace: LocalSpace | null = space(), extra: { providers?: 
 }
 
 describe('markdown document links', () => {
-  it('opens ordinary links in their own file tab with source and position, and needs selectTab before clicking the source again', async () => {
+  it('opens ordinary links as ordered second-level documents in the same file tab with source and position, and ignores stale source clicks', async () => {
     const { panel, onInvalidFileLink } = fixture()
     await panel.openArtifact(artifact())
     const tab = panel.activeTab.value
@@ -108,49 +108,50 @@ describe('markdown document links', () => {
     const linked = panel.activeTab.value
     if (linked?.kind !== 'files')
       throw new Error('Expected linked file tab')
-    expect(linked).toMatchObject({ target: { ...tab.target, path: 'main.ts' }, linkPosition: { lineNumber: 101, column: 4 }, source: { conversationId: 'conversation', runId: 'run' } })
-    expect(linked.id).not.toBe(tab.id)
-    expect(panel.allTabs.value).toHaveLength(2)
-    expect(panel.allTabs.value.find(item => item.id === tab.id)).toMatchObject({ target: { ...tab.target, path: 'docs/report.md' } })
+    expect(linked).toMatchObject({ id: tab.id, target: { ...tab.target, path: 'main.ts' }, documents: ['docs/report.md', 'main.ts'], linkPosition: { lineNumber: 101, column: 4 }, source: { conversationId: 'conversation', runId: 'run' } })
+    expect(panel.allTabs.value).toHaveLength(1)
 
     panel.clearLinkPosition(linked.id)
     expect(panel.allTabs.value.find(item => item.id === linked.id)).toMatchObject({ linkPosition: undefined })
 
+    // A late click from the previous document view carries a stale document target and must be ignored.
     await panel.openDocumentLink(tab.id, tab.target, 'late.md')
-    expect(panel.activeTab.value?.id).toBe(linked.id)
-    expect(panel.allTabs.value).toHaveLength(2)
-    expect(panel.allTabs.value.some(item => item.kind === 'files' && item.target.path.endsWith('late.md'))).toBe(false)
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'main.ts' }, documents: ['docs/report.md', 'main.ts'] })
+    expect(onInvalidFileLink).toHaveBeenCalledOnce()
 
-    panel.selectTab(tab.id)
+    panel.selectFile(tab.id, 'docs/report.md')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'docs/report.md' }, documents: ['docs/report.md', 'main.ts'] })
+
     await panel.openDocumentLink(tab.id, tab.target, 'late.md')
-    expect(panel.activeTab.value).toMatchObject({ kind: 'files', target: { ...tab.target, path: 'docs/late.md' } })
-    expect(panel.activeTab.value?.id).not.toBe(tab.id)
-    expect(panel.allTabs.value).toHaveLength(3)
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, kind: 'files', target: { ...tab.target, path: 'docs/late.md' }, documents: ['docs/report.md', 'main.ts', 'docs/late.md'] })
+    expect(panel.allTabs.value).toHaveLength(1)
     expect(onInvalidFileLink).toHaveBeenCalledOnce()
   })
 
-  it('reuses the existing file tab when the same document link is opened again', async () => {
+  it('deduplicates reopened documents in opening order without merging same-named files in different directories', async () => {
     const { panel } = fixture()
     await panel.openArtifact(artifact())
     const tab = panel.activeTab.value
     if (tab?.kind !== 'files')
       throw new Error('Expected file tab')
     await panel.openDocumentLink(tab.id, tab.target, '../main.ts#L10')
-    const firstTabId = panel.activeTab.value!.id
-    expect(firstTabId).not.toBe(tab.id)
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'main.ts' }, documents: ['docs/report.md', 'main.ts'], linkPosition: { lineNumber: 10, column: 1 } })
 
-    panel.selectTab(tab.id)
-    await panel.openDocumentLink(tab.id, tab.target, 'file:///workspace/main.ts#L20C3')
-    expect(panel.activeTab.value).toMatchObject({ id: firstTabId, target: { path: 'main.ts' }, linkPosition: { lineNumber: 20, column: 3 } })
-    expect(panel.allTabs.value).toHaveLength(2)
+    await panel.openDocumentLink(tab.id, { ...tab.target, path: 'main.ts' }, 'file:///workspace/main.ts#L20C3')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'main.ts' }, documents: ['docs/report.md', 'main.ts'], linkPosition: { lineNumber: 20, column: 3 } })
 
-    panel.selectTab(tab.id)
-    await panel.openDocumentLink(tab.id, tab.target, './main.ts')
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'docs/main.ts' } })
-    expect(panel.allTabs.value).toHaveLength(3)
+    await panel.openDocumentLink(tab.id, { ...tab.target, path: 'main.ts' }, 'file:///workspace/docs/report.md')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'docs/report.md' }, documents: ['docs/report.md', 'main.ts'] })
+
+    await panel.openDocumentLink(tab.id, { ...tab.target, path: 'docs/report.md' }, './main.ts')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'docs/main.ts' }, documents: ['docs/report.md', 'main.ts', 'docs/main.ts'] })
+
+    await panel.openDocumentLink(tab.id, { ...tab.target, path: 'docs/main.ts' }, '../main.ts')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'main.ts' }, documents: ['docs/report.md', 'main.ts', 'docs/main.ts'] })
+    expect(panel.allTabs.value).toHaveLength(1)
   })
 
-  it('keeps a relative link on a granted directory under the original task grant and source', async () => {
+  it('keeps a relative link on a granted directory in the original task grant and source manager', async () => {
     const artifactFileRoot = async () => ({ conversationId: 'conversation', root: '/work/out', path: 'docs/report.md', kind: 'file' as const })
     const { panel } = fixture(space(), { artifactFileRoot })
     await panel.openArtifact(artifact({ path: '/work/out/docs/report.md' }))
@@ -159,9 +160,8 @@ describe('markdown document links', () => {
       throw new Error('Expected file tab')
     await panel.openDocumentLink(tab.id, tab.target, 'sibling.md')
     const linked = panel.activeTab.value
-    expect(linked).toMatchObject({ kind: 'files', target: { conversationId: 'conversation', root: '/work/out', path: 'docs/sibling.md' }, source: { conversationId: 'conversation', runId: 'run' } })
-    expect(linked?.id).not.toBe(tab.id)
-    expect(panel.allTabs.value).toHaveLength(2)
+    expect(linked).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/work/out', path: 'docs/sibling.md' }, documents: ['docs/report.md', 'docs/sibling.md'], source: { conversationId: 'conversation', runId: 'run' } })
+    expect(panel.allTabs.value).toHaveLength(1)
   })
 
   it('accepts absolute file URLs only inside an available space directory', async () => {
@@ -177,9 +177,8 @@ describe('markdown document links', () => {
 
     await panel.openDocumentLink(tab.id, tab.target, 'file:///workspace/notes/plan%20A.md')
     const linked = panel.activeTab.value
-    expect(linked).toMatchObject({ kind: 'files', target: { spaceId: 'space', directoryId: 'directory', revision: 1, path: 'notes/plan A.md' } })
-    expect(linked?.id).not.toBe(tab.id)
-    expect(panel.allTabs.value).toHaveLength(2)
+    expect(linked).toMatchObject({ id: tab.id, kind: 'files', target: { spaceId: 'space', directoryId: 'directory', revision: 1, path: 'notes/plan A.md' }, documents: ['docs/report.md', 'notes/plan A.md'] })
+    expect(panel.allTabs.value).toHaveLength(1)
     expect(onInvalidFileLink).toHaveBeenCalledOnce()
   })
 
@@ -190,8 +189,8 @@ describe('markdown document links', () => {
     if (tab.kind !== 'files')
       throw new Error('Expected file tab')
     await panel.openDocumentLink(tab.id, tab.target, 'index.html')
-    expect(panel.activeTab.value).toMatchObject({ kind: 'files', target: { ...tab.target, path: 'docs/index.html' } })
-    expect(panel.allTabs.value).toHaveLength(2)
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, kind: 'files', target: { ...tab.target, path: 'docs/index.html' }, documents: ['docs/report.md', 'docs/index.html'] })
+    expect(panel.allTabs.value).toHaveLength(1)
     expect(onError).not.toHaveBeenCalled()
   })
 
@@ -204,7 +203,7 @@ describe('markdown document links', () => {
       throw new Error('Expected file tab')
     await panel.openDocumentLink(tab.id, tab.target, '报告%20A.docx')
     expect(revealOpenOfficeDocument).toHaveBeenCalledWith({ ...tab.target, path: 'docs/报告 A.docx' }, tab.source)
-    expect(panel.activeTab.value?.id).toBe(tab.id)
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { path: 'docs/report.md' } })
     expect(panel.allTabs.value).toHaveLength(1)
   })
 
@@ -230,7 +229,7 @@ describe('markdown document links', () => {
     expect(panel.allTabs.value).toHaveLength(1)
   })
 
-  it('does not steal focus or open a late tab when the source changes while file opening is not ready', async () => {
+  it('does not steal focus or add a late document when the source changes while file opening is not ready', async () => {
     const { panel, fileOpening, open, onError } = fixture()
     await panel.openArtifact(artifact())
     const tab = panel.activeTab.value
@@ -251,7 +250,11 @@ describe('markdown document links', () => {
 
     expect(panel.activeTab.value?.id).toBe('other')
     expect(panel.allTabs.value).toHaveLength(2)
-    expect(panel.allTabs.value.some(item => item.kind === 'files' && item.target.path === 'docs/late.md')).toBe(false)
+    const unchanged = panel.allTabs.value.find(item => item.id === tab.id)
+    if (unchanged?.kind !== 'files')
+      throw new Error('Expected original file tab')
+    expect(unchanged.target.path).toBe('docs/report.md')
+    expect(unchanged.documents ?? []).not.toContain('docs/late.md')
     expect(open).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
   })

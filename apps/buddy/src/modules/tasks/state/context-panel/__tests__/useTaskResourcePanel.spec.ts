@@ -249,7 +249,7 @@ describe('browser child tabs', () => {
 })
 
 describe('resource panel operations', () => {
-  it('keeps a linked document under its original grant after switching tasks', async () => {
+  it('keeps a reused linked document under its original grant after switching tasks', async () => {
     const f = fixture()
     f.mode.value = 'independent'
     await f.panel.previewFile('report.md')
@@ -260,13 +260,11 @@ describe('resource panel operations', () => {
     await nextTick()
     await f.panel.openDocumentLink(tab.id, tab.target, 'notes/说明%20%231.md')
     const linked = f.panel.activeTab.value
-    expect(linked).toMatchObject({ kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' } })
-    expect(linked?.id).not.toBe(tab.id)
-    expect(f.panel.allTabs.value).toHaveLength(2)
-    expect(f.panel.allTabs.value.find(item => item.id === tab.id)).toMatchObject({ target: { conversationId: 'conversation', path: 'report.md' } })
+    expect(linked).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' }, documents: ['report.md', 'notes/说明 #1.md'] })
+    expect(f.panel.allTabs.value).toHaveLength(1)
   })
 
-  it('preserves the original task source on a linked file tab after switching tasks', async () => {
+  it('preserves the original task source and link position on the reused file manager after switching tasks', async () => {
     const f = fixture()
     f.mode.value = 'independent'
     const source = { conversationId: 'conversation', runId: 'run-1' }
@@ -277,8 +275,8 @@ describe('resource panel operations', () => {
     f.activeConversationId.value = 'other'
     await nextTick()
     await f.panel.openDocumentLink(tab.id, tab.target, 'notes/next.md#L4')
-    expect(f.panel.activeTab.value).toMatchObject({ kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/next.md' }, source, linkPosition: { lineNumber: 4, column: 1 } })
-    expect(f.panel.activeTab.value?.id).not.toBe(tab.id)
+    expect(f.panel.activeTab.value).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/next.md' }, documents: ['report.md', 'notes/next.md'], source, linkPosition: { lineNumber: 4, column: 1 } })
+    expect(f.panel.allTabs.value).toHaveLength(1)
   })
 
   it('switches link destinations live and opens system links without a task session', async () => {

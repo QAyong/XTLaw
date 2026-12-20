@@ -18,12 +18,13 @@ import { localFileLinkPath } from '@buddy-shared/files/fileLink'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
 import { isAbsolutePath } from '@buddy-shared/runtime/apiValidation'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
-import { fileTargetSchema, isGrantFileTarget, sameFileTarget } from '@buddy-shared/spaces/spaceFileApi'
+import { fileTargetSchema, isGrantFileTarget, sameFileRoot, sameFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, onScopeDispose, readonly, shallowRef, watch, watchEffect } from 'vue'
 import { documentLinkPath, documentLinkPosition, fileOpeningHandler, pathInsideGrant } from '@/modules/files'
 import { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
 import { artifactFileTarget } from '../../model/artifacts/artifactFileTarget'
 import { browserTaskId, snapshotBrowserTab } from '../../model/context-panel/browserTabRestore'
+import { documentPaths } from '../../model/context-panel/fileDocuments'
 import { browserTabId, contextTabSource } from '../../model/context-panel/taskContextPanel'
 import { resolveChatArtifactTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
 import { useContextPanelWindows } from './useContextPanelWindows'
@@ -61,6 +62,7 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   linkOpening: Readonly<Ref<BrowserPreferences['linkOpening']>>
   closeView?: (id: string) => Promise<boolean>
   closeFiles?: (tabId: string) => Promise<boolean>
+  closeFileViews?: (tabId: string, paths: readonly string[], windowId: string) => Promise<boolean>
   revealOpenOfficeDocument?: (target: FileTarget, source?: ContextPanelSource) => boolean
   closeContextViews?: (tabIds: readonly string[], signal?: AbortSignal, windowId?: string) => Promise<boolean>
   // Confirms a cross-window move of file and view tabs, including the child views they own, before it commits (a moved iframe reloads).
@@ -202,7 +204,37 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       && taskContext.groupActiveTab(groupId)?.id === activeTabId
   }
 
+  const closingDocuments = new Set<string>()
+  async function closeDocuments(tabId: string, paths: readonly string[]): Promise<boolean> {
+    const tab = taskContext.allTabs.value.find(item => item.id === tabId)
+    if (disposed || closingTabs.has(tabId) || closingDocuments.has(tabId) || tab?.kind !== 'files')
+      return false
+    const requested = new Set(paths)
+    const removed = new Set(documentPaths(tab).filter(path => requested.has(path)))
+    if (!removed.size)
+      return false
+    closingDocuments.add(tabId)
+    try {
+      if (options.closeFileViews && !await options.closeFileViews(tabId, [...removed], taskContext.groupOf(tabId)))
+        return false
+      const current = taskContext.allTabs.value.find(item => item.id === tabId)
+      if (disposed || current?.kind !== 'files' || !sameFileRoot(tab.target, current.target))
+        return false
+      taskContext.mapFileDocuments(tabId, path => removed.has(path) ? '' : path)
+      return true
+    }
+    catch (error) {
+      options.onError(error)
+      return false
+    }
+    finally {
+      closingDocuments.delete(tabId)
+    }
+  }
+
   function closeTab(tabId: string): Promise<boolean> {
+    if (closingDocuments.has(tabId))
+      return Promise.resolve(false)
     const pending = closingTabs.get(tabId)
     if (pending)
       return pending
@@ -244,7 +276,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       taskContext.closeEmptyGroup(groupId)
       return true
     }
-    if (members.some(tab => closingTabs.has(tab.id)))
+    if (members.some(tab => closingTabs.has(tab.id) || closingDocuments.has(tab.id)))
       return false
     const accepted = Promise.withResolvers<boolean>()
     for (const tab of members) closingTabs.set(tab.id, accepted.promise)
@@ -706,8 +738,13 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     const file = target
     const name = file.path.split('/').at(-1)!
     return openResource({ name, kind: 'file', source: { kind: 'space', target: file }, context: source }, () => {
-      if (!options.revealOpenOfficeDocument?.(file, source))
-        taskContext.openLinkedFile(file, root, tab, isOfficePath(file.path), documentLinkPosition(href))
+      if (options.revealOpenOfficeDocument?.(file, source))
+        return
+      const position = documentLinkPosition(href)
+      if (tab.kind === 'files' && sameFileRoot(tab.target, file) && !isOfficePath(file.path))
+        taskContext.selectFile(tab.id, file.path, position)
+      else
+        taskContext.openLinkedFile(file, root, tab, isOfficePath(file.path), position)
     }, undefined, {
       group,
       current: () => !closingTabs.has(tabId) && taskContext.groupActiveTab(group) === tab && documentRoot(file) === root,
@@ -819,6 +856,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     openDocumentLink,
     openQuoteSourceFile,
     closeTab,
+    closeDocuments,
     closeTabs,
     pendingTabClose: (tabId: string) => closingTabs.get(tabId),
     discardDraft: (id: string) => {

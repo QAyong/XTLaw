@@ -351,6 +351,8 @@ export default {
   'desktop.files.contentHint': '搜索已保存的 UTF-8 文本（单个文件不超过 1 MiB）。查找 Word 或 PDF 请用文件名。',
   'desktop.files.limited': '仅显示部分结果，请缩小搜索范围。',
   'desktop.files.none': '无匹配结果',
+  'desktop.files.closeAll': '全部关闭',
+  'desktop.files.openInTab': '在独立资源标签打开',
   'desktop.context.directoryPrimary': '主目录',
   'desktop.context.directoryAdditional': '附加目录',
   'desktop.context.noFileDirectories': '暂无可用目录',

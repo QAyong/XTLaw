@@ -51,7 +51,7 @@ it('preserves equivalent previews and replaces the child when its registered vie
   })
   await vi.runAllTimersAsync()
   const child = Object.values(controller.layout.views).find(view => view.state.inlineOwner === ownerId)!
-  expect(child.resource.data.resource).toMatchObject({ name: 'video.mp4' })
+  expect(child.resource.data).toMatchObject({ resource: { name: 'video.mp4' }, fileTarget: target })
   controller.updateView(child.id, { state: { ...child.state, version: 1, value: { position: 12 } } })
   props.value = { ...props.value, provider: { ...provider }, target: { ...target } }
   await nextTick()
@@ -63,7 +63,7 @@ it('preserves equivalent previews and replaces the child when its registered vie
   props.value = { ...props.value, target: { ...target, path: 'second.mp4' } }
   await nextTick()
   await vi.runAllTimersAsync()
-  expect(controller.layout.views[child.id]?.resource.data.resource).toMatchObject({ name: 'second.mp4' })
+  expect(controller.layout.views[child.id]?.resource.data).toMatchObject({ resource: { name: 'second.mp4' }, fileTarget: { ...target, path: 'second.mp4' } })
   expect(controller.layout.views[child.id]?.resource).not.toEqual(child.resource)
   registry.register('new-preview', scope => scope.view({ id: 'tests.player.preview', label: 'Preview', renderer: 'player', locations: ['context'], multiple: true, supports: resource => resource.scheme === 'extension' }))
   preparedView.type = 'tests.player.preview'
@@ -72,7 +72,7 @@ it('preserves equivalent previews and replaces the child when its registered vie
   await vi.runAllTimersAsync()
   const children = Object.values(controller.layout.views).filter(view => view.state.inlineOwner === ownerId)
   expect(children).toHaveLength(1)
-  expect(children[0]).toMatchObject({ type: 'tests.player.preview', state: { version: 0, value: {} }, resource: { data: { resource: { name: 'second.mp4' } } } })
+  expect(children[0]).toMatchObject({ type: 'tests.player.preview', state: { version: 0, value: {} }, resource: { data: { resource: { name: 'second.mp4' }, fileTarget: { ...target, path: 'second.mp4' } } } })
   expect(controller.layout.views[child.id]).toBeUndefined()
   expect(controller.layout.views[ownerId]).toBeDefined()
   expect(element.querySelector('[data-view]')?.getAttribute('data-view')).toBe(children[0]!.id)

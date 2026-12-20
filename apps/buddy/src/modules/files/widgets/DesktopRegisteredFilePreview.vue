@@ -33,7 +33,7 @@ watch([() => props.provider.id, () => props.provider.viewTypes?.inline, () => JS
     const prepared = await api.prepareFileOpening({ providerId: props.provider.id, location: 'inline', source: { kind: 'space', target: props.target }, text: props.text })
     if (abort.signal.aborted || !controller.layout.views[props.ownerId])
       return
-    const resource = { scheme: 'extension', id: `inline:${props.ownerId}:${props.provider.id}`, data: { extensionId: prepared.extensionId, viewType: prepared.viewType, resource: prepared.resource } }
+    const resource = { scheme: 'extension', id: `inline:${props.ownerId}:${props.provider.id}`, data: { extensionId: prepared.extensionId, viewType: prepared.viewType, resource: prepared.resource, fileTarget: { ...props.target } } }
     const existing = Object.values(controller.layout.views).find(view => view.state.inlineOwner === props.ownerId)
     if (existing?.resource.id === resource.id && existing.type === prepared.viewType) {
       controller.updateView(existing.id, { resource })

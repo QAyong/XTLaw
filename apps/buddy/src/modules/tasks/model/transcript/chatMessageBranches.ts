@@ -1,4 +1,4 @@
-import type { LocalConversationBranch, LocalMessage } from '@buddy-shared/conversation/conversationApi'
+import type { LocalConversationBranch, LocalConversationTimelineItem, LocalMessage } from '@buddy-shared/conversation/conversationApi'
 
 import type { ChatAgentTurn } from './chatAgentTurn'
 import type {
@@ -26,6 +26,7 @@ interface BranchGroup {
 
 interface CachedChatMessageBranchNavigators {
   activeBranchId: string
+  timeline: readonly LocalConversationTimelineItem[]
   branches: ReadonlyArray<LocalConversationBranch>
   navigators: ReadonlyMap<string, ChatMessageBranchNavigator>
   rows: ReadonlyArray<ChatTranscriptRow>
@@ -39,12 +40,14 @@ export function createChatMessageBranchNavigatorProjector() {
       projection: ChatTranscriptProjection,
       branches: ReadonlyArray<LocalConversationBranch>,
       activeBranchId: string,
+      timeline: readonly LocalConversationTimelineItem[],
     ): ReadonlyMap<string, ChatMessageBranchNavigator> {
       const previous = cached
       if (
         previous
         && previous.branches === branches
         && previous.activeBranchId === activeBranchId
+        && previous.timeline === timeline
         && (
           previous.rows === projection.rows
           || (
@@ -62,9 +65,11 @@ export function createChatMessageBranchNavigatorProjector() {
         projection.rows,
         branches,
         activeBranchId,
+        timeline,
       )
       cached = {
         activeBranchId,
+        timeline,
         branches,
         navigators,
         rows: projection.rows,
@@ -78,6 +83,7 @@ export function projectChatMessageBranchNavigators(
   rows: ReadonlyArray<ChatTranscriptRow>,
   branches: ReadonlyArray<LocalConversationBranch>,
   activeBranchId: string,
+  timeline: readonly LocalConversationTimelineItem[] = [],
 ): ReadonlyMap<string, ChatMessageBranchNavigator> {
   const branchById = new Map(branches.map(branch => [branch.id, branch]))
   const activePath = collectActiveBranchPath(activeBranchId, branchById)
@@ -96,8 +102,14 @@ export function projectChatMessageBranchNavigators(
       return [row.turn]
     return []
   })
+  const active = branchById.get(activeBranchId)
+  const fork = active?.navigation?.kind === 'empty' && active.forkedFromMessageId
+    ? timeline.findLast(item => item.kind === 'message' && item.id === active.forkedFromMessageId)
+    : null
+  const inheritedFork = fork?.kind === 'message' ? fork : null
   const activePathIds = new Set(activePath.map(branch => branch.id))
   const navigators = new Map<string, ChatMessageBranchNavigator>()
+  let inherited: ChatMessageBranchNavigator | undefined
 
   for (const group of collectBranchGroups(branches, messages)) {
     if (group.branchIds.length < 2)
@@ -106,21 +118,31 @@ export function projectChatMessageBranchNavigators(
     if (!activeGroupBranchId)
       continue
     const targetId = resolveNavigatorTargetId(group, activeGroupBranchId, messages, actionTurns, actionMessageIds)
-    if (!targetId)
-      continue
     const index = group.branchIds.indexOf(activeGroupBranchId)
     if (index < 0)
       continue
-    navigators.set(targetId, {
+    const navigator = {
       activeBranchId: activeGroupBranchId,
       branchIds: group.branchIds,
       count: group.branchIds.length,
       index: index + 1,
       nextBranchId: group.branchIds[index + 1] ?? null,
       previousBranchId: group.branchIds[index - 1] ?? null,
-    })
+    }
+    if (targetId)
+      navigators.set(targetId, navigator)
+    else if (group.forkedFromMessageId === inheritedFork?.id && group.inputIds.has(activeGroupBranchId))
+      inherited = navigator
   }
 
+  if (inherited && inheritedFork) {
+    const turn = actionTurns.find(turn => turn.runId === inheritedFork.runId)
+    const anchor = [turn?.runId, inheritedFork.id, turn?.triggeringMessageId].find(id =>
+      id && !navigators.has(id) && (id === turn?.runId || actionMessageIds.has(id)),
+    )
+    if (anchor)
+      navigators.set(anchor, inherited)
+  }
   return navigators
 }
 

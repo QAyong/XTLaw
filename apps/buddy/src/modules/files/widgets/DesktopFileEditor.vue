@@ -3,6 +3,7 @@ import type { BuddyFileQuote, BuddyResourceQuote, BuddyTextQuote } from '@buddy-
 import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { JsonValue } from '@buddy-shared/workbench/workbenchState'
 import type * as Monaco from 'monaco-editor/editor/editor.api.js'
+import type { DocumentMatchPosition } from '@/shared/ui/files/monacoDocumentFind'
 import type { TextEditorPool } from '@/workbench/browser/TextEditorPool'
 import type { TextModelPool } from '@/workbench/browser/TextModelPool'
 import type { ResourceRef, WorkbenchView } from '@/workbench/common/workbench'
@@ -20,7 +21,7 @@ import DesktopDocumentToolbar from '@/shared/ui/files/DesktopDocumentToolbar.vue
 import DesktopFileAction from '@/shared/ui/files/DesktopFileAction.vue'
 import { handleDocumentFindKey } from '@/shared/ui/files/documentFind'
 import { fileDocumentModes, resolveFileDocumentMode } from '@/shared/ui/files/fileDocumentPresentation'
-import { renderMonacoFind } from '@/shared/ui/files/monacoDocumentFind'
+import { renderMonacoFind, revealDocumentMatch } from '@/shared/ui/files/monacoDocumentFind'
 import { useDocumentFind } from '@/shared/ui/files/useDocumentFind'
 import { observeDesktopMonacoLayout } from '@/shared/ui/monaco/desktopMonacoLayout'
 import ResourceSelectionQuoteMenu from '@/shared/ui/selection/ResourceSelectionQuoteMenu.vue'
@@ -35,7 +36,7 @@ import { useFileOpening } from '../state/fileOpeningContext'
 import { filePreviewRenderer } from './filePreviewRenderers'
 import '@/shared/ui/files/documentFind.css'
 
-const props = withDefaults(defineProps<{ view: WorkbenchView, linkPosition?: { lineNumber: number, column: number }, models: TextModelPool, editors: TextEditorPool, language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean }>(), { visible: true })
+const props = withDefaults(defineProps<{ view: WorkbenchView, linkPosition?: DocumentMatchPosition, models: TextModelPool, editors: TextEditorPool, language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean }>(), { visible: true })
 const emit = defineEmits<{ positioned: [], openLink: [document: FileTarget, href: string] }>()
 const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { copies, controller, labels, autoSave } = useWorkbench()
@@ -268,11 +269,14 @@ watch([container, attempt, viewId, identity, () => props.visible], async ([eleme
       failed.value = true
   }
 }, { immediate: true })
+watch([() => props.linkPosition, modes], ([position, available]) => {
+  if (position && available.includes('source') && mode.value === 'preview')
+    mode.value = 'source'
+}, { immediate: true })
 watch([editorHandle, () => props.linkPosition], ([current, position]) => {
   if (!current || !position)
     return
-  current.setPosition(position)
-  current.revealPositionInCenter(position)
+  revealDocumentMatch(current, position)
   emit('positioned')
 }, { flush: 'post' })
 watch([mode, () => copy.value?.blocked], ([value, blocked]) => editor?.updateOptions({ readOnly: value !== 'edit' || !!blocked, domReadOnly: value !== 'edit' || !!blocked }), { flush: 'sync' })

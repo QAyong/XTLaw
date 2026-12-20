@@ -1,5 +1,24 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SearchOptions {
+    pub session: String,
+    pub query: String,
+    pub names: bool,
+    pub case_sensitive: bool,
+    pub regexp: bool,
+    #[serde(default)]
+    pub whole_word: bool,
+    #[serde(default)]
+    pub include: String,
+    #[serde(default)]
+    pub exclude: String,
+    #[serde(default)]
+    pub disregard_ignore: bool,
+    pub excluded: Vec<String>,
+}
+
 pub const VERSION: u32 = 2;
 pub const MAX_FRAME: usize = 128 * 1024 * 1024;
 pub const MAX_TEXT: usize = 16 * 1024 * 1024;
@@ -27,6 +46,10 @@ pub enum Command {
     },
     Revoke {
         key: String,
+    },
+    Search {
+        root: String,
+        options: SearchOptions,
     },
     List {
         root: String,

@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { ZodType } from 'zod'
+import type { FileSearch, FileSearchResult } from '../../../shared/spaces/spaceFileApi'
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -9,6 +10,7 @@ import { z } from 'zod'
 import { readNativeBoundedFile } from '../../../platform/filesystem/nativeBoundedFile'
 import { Emitter } from '../../../shared/events/Emitter'
 import { directoryPageSchema } from '../../../shared/files/filePreview'
+import { fileSearchResultSchema } from '../../../shared/spaces/spaceFileApi'
 
 export const nativeOperationSchema = z.object({
   operationId: z.string().uuid(),
@@ -49,6 +51,7 @@ interface FileEngineConnection {
   closed: PromiseWithResolvers<void>
   pending: Map<number, { resolve: (value: unknown) => void, reject: (reason: Error) => void }>
   buffer: Buffer
+  search?: boolean
   failed: boolean
   exited: boolean
   startupTimer?: ReturnType<typeof setTimeout>
@@ -141,6 +144,17 @@ export class NativeFileEngine {
       return null
     }
     return this.#send(connection, { type: 'revoke', key }, z.null())
+  }
+
+  async search(root: string, input: FileSearch, excluded: string[]): Promise<FileSearchResult> {
+    const connection = await this.#connect()
+    if (!connection.search)
+      throw new FileEngineError('FILE_UNSUPPORTED')
+    await this.#restoreRoots(connection, [root])
+    if (this.#stopping)
+      throw new FileEngineError('FILE_ENGINE_UNAVAILABLE')
+    const { session, query, names, caseSensitive, regexp, wholeWord, include, exclude, disregardIgnore } = input
+    return this.#send(connection, { type: 'search', root, options: { session, query, names, caseSensitive, regexp, wholeWord, include, exclude, disregardIgnore, excluded } }, fileSearchResultSchema)
   }
 
   list(root: string, path: string, cursor?: string) { return this.#request({ type: 'list', root, path, cursor }, directoryPageSchema, [root]) }
@@ -406,8 +420,9 @@ export class NativeFileEngine {
       connection.buffer = connection.buffer.subarray(end + 1)
       try {
         const value: unknown = JSON.parse(frame.toString('utf8'))
-        const ready = z.object({ event: z.literal('ready'), version: z.literal(2) }).safeParse(value)
+        const ready = z.object({ event: z.literal('ready'), version: z.literal(2), search: z.boolean().optional() }).safeParse(value)
         if (ready.success) {
+          connection.search = ready.data.search
           clearTimeout(connection.startupTimer)
           connection.ready.resolve()
           continue

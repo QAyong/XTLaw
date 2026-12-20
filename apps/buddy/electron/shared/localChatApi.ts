@@ -49,7 +49,7 @@ import type { LocalBuddyServiceSupervisorState } from '../../shared/runtime/serv
 import type { LocalSkillCatalog, SkillChangeNotice, SkillDetail, SkillDirectoryRequest, SkillFileTarget, SkillInstallPreview, SkillPreviewInput } from '../../shared/skills/skillApi'
 import type { LocalSpace, LocalSpaceCreateInput, LocalSpaceFile, LocalSpaceUpdateInput, SpaceChangeNotice } from '../../shared/spaces/spaceApi'
 
-import type { FileTarget, LocalSpaceDirectoryPage, LocalSpaceFilePreview, SpaceDirectoryRequest } from '../../shared/spaces/spaceFileApi'
+import type { FileSearch, FileSearchResult, FileTarget, LocalSpaceDirectoryPage, LocalSpaceFilePreview, SpaceDirectoryRequest } from '../../shared/spaces/spaceFileApi'
 import type { LocalUsageAnalytics, LocalUsageTopTasks, LocalUsageTrend, UsagePeriod, UsageTopTasksRequest, UsageTrendRequest } from '../../shared/usage/usageAnalyticsApi'
 
 import type { LocalUsageSnapshot } from '../../shared/usage/usageApi'
@@ -99,6 +99,7 @@ export const LOCAL_CHAT_IPC_CHANNELS = {
   spaceFilesChanged: 'lexora:buddy:space-files:changed',
   taskFilesResolve: 'lexora:buddy:task-files:resolve',
   taskFilesReveal: 'lexora:buddy:task-files:reveal',
+  spaceFilesSearch: 'lexora:buddy:space-files:search',
   spaceFilesList: 'lexora:buddy:space-files:list',
   spaceFilesRead: 'lexora:buddy:space-files:read',
   spaceFilesReveal: 'lexora:buddy:space-files:reveal',
@@ -456,6 +457,7 @@ export interface LocalChatApi {
     onFilesChanged: (listener: (event: import('../../shared/spaces/spaceFileApi').SpaceFilesChange) => void) => () => void
     readDocument: (input: FileTarget) => Promise<import('../../shared/spaces/spaceFileApi').SpaceTextDocument>
     saveDocument: (input: import('../../shared/spaces/spaceFileApi').SpaceSaveDocument) => Promise<import('../../shared/spaces/spaceFileApi').SpaceSaveResult>
+    searchDirectory: (input: FileSearch) => Promise<FileSearchResult>
     listDirectory: (input: SpaceDirectoryRequest) => Promise<LocalSpaceDirectoryPage>
     readFile: (input: FileTarget) => Promise<LocalSpaceFilePreview>
     revealFile: (input: FileTarget) => Promise<void>

@@ -23,7 +23,7 @@ function applyMonacoFind() {
   findDecorations = rendered.collection
   emit('findResult', { count: rendered.count, capped: rendered.capped })
 }
-defineExpose({ ready: computed(() => !!activeEditor.value), reveal: (quote: BuddyTextQuote) => !!activeEditor.value && revealMonacoQuote(activeEditor.value, quote) })
+defineExpose({ activeEditor, ready: computed(() => !!activeEditor.value), reveal: (quote: BuddyTextQuote) => !!activeEditor.value && revealMonacoQuote(activeEditor.value, quote) })
 const container = useTemplateRef<HTMLElement>('container')
 const failed = shallowRef(false)
 watch([activeEditor, () => props.findOpen, () => props.findQuery, () => props.findIndex], () => applyMonacoFind(), { flush: 'post' })

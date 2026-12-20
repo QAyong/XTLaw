@@ -16,6 +16,7 @@ export function registerSpaceFileRpc(rpc: RuntimeRequestRegistrar, files: SpaceF
 
     registerRuntimeRequest(rpc, spaceFilesRpc.readDocument, input => files.readDocument(input)),
     registerRuntimeRequest(rpc, spaceFilesRpc.saveDocument, input => files.saveDocument(input)),
+    registerRuntimeRequest(rpc, spaceFilesRpc.search, input => files.search(input)),
     registerRuntimeRequest(rpc, spaceFilesRpc.list, input => files.list(input)),
     registerRuntimeRequest(rpc, spaceFilesRpc.read, input => files.read(input)),
     registerRuntimeRequest(rpc, spaceFilesRpc.locate, input => files.locate(input)),

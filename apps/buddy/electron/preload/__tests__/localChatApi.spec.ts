@@ -25,6 +25,13 @@ beforeEach(() => {
 })
 
 describe('local chat preload boundary', () => {
+  it('forwards directory search separately from composer file suggestions', async () => {
+    const { spaces } = createLocalChatApi()
+    const query = { root: '/docs', conversationId: 'task', path: '' as const, session: crypto.randomUUID(), names: false, caseSensitive: false, regexp: false, query: '合同' }
+    await spaces.searchDirectory(query)
+    expect(electron.invoke).toHaveBeenCalledWith(LOCAL_CHAT_IPC_CHANNELS.spaceFilesSearch, query)
+  })
+
   it('sends an optional local branch scope without changing the legacy tree request', async () => {
     const { conversations } = createLocalChatApi()
     await conversations.getTree('task')

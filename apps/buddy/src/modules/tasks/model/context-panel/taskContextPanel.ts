@@ -49,7 +49,7 @@ export interface TaskFilesContextTab extends ContextTabSource {
   id: string
   kind: 'files'
   target: FileTarget
-  linkPosition?: { lineNumber: number, column: number }
+  linkPosition?: { lineNumber: number, column: number, length?: number }
   rootName: string
   // Where "locate" points in the tree; selecting a file clears it.
   treeTarget?: { path: string, kind: 'file' | 'directory' }

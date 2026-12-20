@@ -36,6 +36,7 @@ export function registerSpacesIpc(context: LocalChatIpcContext): void {
 
   handle(LOCAL_CHAT_IPC_CHANNELS.spaceDocumentRead, (_event, input) => request(spaceFilesRpc.readDocument, fileTargetSchema.parse(input)))
   handle(LOCAL_CHAT_IPC_CHANNELS.spaceDocumentSave, (_event, input) => request(spaceFilesRpc.saveDocument, spaceSaveDocumentSchema.parse(input)))
+  handle(LOCAL_CHAT_IPC_CHANNELS.spaceFilesSearch, (_event, input) => request(spaceFilesRpc.search, spaceFilesRpc.search.input.parse(input)))
   handle(LOCAL_CHAT_IPC_CHANNELS.spaceFilesList, (_event, input) => request(spaceFilesRpc.list, spaceDirectoryRequestSchema.parse(input)))
   handle(LOCAL_CHAT_IPC_CHANNELS.spaceFilesRead, (_event, input) => request(spaceFilesRpc.read, fileTargetSchema.parse(input)))
   handle(LOCAL_CHAT_IPC_CHANNELS.spaceFilesOpenExternal, async (_event, input) => {

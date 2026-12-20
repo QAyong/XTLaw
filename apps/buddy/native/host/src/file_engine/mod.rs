@@ -3,6 +3,7 @@ mod journal;
 mod operations;
 pub mod protocol;
 mod resources;
+mod search;
 mod server;
 mod trash;
 #[cfg(windows)]

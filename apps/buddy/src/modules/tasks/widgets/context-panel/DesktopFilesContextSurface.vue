@@ -4,12 +4,13 @@ import type { useWorkspaceFilePreview, WorkspaceFilesApi } from './useWorkspaceF
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { isSpaceWorkspaceDirectoryId } from '@buddy-shared/spaces/spaceApi'
 import { fileTargetKey, isGrantFileTarget } from '@buddy-shared/spaces/spaceFileApi'
-import { computed, toRef } from 'vue'
+import { computed, shallowRef, toRef } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { WorkspaceExplorer } from '@/modules/files/ui'
 import DesktopContextSplit from '@/shared/ui/files/DesktopContextSplit.vue'
 import DesktopFileToolbar from '@/shared/ui/files/DesktopFileToolbar.vue'
 import WorkbenchPanelContent from '@/workbench/browser/WorkbenchPanelContent.vue'
+import DesktopDirectorySearch from './DesktopDirectorySearch.vue'
 
 const props = defineProps<{
   tab: TaskFilesContextTab | null
@@ -17,10 +18,29 @@ const props = defineProps<{
   filePreview: ReturnType<typeof useWorkspaceFilePreview>
   language: BuddyLocale
 }>()
-const emit = defineEmits<{ select: [id: string, path: string] }>()
+const emit = defineEmits<{ select: [id: string, path: string, position?: TaskFilesContextTab['linkPosition']] }>()
 const { t } = useBuddyI18n(() => props.language)
 const fileTab = toRef(() => props.tab)
 const fileView = props.filePreview.current
+const searchRevision = shallowRef(0)
+function toggleSearch() {
+  const view = fileView.value
+  if (!view)
+    return
+  view.searching = !(view.treeVisible && view.searching)
+  view.treeVisible = true
+}
+function toggleTree() {
+  const view = fileView.value
+  if (!view)
+    return
+  view.treeVisible = !view.treeVisible || view.searching
+  view.searching = false
+}
+function openHit(path: string, selection?: { line: number, column: number, length?: number }) {
+  if (fileTab.value && fileView.value?.searching)
+    emit('select', fileTab.value.id, path, selection && { lineNumber: selection.line, column: selection.column, length: selection.length })
+}
 const treeTarget = computed(() => fileTab.value ? { ...fileTab.value.target, path: fileTab.value.treeTarget?.path ?? fileTab.value.target.path } : null)
 const rootName = computed(() => {
   const target = fileTab.value?.target
@@ -31,7 +51,7 @@ const rootName = computed(() => {
 <template>
   <WorkbenchPanelContent v-if="fileTab && fileView">
     <template #toolbar>
-      <DesktopFileToolbar :path="fileTab.target.path" :root-name="rootName" :language="language" :wrap="fileView.wrap" :tree-visible="fileView.treeVisible" @toggle-wrap="fileView.wrap = !fileView.wrap" @toggle-tree="fileView.treeVisible = !fileView.treeVisible" @refresh="filePreview.refresh()">
+      <DesktopFileToolbar searchable :path="fileTab.target.path" :root-name="rootName" :language="language" :wrap="fileView.wrap" :tree-visible="fileView.treeVisible && !fileView.searching" :searching="fileView.treeVisible && fileView.searching" @toggle-search="toggleSearch" @toggle-wrap="fileView.wrap = !fileView.wrap" @toggle-tree="toggleTree" @refresh="fileView.searching ? searchRevision++ : filePreview.refresh()">
         <template v-if="fileTab.target.path" #default>
           <slot name="file-toolbar" :tab="fileTab" />
         </template>
@@ -43,13 +63,14 @@ const rootName = computed(() => {
         {{ t('desktop.context.selectFile') }}
       </div>
       <template #tree>
-        <div v-if="fileView.treeFailed" class="context-tree-error flex items-center justify-between gap-[8px] py-[8px] px-[12px] text-[11px] text-muted">
+        <DesktopDirectorySearch v-if="fileView.searching" :key="fileTargetKey({ ...fileTab.target, path: '' }) + searchRevision" :target="fileTab.target" :api="files" :search="fileView.search" :language="language" @open="openHit" />
+        <div v-else-if="fileView.treeFailed" class="context-tree-error flex items-center justify-between gap-[8px] py-[8px] px-[12px] text-[11px] text-muted">
           <span>{{ t('desktop.context.directoryLoadFailed') }}</span>
           <button type="button" class="context-tree-retry border-0 bg-transparent p-0 text-accent cursor-pointer underline text-[11px] hover:opacity-85" @click="filePreview.refresh()">
             {{ t('desktop.context.retry') }}
           </button>
         </div>
-        <WorkspaceExplorer v-if="treeTarget" :key="`${fileTab.id}:${fileTargetKey({ ...fileTab.target, path: '' })}`" v-model:expanded-keys="fileView.expandedKeys" :nodes="fileView.nodes" :loading-keys="fileView.loadingKeys" :target="treeTarget" :reveal="fileTab.expand" :language="language" :load="filePreview.load" :refresh="filePreview.refresh" :api="files" @select="emit('select', fileTab.id, $event)" />
+        <WorkspaceExplorer v-if="!fileView.searching && treeTarget" :key="`${fileTab.id}:${fileTargetKey({ ...fileTab.target, path: '' })}`" v-model:expanded-keys="fileView.expandedKeys" :nodes="fileView.nodes" :loading-keys="fileView.loadingKeys" :target="treeTarget" :reveal="fileTab.expand" :language="language" :load="filePreview.load" :refresh="filePreview.refresh" :api="files" @select="emit('select', fileTab.id, $event)" />
       </template>
     </DesktopContextSplit>
   </WorkbenchPanelContent>

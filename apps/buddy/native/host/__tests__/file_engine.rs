@@ -58,7 +58,7 @@ impl Engine {
             .output
             .recv_timeout(Duration::from_secs(10))
             .expect("File engine did not become ready");
-        assert_eq!(ready, json!({"event":"ready", "version":2}));
+        assert_eq!(ready, json!({"event":"ready", "version":2, "search":true}));
         engine
     }
     fn send(&mut self, command: Value) -> u64 {
@@ -106,6 +106,54 @@ impl Drop for Engine {
 }
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+#[test]
+fn directory_search_limits_scope_and_reports_utf16_positions() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("root");
+    let excluded = root.join("private");
+    std::fs::create_dir_all(&excluded).unwrap();
+    std::fs::write(excluded.join("secret.txt"), "needle").unwrap();
+    std::fs::write(root.join("binary"), b"needle\0").unwrap();
+    std::fs::write(root.join("notes.txt"), "First\n💡中文NEEDLE").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&excluded, root.join("shortcut")).unwrap();
+    let mut engine = Engine::new(&directory.path().join("journal"));
+    engine.register("workspace", &root);
+    let search = |query: &str, names: bool, regexp: bool| {
+        json!({
+            "type": "search", "root": "workspace", "options": {
+                "session": "viewer", "query":query, "names": names, "regexp":regexp, "caseSensitive":false,
+                "excluded": [excluded]
+            }
+        })
+    };
+    let result = engine.call(search("needle", false, false));
+    assert_eq!(
+        result["result"]["hits"],
+        json!([{
+            "path":"notes.txt","line":2,"column":5,"length":6,"offset":4,"text":"💡中文NEEDLE"
+        }])
+    );
+    #[cfg(unix)]
+    {
+        let mut aliased = search("needle", false, false);
+        aliased["options"]["excluded"] = json!([root.join("shortcut")]);
+        let via_alias = engine.call(aliased);
+        assert_eq!(via_alias["result"]["hits"], result["result"]["hits"]);
+    }
+    let paths = engine.call(search(r"\.txt$", true, true));
+    assert_eq!(paths["result"]["hits"], json!([{"path":"notes.txt"}]));
+    assert_eq!(
+        engine.call(search("[", false, true))["result"]["invalid"],
+        true
+    );
+    engine.call(json!({"type":"revoke","key":"workspace"}));
+    assert_eq!(
+        engine.call(search("needle", false, false))["error"],
+        "FILE_PERMISSION_REVOKED"
+    );
 }
 
 #[test]

@@ -355,7 +355,7 @@ fn open_read(dir: &Dir, path: &Path) -> Result<cap_std::fs::File> {
     Ok(dir.open_with(path, &options)?)
 }
 
-fn open_regular(dir: &Dir, path: &Path) -> Result<cap_std::fs::File> {
+pub(super) fn open_regular(dir: &Dir, path: &Path) -> Result<cap_std::fs::File> {
     let file = open_read(dir, path)?;
     if !file.metadata()?.is_file() {
         return Err(Error::Unsupported);

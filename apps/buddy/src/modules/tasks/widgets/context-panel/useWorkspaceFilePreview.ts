@@ -5,13 +5,16 @@ import type { ExplorerNode } from '@/shared/ui/explorer/treeCollection'
 import { fileChangeAffects, sameFileRoot } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, onScopeDispose, shallowReactive, watch, watchEffect } from 'vue'
 import { replaceChildren } from '@/shared/ui/explorer/treeCollection'
+import { createDirectorySearch } from './useDirectorySearch'
 
-export type WorkspaceFilesApi = Pick<LocalChatApi['spaces'], 'listDirectory' | 'readFile' | 'revealFile' | 'fileHistory' | 'acknowledgeFileOperation' | 'cancelFileOperation' | 'onFilesChanged'>
+export type WorkspaceFilesApi = Pick<LocalChatApi['spaces'], 'searchDirectory' | 'listDirectory' | 'readFile' | 'revealFile' | 'fileHistory' | 'acknowledgeFileOperation' | 'cancelFileOperation' | 'onFilesChanged'>
 interface FileView {
   generation: number
   tab: TaskFilesContextTab
   nodes: ExplorerNode[]
   expandedKeys: string[]
+  searching: boolean
+  search: ReturnType<typeof createDirectorySearch>
   treeVisible: boolean
   treeWidth: number
   wrap: boolean
@@ -20,7 +23,7 @@ interface FileView {
   requests: Map<string, Promise<void>>
 }
 
-export function useWorkspaceFilePreview(tab: Readonly<Ref<TaskFilesContextTab | null>>, api: WorkspaceFilesApi, hasTab: (id: string) => boolean) {
+export function useWorkspaceFilePreview(tab: Readonly<Ref<TaskFilesContextTab | null>>, api: Omit<WorkspaceFilesApi, 'searchDirectory'>, hasTab: (id: string) => boolean) {
   const views = shallowReactive(new Map<string, FileView>())
   let disposed = false
   watchEffect(() => {
@@ -39,7 +42,7 @@ export function useWorkspaceFilePreview(tab: Readonly<Ref<TaskFilesContextTab | 
       return
     let view = views.get(value.id)
     if (!view || !sameFileRoot(view.tab.target, value.target)) {
-      view = shallowReactive<FileView>({ generation: 0, tab: value, nodes: [], expandedKeys: [], treeVisible: value.tree?.visible ?? true, treeWidth: 220, wrap: false, treeFailed: false, loadingKeys: shallowReactive(new Set<string>()), requests: new Map() })
+      view = shallowReactive<FileView>({ generation: 0, tab: value, nodes: [], expandedKeys: [], searching: false, search: createDirectorySearch(), treeVisible: value.tree?.visible ?? true, treeWidth: 220, wrap: false, treeFailed: false, loadingKeys: shallowReactive(new Set<string>()), requests: new Map() })
       views.set(value.id, view)
       void refresh(value)
     }
@@ -68,6 +71,7 @@ export function useWorkspaceFilePreview(tab: Readonly<Ref<TaskFilesContextTab | 
     let active = true
     onCleanup(() => active = false)
     if (location) {
+      view.searching = false
       view.treeVisible = true
       view.treeFailed = false
       await readNodes(value, '', view)

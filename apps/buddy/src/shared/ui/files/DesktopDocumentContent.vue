@@ -130,7 +130,7 @@ function onCorsImageError(event: Event) {
   if (event.currentTarget === corsImage.value)
     corsFailed.value = true
 }
-defineExpose({ ready, reveal, getImageElement: () => corsImage.value ?? image.value })
+defineExpose({ ready, reveal, sourceEditor: computed(() => monaco.value?.activeEditor), getImageElement: () => corsImage.value ?? image.value })
 function quoteText(event: MouseEvent) {
   const root = markdown.value
   if (!props.quoteSource || !props.prepareQuote || !root)

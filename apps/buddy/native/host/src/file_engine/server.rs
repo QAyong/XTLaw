@@ -86,7 +86,15 @@ pub fn serve(directory: &Path) -> Result<()> {
     let watcher_changes = changed.clone();
     let watcher =
         notify::recommended_watcher(move |result| record_change(&watcher_changes, result)).ok();
+    let (searches, jobs) = mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(16);
+    std::thread::spawn(move || {
+        for job in jobs {
+            job();
+        }
+    });
     let mut engine = Engine {
+        searches,
+        sessions: HashMap::new(),
         roots: Roots::default(),
         journal,
         controls,
@@ -101,7 +109,7 @@ pub fn serve(directory: &Path) -> Result<()> {
     };
     send(
         &engine.output,
-        json!({ "event": "ready", "version": VERSION }),
+        json!({ "event": "ready", "version": VERSION, "search": true }),
     )?;
     loop {
         match receiver.recv_timeout(Duration::from_millis(250)) {
@@ -181,6 +189,8 @@ fn is_polled(directory: &Path) -> bool {
 }
 
 struct Engine {
+    searches: mpsc::SyncSender<Box<dyn FnOnce() + Send>>,
+    sessions: HashMap<String, std::sync::Weak<AtomicBool>>,
     roots: Roots,
     journal: Journal,
     controls: Arc<Mutex<Controls>>,
@@ -302,7 +312,64 @@ impl Engine {
         }
     }
 
+    fn schedule(
+        &self,
+        id: u64,
+        job: impl FnOnce() -> Result<Value> + Send + 'static,
+    ) -> Result<()> {
+        let output = self.output.clone();
+        self.searches
+            .try_send(Box::new(move || {
+                let response = match job() {
+                    Ok(result) => json!({"id":id, "result":result}),
+                    Err(error) => json!({"id":id, "error":error.to_string()}),
+                };
+                let _ = send(&output, response);
+            }))
+            .map_err(|_| Error::Cancelled)
+    }
+
+    fn schedule_search(
+        &mut self,
+        id: u64,
+        key: &str,
+        options: &super::protocol::SearchOptions,
+    ) -> Result<()> {
+        let root = self.roots.get(key)?;
+        self.sessions
+            .retain(|_, session| session.strong_count() != 0);
+        if let Some(previous) = self
+            .sessions
+            .remove(&options.session)
+            .and_then(|weak| weak.upgrade())
+        {
+            previous.store(true, Ordering::Relaxed);
+        }
+        if options.query.is_empty() {
+            return send(
+                &self.output,
+                json!({"id": id, "result": {"hits":[], "limited":false}}),
+            );
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.sessions
+            .insert(options.session.clone(), Arc::downgrade(&cancelled));
+        let options = options.clone();
+        self.schedule(id, move || {
+            super::search::search(&root, &options, &cancelled)
+        })
+    }
+
     fn dispatch(&mut self, request: &Request) -> Result<bool> {
+        if let Command::Search { root, options } = &request.command {
+            if let Err(error) = self.schedule_search(request.id, root, options) {
+                send(
+                    &self.output,
+                    json!({ "id": request.id, "error": error.to_string() }),
+                )?;
+            }
+            return Ok(true);
+        }
         match self.handle(&request.command) {
             Ok(Some(result)) => send(&self.output, json!({ "id": request.id, "result": result }))?,
             Ok(None) => return Ok(false),
@@ -554,6 +621,7 @@ impl Engine {
                 self.pending = retained;
                 Value::Null
             }
+            Command::Search { .. } => return Err(Error::Invalid),
             Command::Shutdown => Value::Null,
         };
         Ok(Some(result))

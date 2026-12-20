@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { FileSearch } from '../../../../shared/spaces/spaceFileApi'
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -307,9 +308,9 @@ class TransportChild extends EventEmitter {
     })
   }
 
-  connect(ready = true) {
+  connect(ready = true, search = false) {
     if (ready)
-      queueMicrotask(() => this.stdout.write('{"event":"ready","version":2}\n'))
+      queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready', version: 2, ...(search ? { search: true } : {}) })}\n`))
     return this as unknown as ChildProcessWithoutNullStreams
   }
 
@@ -325,9 +326,9 @@ class TransportChild extends EventEmitter {
   }
 }
 
-function transportEngine(ready = true) {
+function transportEngine(ready = true, search = false) {
   const transport = new TransportChild()
-  vi.mocked(spawn).mockImplementationOnce(() => transport.connect(ready))
+  vi.mocked(spawn).mockImplementationOnce(() => transport.connect(ready, search))
   const engine = new NativeFileEngine('/transport-only-journal', '/transport-only-helper')
   cleanup.push(async () => {
     transport.close()
@@ -501,5 +502,99 @@ describe('transport-only fault ordering', () => {
     expect(await pending).toMatchObject({ code: 'FILE_ENGINE_INTERRUPTED' })
     await expect(engine.dispose()).resolves.toBeUndefined()
     await expect(engine.ready()).rejects.toThrow('FILE_ENGINE_UNAVAILABLE')
+  })
+})
+
+describe('native search transport', () => {
+  const baseInput: FileSearch = {
+    spaceId: 'space-1',
+    directoryId: 'dir-1',
+    revision: 1,
+    path: '',
+    session: randomUUID(),
+    query: 'needle',
+    names: false,
+    caseSensitive: true,
+    regexp: false,
+  }
+
+  it('finds nested names and UTF-8 text on disk, honoring filters, ignores and match limits', async () => {
+    const { engine, workspace } = await nativeEngine()
+    await mkdir(join(workspace, '目录'))
+    await writeFile(join(workspace, '目录', '合同.md'), 'first\n💡条款 needle needles')
+    await writeFile(join(workspace, '.gitignore'), 'skip.md\n')
+    await writeFile(join(workspace, 'skip.md'), 'needle')
+    await writeFile(join(workspace, 'large.txt'), 'needle'.repeat(180000))
+    const search = (input: Partial<FileSearch>) => engine.search('workspace', { ...baseInput, ...input } as FileSearch, [])
+    expect((await search({ names: true, query: '合同' })).hits).toEqual([{ path: '目录/合同.md' }])
+    expect((await search({ wholeWord: true })).hits).toMatchObject([{ path: '目录/合同.md', line: 2, column: 6, length: 6 }])
+    expect((await search({ query: 'NEEDLE' })).hits).toEqual([])
+    expect((await search({ disregardIgnore: true, include: '*.md', exclude: '目录' })).hits).toMatchObject([{ path: 'skip.md' }])
+    await writeFile(join(workspace, 'many.txt'), 'needle '.repeat(310))
+    const matches = await search({ include: 'many.txt' })
+    expect(matches.limited).toBe(true)
+    expect(matches.hits).toHaveLength(300)
+    expect(await search({ query: '' })).toEqual({ hits: [], limited: false })
+  })
+
+  it('sends only search options to a search-capable helper and parses its results', async () => {
+    const { engine, transport } = transportEngine(true, true)
+    await engine.ready()
+    await engine.register('root', '/transport-only-root')
+    transport.commands.length = 0
+    const input = {
+      ...baseInput,
+      wholeWord: true,
+      include: '*.ts',
+      exclude: undefined,
+      disregardIgnore: undefined,
+      // Legacy replace/open-file fields must never cross the native boundary even if a caller sneaks them in.
+      ...({ paths: ['other.txt'], replacement: 'changed', preserveCase: true } as Record<string, unknown>),
+    } as unknown as FileSearch
+    const pending = engine.search('root', input, ['/sensitive/a', '/sensitive/b'])
+    await vi.waitFor(() => expect(transport.commands.some(request => request.command.type === 'search')).toBe(true))
+    const request = transport.commands.find(candidate => candidate.command.type === 'search')!
+    expect(request.command).toEqual({
+      type: 'search',
+      root: 'root',
+      options: {
+        session: baseInput.session,
+        query: 'needle',
+        names: false,
+        caseSensitive: true,
+        regexp: false,
+        wholeWord: true,
+        include: '*.ts',
+        excluded: ['/sensitive/a', '/sensitive/b'],
+      },
+    })
+    const result = { hits: [{ path: 'src/a.ts', line: 3, column: 5, length: 6, text: 'needle here', offset: 0 }], limited: false, invalid: false }
+    transport.reply(request.id, result)
+    await expect(pending).resolves.toEqual(result)
+  })
+
+  it('rejects search without killing the helper when ready did not advertise search support', async () => {
+    const { engine, transport } = transportEngine()
+    await engine.ready()
+    await expect(engine.search('root', baseInput, [])).rejects.toMatchObject({ code: 'FILE_UNSUPPORTED' })
+    expect(transport.commands.some(request => request.command.type === 'search')).toBe(false)
+    expect((await engine.read('root', 'note.txt')).text).toBe('transport-result')
+  })
+
+  it('restores registered roots before searching on a replacement connection', async () => {
+    const { engine, transport } = transportEngine(true, true)
+    await engine.ready()
+    await engine.register('root', '/transport-only-root')
+    transport.close()
+    const replacement = new TransportChild()
+    vi.mocked(spawn).mockImplementationOnce(() => replacement.connect(true, true))
+    const pending = engine.search('root', baseInput, [])
+    await vi.waitFor(() => expect(replacement.commands.some(request => request.command.type === 'search')).toBe(true))
+    expect(replacement.commands.map(request => request.command.type)).toEqual(['register', 'search'])
+    const request = replacement.commands.at(-1)!
+    const result = { hits: [], limited: true }
+    replacement.reply(request.id, result)
+    await expect(pending).resolves.toEqual(result)
+    await engine.dispose()
   })
 })

@@ -1,6 +1,17 @@
 import type * as Monaco from 'monaco-editor/editor/editor.api.js'
 import { documentFindLimit } from './documentFind'
 
+export interface DocumentMatchPosition { lineNumber: number, column: number, length?: number }
+
+export function revealDocumentMatch(editor: Monaco.editor.IStandaloneCodeEditor, position: DocumentMatchPosition) {
+  const { lineNumber, column, length } = position
+  if (length)
+    editor.setSelection({ startLineNumber: lineNumber, startColumn: column, endLineNumber: lineNumber, endColumn: column + length })
+  else
+    editor.setPosition(position)
+  editor.revealPositionInCenter(position)
+}
+
 export interface MonacoFindDecoration {
   collection: Monaco.editor.IEditorDecorationsCollection | null
   count: number

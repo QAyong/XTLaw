@@ -24,6 +24,7 @@ import { handleDocumentFindKey } from '@/shared/ui/files/documentFind'
 import { fileDocumentModes, resolveFileDocumentMode } from '@/shared/ui/files/fileDocumentPresentation'
 import { annotatedSnapshotName, annotationExportFits, annotationHistoryCommit, annotationHistoryRedo, annotationHistoryUndo, annotationPreviewUrlAllowed, annotationQuoteAction, annotationThemeColors, bytesToBase64, createSingleFlight, emptyAnnotationHistory, imageElementCanvasReadable, isStaticAnnotatableImageName, quoteAnnotatedImage, readAnimatedPreview, renderAnnotatedPng } from '@/shared/ui/files/imageAnnotation'
 import ImageAnnotationSurface from '@/shared/ui/files/ImageAnnotationSurface.vue'
+import { revealDocumentMatch } from '@/shared/ui/files/monacoDocumentFind'
 import { useDocumentFind } from '@/shared/ui/files/useDocumentFind'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import DesktopFileLoading from '@/shared/ui/loading/DesktopFileLoading.vue'
@@ -37,8 +38,8 @@ import { fileOpeningHandler } from '../model/fileOpeningHandlers'
 import { useFileOpening } from '../state/fileOpeningContext'
 import { filePreviewRenderer } from './filePreviewRenderers'
 
-const props = withDefaults(defineProps<{ view: WorkbenchView, files: LocalChatApi['spaces'], language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean, quoteSnapshot?: (input: AnnotatedImageQuote) => Promise<boolean> }>(), { visible: true })
-const emit = defineEmits<{ openLink: [document: FileTarget, href: string] }>()
+const props = withDefaults(defineProps<{ view: WorkbenchView, linkPosition?: { lineNumber: number, column: number, length?: number }, files: LocalChatApi['spaces'], language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean, quoteSnapshot?: (input: AnnotatedImageQuote) => Promise<boolean> }>(), { visible: true })
+const emit = defineEmits<{ positioned: [], openLink: [document: FileTarget, href: string] }>()
 const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { labels, controller } = useWorkbench()
 const { t } = useBuddyI18n(() => props.language)
@@ -114,6 +115,16 @@ watch([identity, attempt], async (_, __, onCleanup) => {
   }
 }, { immediate: true })
 const document = useTemplateRef<InstanceType<typeof DesktopDocumentContent>>('document')
+watch([() => props.linkPosition, modes, () => document.value?.sourceEditor], ([position, available, editor]) => {
+  if (!position || !available.includes('source'))
+    return
+  if (mode.value === 'preview')
+    mode.value = 'source'
+  if (editor) {
+    revealDocumentMatch(editor, position)
+    emit('positioned')
+  }
+}, { flush: 'post' })
 useResourceQuoteReveal({
   viewId: () => props.view.id,
   identity: () => identity.value,

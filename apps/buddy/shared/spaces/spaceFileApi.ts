@@ -167,7 +167,35 @@ export const spaceFilesChanged = {
 }
 export type SpaceFilesChange = z.infer<typeof spaceFilesChanged.params>
 
+export const fileSearchSchema = onFileTarget({
+  path: z.literal(''),
+  session: z.uuid(),
+  query: z.string().max(256),
+  names: z.boolean(),
+  caseSensitive: z.boolean(),
+  regexp: z.boolean(),
+  wholeWord: z.boolean().optional(),
+  include: z.string().max(512).optional(),
+  exclude: z.string().max(512).optional(),
+  disregardIgnore: z.boolean().optional(),
+})
+export const fileSearchResultSchema = z.object({
+  hits: z.array(z.object({
+    path: z.string().min(1).max(4096),
+    line: z.number().int().positive().optional(),
+    column: z.number().int().positive().optional(),
+    length: z.number().int().nonnegative().optional(),
+    text: z.string().max(400).optional(),
+    offset: z.number().int().nonnegative().optional(),
+  }).strict()).max(300),
+  limited: z.boolean(),
+  invalid: z.boolean().optional(),
+}).strict()
+export type FileSearch = z.infer<typeof fileSearchSchema>
+export type FileSearchResult = z.infer<typeof fileSearchResultSchema>
+
 export const spaceFilesRpc = {
+  search: { method: 'spaceFiles.search', input: fileSearchSchema, response: fileSearchResultSchema },
   saveBytes: { method: 'spaceFiles.saveBytes', input: spaceSaveBytesSchema, response: spaceSaveBytesResultSchema },
   readBytes: { method: 'spaceFiles.readBytes', input: spaceFileByteRequestSchema, response: spaceFileByteChunkSchema },
   resolveMedia: { method: 'spaceFiles.resolveMedia', input: fileTargetSchema, response: mediaPreviewLocationSchema },

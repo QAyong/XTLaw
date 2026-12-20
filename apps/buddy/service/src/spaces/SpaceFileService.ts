@@ -1,4 +1,4 @@
-import type { FileTarget, LocalSpaceDirectoryPage, LocalSpaceFilePreview, SpaceDirectoryRequest, SpaceFileByteChunk, SpaceFileByteRequest, SpaceFileMutation, SpaceFileOperation, SpaceFilesChange, SpaceSaveBytes, SpaceSaveBytesResult, SpaceSaveDocument, SpaceSaveResult, SpaceTextDocument } from '../../../shared/spaces/spaceFileApi'
+import type { FileSearch, FileSearchResult, FileTarget, LocalSpaceDirectoryPage, LocalSpaceFilePreview, SpaceDirectoryRequest, SpaceFileByteChunk, SpaceFileByteRequest, SpaceFileMutation, SpaceFileOperation, SpaceFilesChange, SpaceSaveBytes, SpaceSaveBytesResult, SpaceSaveDocument, SpaceSaveResult, SpaceTextDocument } from '../../../shared/spaces/spaceFileApi'
 import type { FileAction, NativeFileEngine, NativeFileOperation } from '../files/NativeFileEngine'
 import type { SpaceRepository } from '../storage/spaceRepository'
 import type { ConversationFileRoots } from './ConversationFileRoots'
@@ -8,16 +8,17 @@ import { createHash, randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { BoundedFileReadError, readBoundedFile, readBoundedFileChunk } from '../../../platform/filesystem/boundedFile'
+import { containsCanonicalPath } from '../../../platform/filesystem/filePaths'
 import { saveBoundedBinaryFile } from '../../../platform/filesystem/saveBoundedTextFile'
 import { Emitter } from '../../../shared/events/Emitter'
 import { FILE_IMAGE_PREVIEW_MAX_BYTES } from '../../../shared/files/filePreview'
 import { fileMediaUrl } from '../../../shared/files/mediaPreview'
 import { isSpaceWorkspaceDirectoryId } from '../../../shared/spaces/spaceApi'
-import { isGrantFileTarget } from '../../../shared/spaces/spaceFileApi'
+import { isGrantFileTarget, readFileTarget } from '../../../shared/spaces/spaceFileApi'
 import { GrantedPathError, resolveGrantedPath } from '../directories/resolveGrantedPath'
 import { readFilePreview } from '../files/readFilePreview'
 import { resolveMediaPreview } from '../files/resolveMediaPreview'
-import { createSensitivePathMatcher } from '../permissions/sensitivePaths'
+import { createSensitivePathMatcher, resolveSensitivePathRoots } from '../permissions/sensitivePaths'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
 import { requireActiveSpace } from './requireActiveSpace'
 
@@ -70,6 +71,30 @@ export class SpaceFileService {
     // The space's own folder also holds the app's attachment copies, which are not the user's files.
     const internal = isSpaceWorkspaceDirectoryId(directory.id) ? INTERNAL_WORKSPACE_ENTRIES : null
     return { ...result, entries: result.entries.filter(entry => !internal?.has(entry.path) && !sensitive.matches(resolve(directory.canonicalRoot, entry.path))) }
+  }
+
+  async search(input: FileSearch): Promise<FileSearchResult> {
+    // Strip search-only fields before reusing target paths: fileTargetSchema is strict, and #roots stores plain targets.
+    const target = readFileTarget(input)
+    if (!target || target.path !== '')
+      throw new BuddyServiceError('VALIDATION_FAILED')
+    const root = await this.root(target, 'existing').catch(rethrowMissingFile)
+    const binding = this.requireDirectory(target)
+    const internal = isSpaceWorkspaceDirectoryId(binding.id)
+      ? [...INTERNAL_WORKSPACE_ENTRIES].map(entry => resolve(binding.canonicalRoot, entry))
+      : []
+    const result = await this.#engine.search(root, input, resolveSensitivePathRoots({ additionalRoots: internal }))
+    const directory = this.requireDirectory(target)
+    const sensitive = createSensitivePathMatcher({ additionalRoots: internal })
+    return {
+      ...result,
+      hits: result.hits.filter(({ path }) => {
+        if (!path || path.includes('\\') || path.startsWith('/') || path.split('/').includes('..'))
+          return false
+        const absolute = resolve(directory.canonicalRoot, path)
+        return containsCanonicalPath(directory.canonicalRoot, absolute) && !sensitive.matches(absolute)
+      }),
+    }
   }
 
   async read(input: FileTarget): Promise<LocalSpaceFilePreview> {

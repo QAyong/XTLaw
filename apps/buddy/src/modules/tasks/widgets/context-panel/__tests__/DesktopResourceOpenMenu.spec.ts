@@ -34,7 +34,7 @@ function fixture(initial: ResourceOpenTarget | null) {
   const target = shallowRef(initial)
   const revealFile = vi.fn().mockResolvedValue(undefined)
   const openFileExternal = vi.fn().mockResolvedValue({ status: 'opened' })
-  const context = { files: { revealFile, openFileExternal, listDirectory: vi.fn(), readFile: vi.fn(), fileHistory: vi.fn(), acknowledgeFileOperation: vi.fn(), cancelFileOperation: vi.fn(), onFilesChanged: vi.fn(() => () => {}) } } satisfies Pick<TaskChatWorkspace['context'], 'files'>
+  const context = { files: { revealFile, openFileExternal, listDirectory: vi.fn(), searchDirectory: vi.fn(), readFile: vi.fn(), fileHistory: vi.fn(), acknowledgeFileOperation: vi.fn(), cancelFileOperation: vi.fn(), onFilesChanged: vi.fn(() => () => {}) } } satisfies Pick<TaskChatWorkspace['context'], 'files'>
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({ render: () => h(DesktopResourceOpenMenu, { target: target.value, context, language: 'zh-CN' }) })

@@ -16,21 +16,21 @@ afterEach(() => {
 function space(): LocalSpace {
   return { id: 'created', name: 'Created', icon: 'folder', iconColor: 'default', activeRunCount: 0, additionalDirectories: [], createdAt: '2026-09-08T00:00:00.000Z', memoryScope: 'space_only', primaryDirectory: null, revokedAt: null, updatedAt: '2026-09-08T00:00:00.000Z' }
 }
-function fixture() {
+function fixture(initialSpace?: LocalSpace) {
   const scope = effectScope()
   const paneScope = effectScope()
   scopes.push(scope, paneScope)
   const draftId = shallowRef('global-draft')
   const spaceId = shallowRef<string | null>(null)
   const creation = deferred<LocalSpace>()
-  let savedSpaces: LocalSpace[] = []
+  let savedSpaces: LocalSpace[] = initialSpace ? [initialSpace] : []
   let savedTasks: LocalConversationSummary[] = [{
     buddyId: 'default',
     id: 'task',
     title: 'Task',
     activity: 'idle',
     activeBranchId: 'branch',
-    spaceId: null,
+    spaceId: initialSpace?.id ?? null,
     archivedAt: null,
     deletedAt: null,
     metadataRevision: 4,
@@ -138,9 +138,9 @@ function fixture() {
   }, changeSpace(value: LocalSpace, revision: number) {
     savedSpaces = [value]
     for (const listener of spaceListeners) listener({ sourceId: 'source', spaceId: value.id, kind: 'updated', revision })
-  }, creation, draftId, errors, owner, persistWorkspaceState, listSpaces, scope, paneScope, spaceId, beforeDelete, deleted, onTaskRemoved, activity(value: LocalConversationSummary['activity']) {
-    savedTasks = savedTasks.map(task => ({ ...task, activity: value }))
-    for (const listener of listeners) listener({ conversationId: 'task' })
+  }, creation, draftId, errors, owner, persistWorkspaceState, listSpaces, scope, paneScope, spaceId, beforeDelete, deleted, onTaskRemoved, activity(value: LocalConversationSummary['activity'], conversationId = 'task') {
+    savedTasks = savedTasks.map(task => task.id === conversationId ? { ...task, activity: value } : task)
+    for (const listener of listeners) listener({ conversationId })
   } }
 }
 const input = { icon: 'folder' as const, iconColor: 'default' as const, name: 'Created', memoryScope: 'space_only' as const, primaryDirectory: null }
@@ -223,6 +223,32 @@ describe('shared task index ownership', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(f.index.index.tasks.value[0]?.activity).toBe('awaiting_approval')
   })
+
+  it('keeps the space locked until the last task stops, including tasks outside the loaded history', async () => {
+    vi.useFakeTimers()
+    const f = fixture(space())
+    f.paneScope.stop()
+    await f.index.initialize()
+    const activeRunCount = () => f.index.index.spaces.value[0]?.activeRunCount
+    expect(activeRunCount()).toBe(0)
+
+    f.listSpaces.mockResolvedValue([{ ...space(), activeRunCount: 2 }])
+    f.activity('running')
+    f.activity('running', 'background')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(activeRunCount()).toBe(2)
+
+    f.listSpaces.mockResolvedValue([{ ...space(), activeRunCount: 1 }])
+    f.activity('idle')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(activeRunCount()).toBe(1)
+
+    f.listSpaces.mockResolvedValue([space()])
+    f.activity('idle', 'background')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(activeRunCount()).toBe(0)
+  })
+
   it('preserves the task when closing its working copies is cancelled', async () => {
     const f = fixture()
     await f.index.initialize()

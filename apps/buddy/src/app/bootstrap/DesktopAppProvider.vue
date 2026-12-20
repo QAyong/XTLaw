@@ -471,6 +471,7 @@ const userProfile = computed(() => resolveUserProfile(
 ))
 
 const desktopUi = useProvideDesktopUi({
+  developerToolsEnabled: computed(() => stores.applicationSettings.config.value?.desktop.developerToolsEnabled ?? false),
   isDark: desktopTheme.isDark,
   chat: computed(() => stores.applicationSettings.config.value?.desktop.chat ?? DEFAULT_DESKTOP_CHAT_PREFERENCES),
   language: stores.applicationSettings.language,

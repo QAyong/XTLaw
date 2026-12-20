@@ -5,6 +5,7 @@ import { createInjectionState } from '@vueuse/core'
 
 export interface DesktopUiContext {
   language: Readonly<Ref<BuddyLocale>>
+  developerToolsEnabled?: Readonly<Ref<boolean>>
   isDark: Readonly<Ref<boolean>>
   chat: Readonly<Ref<Readonly<DesktopChatPreferences>>>
   sidebarCollapsed: Readonly<Ref<boolean>>

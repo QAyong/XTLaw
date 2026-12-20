@@ -160,7 +160,8 @@ describe('activity disclosure', () => {
       Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
     })
     const action = projectExtensionActionTool({ kind: 'extension-action', id: 'naming', conversationId: 'conversation', branchId: 'branch', sourceMessageId: 'question', extensionId: 'tests.title', extensionName: 'Title', actionId: 'tests.title.generate', title: '重新生成标题', trigger: 'task:input:committed', status: 'running', message: '正在生成', createdAt: '2026-09-09T00:00:01Z', completedAt: null })
-    const { root, turn } = mountTurn([action])
+    const { root, turn, developerToolsEnabled } = mountTurn([action])
+    developerToolsEnabled.value = true
     expect(root.querySelector('[data-action-status="running"]')?.textContent).toContain('重新生成标题')
     turn.value = { ...turn.value, nodes: [action, readTool('read', 'completed')] }
     await nextTick()
@@ -483,7 +484,10 @@ describe('activity disclosure', () => {
     cleanups.push(() => {
       Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
     })
-    const { root } = mountTurn([readTool('failed', 'failed'), readTool('ok', 'completed'), readTool('denied', 'denied')])
+    const { root, developerToolsEnabled } = mountTurn([readTool('failed', 'failed'), readTool('ok', 'completed'), readTool('denied', 'denied')])
+    expect(root.querySelector('.buddy-chat-activity-group__issues')).toBeNull()
+    developerToolsEnabled.value = true
+    await nextTick()
     const issue = root.querySelector<HTMLButtonElement>('.buddy-chat-activity-group__issues')!
     expect(issue.textContent).toContain('2 项异常')
     expect(root.querySelector('.buddy-chat-tool-details')).toBeNull()
@@ -698,7 +702,7 @@ describe('current status and historical activity', () => {
     const groups = [...root.querySelectorAll('.buddy-chat-activity-group')]
     expect(groups[0]?.getAttribute('data-status')).toBe('running')
     expect(groups[0]?.querySelector('.buddy-chat-activity-group__approval')?.textContent).toContain('1 项待批准')
-    expect(groups[0]?.querySelector('.buddy-chat-activity-group__issues')?.textContent).toContain('1 项异常')
+    expect(groups[0]?.querySelector('.buddy-chat-activity-group__issues')).toBeNull()
     expect(groups[0]?.querySelector('.buddy-shimmer-text--continuous')).not.toBeNull()
     expect(groups[0]?.querySelector('.buddy-chat-activity-group__header .buddy-chat-activity-spinner')).not.toBeNull()
     expect(groups[1]?.getAttribute('data-status')).toBe('awaiting_approval')
@@ -720,6 +724,7 @@ describe('current status and historical activity', () => {
 
 function mountTurn(nodes: ChatAgentTurnNode[], status: ChatAgentTurn['status'] = 'running', showIdentity = false) {
   const turn = shallowRef<ChatAgentTurn>({ branchId: 'branch', runId: 'run', completedAt: null, finalMessageId: null, nodes, processMessageIds: [], progress: null, reasoningLevel: null, startedAt: '2026-09-09T00:00:00Z', status, triggeringMessageId: 'question', usage: null })
+  const developerToolsEnabled = shallowRef(false)
   const stopping = shallowRef(false)
   const root = document.createElement('div')
   document.body.append(root)
@@ -731,6 +736,7 @@ function mountTurn(nodes: ChatAgentTurnNode[], status: ChatAgentTurn['status'] =
         modelCatalog: { models: shallowRef([]), providers: shallowRef([]) },
       })
       useProvideDesktopUi({
+        developerToolsEnabled,
         language: shallowRef('zh-CN'),
         isDark: shallowRef(false),
         sidebarCollapsed: shallowRef(false),
@@ -749,7 +755,7 @@ function mountTurn(nodes: ChatAgentTurnNode[], status: ChatAgentTurn['status'] =
     app.unmount()
     root.remove()
   })
-  return { root, turn, stopping }
+  return { root, turn, stopping, developerToolsEnabled }
 }
 
 function readTool(id: string, status: ChatAgentToolNode['status']): ChatAgentToolNode & { presentation: Extract<ChatAgentToolNode['presentation'], { card: 'read' }> } {

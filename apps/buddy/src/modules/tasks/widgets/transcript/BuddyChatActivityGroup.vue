@@ -5,6 +5,7 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { ChevronRight20Regular, ChevronUp20Regular, Thinking20Regular } from '@vicons/fluent'
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { useOptionalDesktopUi } from '@/shared/ui/desktopUiContext'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { presentChatActivityLayout } from '../../model/transcript/chatActivityLayout'
 import { summarizeChatActivity, summarizeChatActivityCounts } from '../../model/transcript/chatActivitySummary'
@@ -28,6 +29,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ toggleEntry: [id: string], openEntry: [id: string] }>()
 const { t } = useBuddyI18n(() => props.language)
+const developerToolsEnabled = useOptionalDesktopUi()?.developerToolsEnabled
 const actions = useChatContent()
 const execution = useExecutionTree()
 const open = useChatTranscriptValue(() => `activity-group:${props.group.id}:open`, false)
@@ -147,7 +149,7 @@ function collapseFromBottom() {
         </span>
       </button>
       <span v-if="group.approvalCount" class="buddy-chat-activity-group__approval">{{ t('desktop.chat.activityApprovalCount', { count: group.approvalCount }) }}</span>
-      <button v-if="group.issueCount" class="buddy-chat-activity-group__issues" type="button" @click="revealNextIssue">
+      <button v-if="developerToolsEnabled && group.issueCount" class="buddy-chat-activity-group__issues" type="button" @click="revealNextIssue">
         {{ t('desktop.chat.activityIssueCount', { count: group.issueCount }) }}
       </button>
     </div>

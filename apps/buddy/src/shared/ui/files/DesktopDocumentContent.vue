@@ -7,6 +7,7 @@ import type { MarkdownImageResolver } from '@/shared/ui/markdown/markdownImage'
 import type { MediaReadingPosition } from '@/shared/ui/media/DesktopMediaPreview.vue'
 import type { CaptureMonacoResourceQuote } from '@/shared/ui/selection/useMonacoResourceQuote'
 import { imagePreviewItem } from '@buddy-shared/files/imagePreview'
+import { NSpin } from 'naive-ui'
 import { computed, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopMarkdownContent from '@/shared/ui/markdown/DesktopMarkdownContent.vue'
@@ -30,9 +31,13 @@ const props = withDefaults(defineProps<{ position?: DocumentReadingPosition, mod
 const emit = defineEmits<{ previewError: [], position: [change: Partial<DocumentReadingPosition>], findResult: [result: { count: number, capped: boolean }] }>()
 defineSlots<{ source?: () => unknown, preview?: () => unknown, imageOverlay?: () => unknown }>()
 const { preview, prepareImage, openImage } = useDocumentImagePreview(() => props.language)
-const { t } = useBuddyI18n(() => props.language)
 watch([() => props.imageUrl, () => props.mode, () => props.visible, () => props.name], () => {
   preview.value = null
+})
+const { t } = useBuddyI18n(() => props.language)
+const imageLoaded = shallowRef(false)
+watch([() => props.imageUrl, () => props.mode], () => {
+  imageLoaded.value = false
 })
 const markdown = useTemplateRef<HTMLElement>('markdown')
 const image = useTemplateRef<HTMLImageElement>('image')
@@ -151,9 +156,10 @@ function quoteText(event: MouseEvent) {
       <DesktopMarkdownContent :content="text" :resolve-image="resolveImage" code-overflow="scroll" :language="language" :write-clipboard-text="writeClipboardText" />
     </article>
     <div v-else-if="mode === 'preview' && imageUrl" class="desktop-document-content__image">
-      <button type="button" class="grid w-full h-full min-h-0 place-items-center border-0 p-0 bg-transparent cursor-zoom-in" aria-haspopup="dialog" :aria-label="t('desktop.imagePreview.open', { name })" @click="preview = imagePreviewItem(imageUrl, { name }) ?? null">
-        <img v-if="imageCrossOrigin && !corsFailed" ref="corsImage" :key="imageUrl" :alt="name" draggable="false" @error="onCorsImageError">
-        <img v-else ref="image" :key="imageUrl" :src="imageUrl" :alt="name" draggable="false" @error="emit('previewError')">
+      <button type="button" class="grid w-full h-full min-h-0 place-items-center border-0 p-0 bg-transparent cursor-zoom-in" :aria-busy="!imageLoaded" aria-haspopup="dialog" :aria-label="t('desktop.imagePreview.open', { name })" @click="preview = imagePreviewItem(imageUrl, { name }) ?? null">
+        <img v-if="imageCrossOrigin && !corsFailed" v-show="imageLoaded" ref="corsImage" decoding="async" @load="imageLoaded = true" :key="imageUrl" :alt="name" draggable="false" @error="onCorsImageError">
+        <img v-else v-show="imageLoaded" ref="image" decoding="async" @load="imageLoaded = true" :key="imageUrl" :src="imageUrl" :alt="name" draggable="false" @error="emit('previewError')">
+        <NSpin v-if="!imageLoaded" size="small" />
       </button>
       <slot name="imageOverlay" />
     </div>

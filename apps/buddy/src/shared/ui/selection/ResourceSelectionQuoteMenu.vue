@@ -10,6 +10,7 @@ import { useEventListener } from '@vueuse/core'
 import { useMessage } from 'naive-ui'
 import { computed, h, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
+import { contentOverlayTarget } from '@/platform/desktop/contentOverlay'
 import { useContentWindowPopup } from '@/platform/desktop/useContentWindowPopup'
 import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
@@ -81,7 +82,11 @@ onBeforeUnmount(() => {
 })
 watch([() => props.ownerKey, () => props.visible, ownerDocument], close, { flush: 'sync' })
 useEventListener(ownerWindow, 'resize', close)
-useEventListener(ownerWindow, 'blur', close)
+useEventListener(ownerWindow, 'blur', () => {
+  // The native overlay takes focus on mouse down and handles its own dismissal.
+  if (!pending.value || !contentOverlayTarget(ownerDocument.value))
+    close()
+})
 useEventListener(ownerDocument, 'keydown', (event: KeyboardEvent) => {
   if (event.key === 'Escape' || event.key === 'Tab')
     close()

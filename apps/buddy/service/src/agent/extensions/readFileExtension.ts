@@ -68,7 +68,13 @@ export function createBuddyReadTool(cwd: string, options?: Pick<ReadToolOptions,
             throw error
           return { content: [{ type: 'text', text: IMAGE_READING_UNAVAILABLE_NOTICE }], structuredContent: IMAGE_READING_UNAVAILABLE_NOTICE, details: undefined }
         }
-        return imageReadingToolResult(result, [input.path], signal, writeImageMaterial)
+        const output = await imageReadingToolResult(result, [input.path], signal, writeImageMaterial)
+        if (result.kind !== 'native')
+          return output
+        const [source] = result.images
+        if (!source)
+          throw new Error('IMAGE_READING_UNSUPPORTED')
+        return { ...output, structuredContent: { ...source.image, note: source.note ?? '' } }
       }
       const start = snapshot.kind === 'text' ? textFileReadStart(snapshot.text, input.offset, input.cursor) : undefined
       const cursorRead = snapshot.kind === 'text' && input.cursor !== undefined

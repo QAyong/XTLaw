@@ -4,9 +4,10 @@ import { providerRequestDiagnosticSchema } from '../../../shared/diagnostics/pro
 import { redactSensitiveText } from '../../../shared/permissions/approvalReviewPayload'
 
 export const MODEL_REQUEST_FAILURE_DIAGNOSTIC = 'model.request.failure'
+export const SOCKET_TERMINATION = /^terminated: other side closed \(UND_ERR_SOCKET\)$/i
 
 const MAX_FAILURE_MESSAGE_LENGTH = 4 * 1024
-type FailureEvidence = Pick<ProviderRequestDiagnostic, 'status' | 'transportCode'>
+type FailureEvidence = Pick<ProviderRequestDiagnostic, 'status' | 'transportCode' | 'failureStage'>
 
 export type ModelRequestFailureCode
   = 'MODEL_NOT_SUPPORTED'
@@ -37,6 +38,7 @@ export function normalizeModelRequestFailure(input: string | Pick<AssistantMessa
     ? input.diagnostics?.findLast(item => item.type === MODEL_REQUEST_FAILURE_DIAGNOSTIC)?.details
     : undefined
   const transportCode = providerRequestDiagnosticSchema.shape.transportCode.safeParse(details?.transportCode)
+  const failureStage = providerRequestDiagnosticSchema.shape.failureStage.safeParse(details?.failureStage)
   const normalized = value
     ? redactSensitiveText(value
         .replace(
@@ -53,13 +55,18 @@ export function normalizeModelRequestFailure(input: string | Pick<AssistantMessa
     code: classifyModelRequestFailure(message, {
       status: typeof details?.status === 'number' ? details.status : undefined,
       transportCode: transportCode.success ? transportCode.data : undefined,
+      failureStage: failureStage.success ? failureStage.data : undefined,
     }),
     ...(message ? { message } : {}),
   }
 }
 
 function classifyModelRequestFailure(message: string | undefined, evidence: FailureEvidence): ModelRequestFailureCode {
-  const transportCode = evidence.transportCode
+  const { transportCode, failureStage } = evidence
+  if (failureStage === 'idle_timeout')
+    return 'MODEL_REQUEST_TIMED_OUT'
+  if (failureStage === 'stream' && (transportCode === 'UND_ERR_SOCKET' || transportCode === 'ECONNRESET'))
+    return 'MODEL_STREAM_INCOMPLETE'
   if (transportCode && transportCode !== 'UNKNOWN' && transportCode !== 'ABORTED')
     return /TIME(?:DOUT|OUT)/.test(transportCode) ? 'MODEL_REQUEST_TIMED_OUT' : 'MODEL_SERVICE_UNREACHABLE'
   const status = evidence.status ?? Number(/^\s*(?:HTTP(?:\/[\d.]+)?\s+)?([45]\d{2})\b/i.exec(message ?? '')?.[1])
@@ -91,7 +98,7 @@ function classifyModelRequestFailure(message: string | undefined, evidence: Fail
     return 'MODEL_CONFIGURATION_CHANGED'
   if (/\b(?:TLS|SSL|CERT_[A-Z_]+|ERR_TLS_[A-Z_]+|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY)\b|certificate (?:has expired|verify failed|verification failed|validation failed)|self[- ]signed certificate/i.test(message))
     return /timed? out|timeout/i.test(message) ? 'MODEL_REQUEST_TIMED_OUT' : 'MODEL_SERVICE_UNREACHABLE'
-  if (/stream ended without (?:a )?finish(?:_| )reason|stream (?:was )?(?:aborted|interrupted)|stream ended before (?:message_stop|a terminal response event)|stream disconnected before completion/i.test(message))
+  if (SOCKET_TERMINATION.test(message) || /stream ended without (?:a )?finish(?:_| )reason|stream (?:was )?(?:aborted|interrupted)|stream ended before (?:message_stop|a terminal response event)|stream disconnected before completion/i.test(message))
     return 'MODEL_STREAM_INCOMPLETE'
   if (
     /(?:unknown|unsupported|invalid)\s+model|model.{0,80}(?:not found|does not exist|not supported|unsupported)|(?:不支持|找不到|不存在|未知).{0,20}模型|模型.{0,20}(?:不支持|找不到|不存在|未知)/i.test(message)
@@ -113,5 +120,5 @@ function classifyModelRequestFailure(message: string | undefined, evidence: Fail
   ) {
     return 'MODEL_SERVICE_UNREACHABLE'
   }
-  return 'MODEL_REQUEST_FAILED'
+  return failureStage === 'stream' ? 'MODEL_STREAM_INCOMPLETE' : 'MODEL_REQUEST_FAILED'
 }

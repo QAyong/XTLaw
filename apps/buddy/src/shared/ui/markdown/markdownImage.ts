@@ -47,7 +47,7 @@ export function documentRelativePath(documentPath: string, src: string): string 
     relative = decodeURIComponent(src.split(/[?#]/, 1)[0]!)
   }
   catch { return null }
-  if (!relative || relative.includes('\0'))
+  if (!relative || relative.includes('\0') || /^(?:[\\/]|[a-z]:)/i.test(relative))
     return null
 
   const drive = DRIVE_PREFIX.test(documentPath) ? documentPath.slice(0, 2) : ''

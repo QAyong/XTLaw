@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LocalChatApi } from '@buddy-electron/shared/localChatApi'
 import type { BuddyFileQuote, BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
-import type { LocalSpaceFilePreview } from '@buddy-shared/spaces/spaceFileApi'
+import type { FileTarget, LocalSpaceFilePreview } from '@buddy-shared/spaces/spaceFileApi'
 import type { DropdownOption } from 'naive-ui'
 import type { AnnotatedImageQuote, AnnotationHistoryCommand, AnnotationQuoteCheckpoint, ImageAnnotationRect } from '@/shared/ui/files/imageAnnotation'
 import type { WorkbenchView } from '@/workbench/common/workbench'
@@ -38,6 +38,7 @@ import { useFileOpening } from '../state/fileOpeningContext'
 import { filePreviewRenderer } from './filePreviewRenderers'
 
 const props = withDefaults(defineProps<{ view: WorkbenchView, files: LocalChatApi['spaces'], language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean, quoteSnapshot?: (input: AnnotatedImageQuote) => Promise<boolean> }>(), { visible: true })
+const emit = defineEmits<{ openLink: [document: FileTarget, href: string] }>()
 const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { labels, controller } = useWorkbench()
 const { t } = useBuddyI18n(() => props.language)
@@ -123,6 +124,9 @@ useResourceQuoteReveal({
 })
 function loadPreview() {
   attempt.value++
+}
+function openLink(href: string) {
+  emit('openLink', target.value, href)
 }
 function captureResource() {
   return { resource: requireFileTarget(props.view.resource.data) }
@@ -442,7 +446,7 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
       <DesktopDocumentFindBar v-if="find.open.value" v-model="find.query.value" :count="find.count.value" :index="find.index.value" :capped="find.capped.value" :focus-token="find.focusToken.value" :language="language" @next="find.next()" @previous="find.previous()" @close="find.close()" @composing="find.composing.value = $event" />
       <DesktopDocumentContent
         ref="document" :mode="mode" :name="view.title" :text="preview?.text" :image-url="preview?.imageUrl" :image-cross-origin="canvasPreview" :media-kind="preview?.kind === 'audio' || preview?.kind === 'video' ? preview.kind : null" :media-url="preview?.mediaUrl" :resolve-image="imageResolver" :visible="visible" :wrap="view.state.wrap !== false" :language="language" :write-clipboard-text="writeClipboardText"
-        :quote-source="references ? quoteSource : undefined" :prepare-quote="prepareQuote" :capture-monaco-quote="captureMonacoQuote" :find-open="find.open.value && searchable" :find-query="find.query.value" :find-index="find.index.value" :find-paused="find.composing.value" @find-result="find.setResult($event.count, $event.capped)" @preview-error="failed = true" @scroll.capture="quoteMenu?.close()"
+        :quote-source="references ? quoteSource : undefined" :prepare-quote="prepareQuote" :capture-monaco-quote="captureMonacoQuote" :find-open="find.open.value && searchable" :find-query="find.query.value" :find-index="find.index.value" :find-paused="find.composing.value" @find-result="find.setResult($event.count, $event.capped)" @preview-error="failed = true" @scroll.capture="quoteMenu?.close()" @open-link="openLink"
       >
         <template v-if="previewRenderer" #preview>
           <component :is="previewRenderer.component" v-bind="previewRenderer.props" @error="failed = true" />

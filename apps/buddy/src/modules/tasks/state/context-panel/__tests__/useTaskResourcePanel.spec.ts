@@ -249,6 +249,19 @@ describe('browser child tabs', () => {
 })
 
 describe('resource panel operations', () => {
+  it('keeps a linked document under its original grant after switching tasks', async () => {
+    const f = fixture()
+    f.mode.value = 'independent'
+    await f.panel.previewFile('report.md')
+    const tab = f.panel.activeTab.value
+    if (tab?.kind !== 'files')
+      throw new Error('Expected file tab')
+    f.activeConversationId.value = 'other'
+    await nextTick()
+    f.panel.openDocumentLink(tab.id, tab.target, 'notes/说明%20%231.md')
+    expect(f.panel.activeTab.value).toMatchObject({ id: tab.id, target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' } })
+  })
+
   it('switches link destinations live and opens system links without a task session', async () => {
     const f = fixture()
     const open = vi.spyOn(window, 'open').mockReturnValue(null)

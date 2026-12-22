@@ -87,8 +87,49 @@ function fixture(activeSpace: LocalSpace | null = space(), extra: { providers?: 
     ? { ensureReady: async () => {}, resolve: (name: string, location: 'standalone') => resolveFileOpening({ providers: [...builtinFileOpeningProviders, ...extra.providers!], defaults: extra.defaults ?? {} }, name, location), open }
     : undefined
   const panel = scope.run(() => useTaskResourcePanel({ ...options, artifactFileRoot: extra.artifactFileRoot ?? outputFileRoot, ...(fileOpening ? { fileOpening } : {}), ...(extra.revealOpenOfficeDocument ? { revealOpenOfficeDocument: extra.revealOpenOfficeDocument } : {}), autoCollapse: shallowRef(false), linkOpening: shallowRef('in-app'), files, browser }))!
-  return { panel, open, activeConversationId, onError: options.onError as unknown as ReturnType<typeof vi.fn> }
+  return { panel, open, activeConversationId, onInvalidFileLink: options.onInvalidFileLink, onError: options.onError as unknown as ReturnType<typeof vi.fn> }
 }
+
+describe('markdown document links', () => {
+  it('opens a sibling in the source space tab and ignores stale clicks', async () => {
+    const { panel, onInvalidFileLink } = fixture()
+    await panel.openArtifact(artifact())
+    const tab = panel.activeTab.value
+    if (tab?.kind !== 'files')
+      throw new Error('Expected file tab')
+    panel.openDocumentLink(tab.id, tab.target, '../../outside.md')
+    expect(onInvalidFileLink).toHaveBeenCalledOnce()
+    panel.openDocumentLink(tab.id, tab.target, '../main.ts#L101C4')
+    panel.openDocumentLink(tab.id, tab.target, 'late.md')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { ...tab.target, path: 'main.ts' }, linkPosition: { lineNumber: 101, column: 4 } })
+    panel.clearLinkPosition(tab.id)
+    expect(panel.activeTab.value).toMatchObject({ linkPosition: undefined })
+    expect(panel.allTabs.value).toHaveLength(1)
+  })
+
+  it('accepts absolute file URLs only inside an available space directory', async () => {
+    const { panel, onInvalidFileLink } = fixture()
+    await panel.openArtifact(artifact())
+    const tab = panel.activeTab.value
+    if (tab?.kind !== 'files')
+      throw new Error('Expected file tab')
+    panel.openDocumentLink(tab.id, tab.target, 'file:///workspace-other/outside.md')
+    expect(onInvalidFileLink).toHaveBeenCalledOnce()
+    panel.openDocumentLink(tab.id, tab.target, 'file:///workspace/notes/plan%20A.md')
+    expect(panel.activeTab.value).toMatchObject({ id: tab.id, target: { ...tab.target, path: 'notes/plan A.md' } })
+  })
+
+  it('reuses the existing Office window for a document link', async () => {
+    const revealOpenOfficeDocument = vi.fn((target: FileTarget) => target.path === 'docs/报告 A.docx')
+    const { panel } = fixture(space(), { revealOpenOfficeDocument })
+    await panel.openArtifact(artifact())
+    const tab = panel.activeTab.value
+    if (tab?.kind !== 'files')
+      throw new Error('Expected file tab')
+    panel.openDocumentLink(tab.id, tab.target, '报告%20A.docx')
+    expect(revealOpenOfficeDocument).toHaveBeenCalledWith({ ...tab.target, path: 'docs/报告 A.docx' }, tab.source)
+  })
+})
 
 describe('locating task outputs', () => {
   it('locates an output inside the space and shows its tree after a card folded it', async () => {

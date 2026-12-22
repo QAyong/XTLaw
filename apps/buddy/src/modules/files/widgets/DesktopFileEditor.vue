@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BuddyFileQuote, BuddyResourceQuote, BuddyTextQuote } from '@buddy-shared/conversation/buddyUserContent'
+import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { JsonValue } from '@buddy-shared/workbench/workbenchState'
 import type * as Monaco from 'monaco-editor/editor/editor.api.js'
 import type { TextEditorPool } from '@/workbench/browser/TextEditorPool'
@@ -34,7 +35,8 @@ import { useFileOpening } from '../state/fileOpeningContext'
 import { filePreviewRenderer } from './filePreviewRenderers'
 import '@/shared/ui/files/documentFind.css'
 
-const props = withDefaults(defineProps<{ view: WorkbenchView, models: TextModelPool, editors: TextEditorPool, language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean }>(), { visible: true })
+const props = withDefaults(defineProps<{ view: WorkbenchView, linkPosition?: { lineNumber: number, column: number }, models: TextModelPool, editors: TextEditorPool, language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean }>(), { visible: true })
+const emit = defineEmits<{ positioned: [], openLink: [document: FileTarget, href: string] }>()
 const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { copies, controller, labels, autoSave } = useWorkbench()
 const autoSaveLabelId = useId()
@@ -266,6 +268,13 @@ watch([container, attempt, viewId, identity, () => props.visible], async ([eleme
       failed.value = true
   }
 }, { immediate: true })
+watch([editorHandle, () => props.linkPosition], ([current, position]) => {
+  if (!current || !position)
+    return
+  current.setPosition(position)
+  current.revealPositionInCenter(position)
+  emit('positioned')
+}, { flush: 'post' })
 watch([mode, () => copy.value?.blocked], ([value, blocked]) => editor?.updateOptions({ readOnly: value !== 'edit' || !!blocked, domReadOnly: value !== 'edit' || !!blocked }), { flush: 'sync' })
 useResourceQuoteReveal({
   viewId: () => props.view.id,
@@ -332,7 +341,7 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
       <DesktopDocumentContent
         ref="document" :source-ready="editorReady" :reveal-source="revealSource"
         :mode="mode" :name="view.title" :text="copy?.text ?? ''" :resolve-image="imageResolver" :language="language" :write-clipboard-text="writeClipboardText"
-        :quote-source="references ? quoteSource('markdown') : undefined" :prepare-quote="prepareQuote" :find-open="find.open.value && searchable && mode === 'preview'" :find-query="find.query.value" :find-index="find.index.value" :find-paused="find.composing.value" @find-result="find.setResult($event.count, $event.capped)" @scroll.capture="quoteMenu?.close()"
+        :quote-source="references ? quoteSource('markdown') : undefined" :prepare-quote="prepareQuote" :find-open="find.open.value && searchable && mode === 'preview'" :find-query="find.query.value" :find-index="find.index.value" :find-paused="find.composing.value" @find-result="find.setResult($event.count, $event.capped)" @scroll.capture="quoteMenu?.close()" @open-link="emit('openLink', target, $event)"
       >
         <template v-if="previewRenderer" #preview>
           <component :is="previewRenderer.component" v-bind="previewRenderer.props" @error="failed = true" />

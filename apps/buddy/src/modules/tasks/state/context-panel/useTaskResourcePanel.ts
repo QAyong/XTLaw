@@ -16,10 +16,11 @@ import type { WebLinkOpenMode } from '@/shared/ui/markdown/fileLinkMenu'
 import { INCOGNITO_TAB_PREFIX } from '@buddy-shared/browser/browserDesktopApi'
 import { localFileLinkPath } from '@buddy-shared/files/fileLink'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
+import { isAbsolutePath } from '@buddy-shared/runtime/apiValidation'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
-import { isGrantFileTarget } from '@buddy-shared/spaces/spaceFileApi'
+import { fileTargetSchema, isGrantFileTarget, sameFileRoot, sameFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, onScopeDispose, readonly, shallowRef, watch, watchEffect } from 'vue'
-import { fileOpeningHandler } from '@/modules/files'
+import { documentLinkPath, documentLinkPosition, fileOpeningHandler, pathInsideGrant } from '@/modules/files'
 import { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
 import { artifactFileTarget } from '../../model/artifacts/artifactFileTarget'
 import { browserTaskId, snapshotBrowserTab } from '../../model/context-panel/browserTabRestore'
@@ -53,6 +54,7 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   }
   files: { resolve: (input: TaskFileLink) => Promise<TaskFile> }
   onError: (error?: unknown) => void
+  onInvalidFileLink: () => void
   // Where an output sits inside the directory it was written to; the file manager opens that directory as its root (Spec-044).
   artifactFileRoot?: (artifactId: string) => Promise<ArtifactFileRoot>
   autoCollapse: Readonly<Ref<boolean>>
@@ -620,6 +622,38 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     return Boolean(options.activeConversationId.value && localFileLinkPath(path))
   }
 
+  function openDocumentLink(tabId: string, document: FileTarget, href: string) {
+    const group = taskContext.groupOf(tabId)
+    const tab = taskContext.groupActiveTab(group)
+    if (disposed || tab?.id !== tabId || closingTabs.has(tabId) || !href || /^[#?]/.test(href))
+      return
+    if (tab.kind === 'files' ? !sameFileTarget(tab.target, document) : tab.kind !== 'view')
+      return
+    const path = documentLinkPath(document.path, href)
+    if (!path)
+      return options.onInvalidFileLink()
+    let target: FileTarget | null = { ...document, path }
+    if (isAbsolutePath(path)) {
+      if (isGrantFileTarget(document)) {
+        const relative = pathInsideGrant(document.root, path)
+        target = relative ? { ...document, path: relative } : null
+      }
+      else {
+        const space = taskContext.fileSpaces.value.find(space => space.id === document.spaceId)
+        target = artifactFileTarget(space ?? null, path)
+      }
+    }
+    if (!target?.path || !fileTargetSchema.safeParse(target).success)
+      return options.onInvalidFileLink()
+    const source = contextTabSource(tab) ?? undefined
+    if (isOfficePath(target.path) && options.revealOpenOfficeDocument?.(target, source))
+      return
+    const position = documentLinkPosition(href)
+    if (tab.kind === 'files' && sameFileRoot(tab.target, target))
+      return actInGroup(group, () => taskContext.selectFile(tabId, target.path, position))
+    return act(() => taskContext.locateFile(target, 'file', source, position))
+  }
+
   async function previewFile(path: string, source?: ContextPanelSource, providerId?: string) {
     const artifact = fileArtifact(path, source)
     if (artifact) {
@@ -721,6 +755,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     openWebLink,
     canPreviewFile,
     previewFile,
+    openDocumentLink,
     openQuoteSourceFile,
     closeTab,
     closeTabs,

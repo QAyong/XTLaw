@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { AnnotatedImageQuote } from '@/shared/ui/files/imageAnnotation'
 import type { WorkbenchView } from '@/workbench/common/workbench'
 import { computed } from 'vue'
@@ -19,8 +20,15 @@ const entry = computed(() => {
 })
 const documentKey = computed(() => entry.value?.id ?? 'main')
 const retainsPreview = computed(() => Object.values(layout.value.views).some(view => view.state.inlineOwner === props.view.id))
-const { clipboard } = useTaskEnvironment()
-const toolbarTarget = computed(() => typeof props.view.state.contextTabId === 'string' ? workbench.fileToolbarTargets.get(props.view.state.contextTabId) : null)
+const { clipboard, resources } = useTaskEnvironment()
+const tabId = computed(() => typeof props.view.state.contextTabId === 'string' ? props.view.state.contextTabId : null)
+const toolbarTarget = computed(() => tabId.value ? workbench.fileToolbarTargets.get(tabId.value) : null)
+const linkPosition = computed(() => {
+  if (!tabId.value || !props.visible)
+    return
+  const tab = resources.groupActiveTab(resources.groupOf(tabId.value))
+  return tab?.kind === 'files' && tab.id === tabId.value && tab.target.path === props.view.resource.data.path ? tab.linkPosition : undefined
+})
 function quoteSnapshot(input: AnnotatedImageQuote) {
   return receiveReferenceMaterial({
     references: workbench.selectionReferences,
@@ -32,11 +40,15 @@ function quoteSnapshot(input: AnnotatedImageQuote) {
     current: input.current,
   })
 }
+function openLink(document: FileTarget, href: string) {
+  if (props.visible)
+    return resources.openDocumentLink(tabId.value ?? props.view.id, document, href)
+}
 </script>
 
 <template>
   <ContentWindowScope v-if="visible || retainsPreview" :entry="entry">
-    <DesktopFilePreview v-if="view.type === 'files.preview'" :key="documentKey" :view="view" :files="workbench.api.localChat.spaces" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" :quote-snapshot="quoteSnapshot" />
-    <DesktopFileEditor v-else :key="documentKey" :view="view" :models="workbench.models" :editors="workbench.editors" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" />
+    <DesktopFilePreview v-if="view.type === 'files.preview'" :key="documentKey" :view="view" :files="workbench.api.localChat.spaces" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" :quote-snapshot="quoteSnapshot" @open-link="openLink" />
+    <DesktopFileEditor v-else :key="documentKey" :link-position="linkPosition" :view="view" :models="workbench.models" :editors="workbench.editors" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" @positioned="tabId && resources.clearLinkPosition(tabId)" @open-link="openLink" />
   </ContentWindowScope>
 </template>

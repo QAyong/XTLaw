@@ -223,7 +223,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
   }
 
   // Shows where a file or folder sits in the tree. A folder clears the file open in the tab; a file replaces it.
-  function locateFile(target: FileTarget, kind: 'file' | 'directory', source?: ContextPanelSource) {
+  function locateFile(target: FileTarget, kind: 'file' | 'directory', source?: ContextPanelSource, linkPosition?: TaskFilesContextTab['linkPosition']) {
     let root: string
     if (isGrantFileTarget(target)) {
       root = target.root
@@ -243,14 +243,15 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
       kind: 'files',
       rootName: rootNameOf(root),
       target: opened,
+      linkPosition,
       treeTarget: { path: target.path, kind },
       tree: { visible: true, token: crypto.randomUUID() },
       source: source ?? existing?.source ?? currentSource(),
     })
   }
 
-  function selectFile(tabId: string, path: string) {
-    store.update(tab => tab.id === tabId && tab.kind === 'files' ? { ...tab, target: { ...tab.target, path }, treeTarget: undefined } : tab)
+  function selectFile(tabId: string, path: string, linkPosition?: TaskFilesContextTab['linkPosition']) {
+    store.update(tab => tab.id === tabId && tab.kind === 'files' ? { ...tab, target: { ...tab.target, path }, linkPosition, treeTarget: undefined } : tab)
   }
 
   function canPreviewFile(path: string) {
@@ -531,6 +532,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     openGrantedSourceFile,
     resolveSpaceFile: (target: FileTarget) => resolveSpaceFile(target)?.target ?? null,
     selectFile,
+    clearLinkPosition: (id: string) => store.update(tab => tab.kind === 'files' && tab.id === id && tab.linkPosition ? { ...tab, linkPosition: undefined } : tab),
     restoreTab,
     selectTab: store.select,
     getSource,

@@ -1,12 +1,39 @@
 import type { RuntimeRequestHandler } from '../../../../shared/runtime/rpcPeer'
 import { expect, it, vi } from 'vitest'
-import { EXTENSION_CAPABILITIES_RPC, extensionCapabilitiesSchema } from '../../../../shared/extensions/extensionAuthoring'
-import { EXTENSION_API_VERSION, extensionPlacementSchema } from '../../../../shared/extensions/extensionManifest'
+import { EXTENSION_CAPABILITIES_RPC, EXTENSION_IDENTITY_RPC, extensionCapabilitiesSchema, extensionIdentitySchema } from '../../../../shared/extensions/extensionAuthoring'
+import { extensionCompatibilityIssue } from '../../../../shared/extensions/extensionCompatibility'
+import { EXTENSION_API_VERSION, extensionManifestSchema, extensionPlacementSchema } from '../../../../shared/extensions/extensionManifest'
 import { registerExtensionAuthoringRpc } from '../registerExtensionAuthoringRpc'
 
 vi.mock('../compileExtension', () => ({ compileExtension: () => {
   throw new Error('Unexpected compilation')
 } }))
+
+it('generates a skill manifest with author attribution compatible with XTLaw 0.7.2 and 0.7.3', async () => {
+  const handlers = new Map<string, RuntimeRequestHandler>()
+  const dispose = registerExtensionAuthoringRpc({ onRequest: (method, handler) => {
+    handlers.set(method, handler)
+    return () => handlers.delete(method)
+  } }, async () => { throw new Error('Unexpected inspection') }, () => 'Test author')
+  try {
+    const identity = extensionIdentitySchema.parse(await handlers.get(EXTENSION_IDENTITY_RPC)!({ slug: 'example-skill' }))
+    const manifest = extensionManifestSchema.parse({
+      ...identity,
+      schemaVersion: 1,
+      format: 'compiled',
+      apiVersion: 4,
+      name: 'Example',
+      version: '1.0.0',
+      permissions: {},
+      contributes: { skills: [{ id: `${identity.id}.example`, path: 'example-skill/SKILL.md' }] },
+    })
+    for (const version of ['0.7.2', '0.7.3'])
+      expect(extensionCompatibilityIssue(manifest, version)).toBeNull()
+    expect(extensionCompatibilityIssue(manifest, '0.7.1')?.reason).toBe('app-too-old')
+    expect(extensionCompatibilityIssue(manifest, '1.0.0')?.reason).toBe('app-too-new')
+  }
+  finally { await dispose() }
+})
 
 it('discovers a compact host index and exact target contracts without loading plugins', async () => {
   const handlers = new Map<string, RuntimeRequestHandler>()

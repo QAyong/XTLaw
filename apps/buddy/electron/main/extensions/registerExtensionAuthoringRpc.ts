@@ -15,7 +15,7 @@ export function registerExtensionAuthoringRpc(peer: Pick<RuntimeRpcPeerContract,
   const stopTransfers = peer.onRequest(EXTENSION_PACKAGE_TRANSFER_RPC, (input, signal) => transfers.request(input, signal))
   const stopIdentity = peer.onRequest(EXTENSION_IDENTITY_RPC, (input) => {
     const request = extensionIdentityRequestSchema.parse(input)
-    return { id: createExtensionId(request.slug), author: request.author ?? author(), engines: { lexora: '>=0.9.0 <1.0.0' } }
+    return { id: createExtensionId(request.slug), author: request.author ?? author(), engines: { lexora: '>=0.7.2 <1.0.0' } }
   })
   const stopInspect = peer.onRequest(EXTENSION_INSPECT_RPC, async input => extensionInspectionSchema.parse(await inspect(extensionInspectRequestSchema.parse(input).id)))
   const stopCapabilities = peer.onRequest(EXTENSION_CAPABILITIES_RPC, async (input) => {

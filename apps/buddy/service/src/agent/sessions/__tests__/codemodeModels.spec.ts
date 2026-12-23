@@ -1,11 +1,14 @@
 import type { Api, AssistantMessage, ClassifierApi, ClassifierModel, ClassifierResult, Model, ToolCall } from '@earendil-works/pi-ai'
 import type { RuntimePreferences } from '../../../../../shared/runtime/runtimePreferences'
+import type { ImageReader } from '../../../images/ImageReadingService'
 import type { BuddySessionExtensionServices } from '../../extensions/createBuddySessionExtensions'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { Buffer } from 'node:buffer'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAssistantMessageEventStream, getCurrentSystemMessage, getCurrentTools, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { PhotonImage } from '@silvia-odwyer/photon-node'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_RUNTIME_PREFERENCES } from '../../../../../shared/runtime/runtimePreferences'
 import { MutationCoordinator } from '../../../changes/MutationCoordinator'
@@ -17,6 +20,16 @@ import { createReusableBuddySession } from '../createReusableBuddySession'
 import { createIsolatedBuddySession } from './isolatedBuddySession'
 
 type FixtureCall = Pick<ToolCall, 'name' | 'arguments'>
+
+function createPng(width: number, height: number): Buffer {
+  const pixels = new PhotonImage(new Uint8Array(width * height * 4).fill(255), width, height)
+  try {
+    return Buffer.from(pixels.get_bytes())
+  }
+  finally {
+    pixels.free()
+  }
+}
 
 const cleanups: (() => Promise<void>)[] = []
 let workers: CodemodeWorkerPool
@@ -145,6 +158,63 @@ return {
     expect(fixture.lastResult()).toContain('"textTool":false')
     expect(fixture.lastResult()).toContain('"classifyTool":false')
   })
+
+  it('feeds native images from tools.read inside a real CodeMode script directly into a vision classifier offline', async () => {
+    const fixture = await createCodemodeModelFixture()
+    fixture.apply({
+      codemode: 'on',
+      codemodeTextModel: null,
+      codemodeClassifierModel: { providerId: 'xycai-jev', modelId: 'jev-vision' },
+    })
+
+    await fixture.turn({
+      name: 'codemode',
+      arguments: {
+        code: `
+const readResult = await tools.read({ path: ${JSON.stringify(fixture.imagePath)} });
+if (!readResult || readResult.type !== 'image') {
+  return { failure: 'expected a native image read result', receivedType: typeof readResult };
+}
+const decision = await tools.lexora_classify({
+  state: { origin: 'native-read', note: readResult.note },
+  images: [{ type: readResult.type, data: readResult.data, mimeType: readResult.mimeType }],
+  questions: {
+    label: {
+      type: 'choice',
+      instructions: 'What does the image show?',
+      criteria: { receipt: 'A payment receipt', chart: 'A chart' },
+    },
+  },
+});
+return {
+  readNote: readResult.note,
+  stopReason: decision.stopReason,
+  provider: decision.provider,
+  model: decision.model,
+  choice: decision.answers.label.choice,
+  confidence: decision.answers.label.confidence,
+};
+`,
+      },
+    })
+
+    expect(fixture.lastResult()).not.toContain('expected a native image read result')
+    expect(fixture.readImageCalls).toHaveLength(1)
+    expect(fixture.readImageCalls[0]?.images.map(item => item.reference)).toEqual([fixture.imagePath])
+    expect(fixture.classifyCalls).toHaveLength(1)
+    expect(fixture.classifyCalls[0]?.state).toEqual({ origin: 'native-read', note: fixture.nativePreviewNote })
+    expect(fixture.classifyCalls[0]?.images).toEqual([
+      { type: 'image', data: fixture.nativePreviewImage.data, mimeType: 'image/png' },
+    ])
+    expect(fixture.lastResult()).toContain('"stopReason":"stop"')
+    expect(fixture.lastResult()).toContain('"provider":"xycai-jev"')
+    expect(fixture.lastResult()).toContain('"model":"jev-vision"')
+    expect(fixture.lastResult()).toContain('"choice":"receipt"')
+    expect(fixture.lastResult()).toContain('"confidence":0.97')
+    expect(fixture.usageRecords).toEqual([
+      expect.objectContaining({ model: 'jev-vision', provider: 'xycai-jev', purpose: 'tool' }),
+    ])
+  })
 })
 
 async function createCodemodeModelFixture() {
@@ -152,6 +222,11 @@ async function createCodemodeModelFixture() {
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const cwd = join(root, 'workspace')
   await mkdir(cwd, { recursive: true })
+  const imagePath = join(cwd, 'receipt.png')
+  await writeFile(imagePath, createPng(8, 4))
+  const previewPng = createPng(4, 2)
+  const nativePreviewImage = { type: 'image' as const, data: previewPng.toString('base64'), mimeType: 'image/png' }
+  const nativePreviewNote = 'Native preview 4x2 for offline classification.'
 
   const runtime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false })
   const mainModel = runtime.getModels().find(model => model.provider === 'anthropic')!
@@ -178,6 +253,12 @@ async function createCodemodeModelFixture() {
     input: ['text'],
     name: 'Jev Latest',
     provider: 'xycai-jev',
+  }
+  const visionJevModel: ClassifierModel<ClassifierApi> = {
+    ...jevModel,
+    id: 'jev-vision',
+    input: ['text', 'image'],
+    name: 'Jev Vision',
   }
 
   let nextCall: FixtureCall | undefined
@@ -220,14 +301,34 @@ async function createCodemodeModelFixture() {
     }),
   } as unknown as ModelRuntime
 
-  const classifyCalls: Array<{ state: unknown, questions: unknown }> = []
+  const classifyCalls: Array<{ state: unknown, questions: unknown, images?: Array<{ type: 'image', data: string, mimeType: string }> }> = []
   const fakeClassifierRuntime = {
-    classify: vi.fn(async (_model: ClassifierModel<ClassifierApi>, context: { state: unknown, questions: unknown }): Promise<ClassifierResult> => {
+    classify: vi.fn(async (target: ClassifierModel<ClassifierApi>, context: { state: unknown, questions: unknown, images?: Array<{ type: 'image', data: string, mimeType: string }> }): Promise<ClassifierResult> => {
       classifyCalls.push(context)
+      if (context.images?.length) {
+        const [image] = context.images
+        const matchesPreview = context.images.length === 1 && image?.data === nativePreviewImage.data && image?.mimeType === nativePreviewImage.mimeType
+        return {
+          api: 'typesafe-system-one',
+          provider: target.provider,
+          model: target.id,
+          answers: {
+            label: {
+              type: 'choice',
+              choice: matchesPreview ? 'receipt' : 'chart',
+              probabilities: { receipt: matchesPreview ? 0.97 : 0.03, chart: matchesPreview ? 0.03 : 0.97 },
+              confidence: 0.97,
+            },
+          },
+          stopReason: 'stop',
+          timestamp: Date.now(),
+          usage: { input: 64, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 64, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        }
+      }
       return {
         api: 'typesafe-system-one',
-        provider: 'xycai-jev',
-        model: 'jev-latest',
+        provider: target.provider,
+        model: target.id,
         answers: {
           department: {
             type: 'choice',
@@ -242,6 +343,15 @@ async function createCodemodeModelFixture() {
       }
     }),
   } as unknown as ModelRuntime
+
+  const readImageCalls: Array<Parameters<ImageReader>[0]> = []
+  const readImage: ImageReader = async (input) => {
+    readImageCalls.push(input)
+    return {
+      kind: 'native',
+      images: input.images.map(({ reference }) => ({ reference, image: nativePreviewImage, note: nativePreviewNote })),
+    }
+  }
 
   const engine = new NativeFileEngine(join(root, 'file-operations'))
   await engine.ready()
@@ -271,13 +381,16 @@ async function createCodemodeModelFixture() {
       resolveSession: async () => ({ model: fastTextModel, runtime: fakeTextRuntime }),
     } as unknown as BuddySessionExtensionServices['textModels'],
     classifiers: {
-      isClassifierModelAvailable: (selection: { providerId: string, modelId: string }) => selection.providerId === 'xycai-jev' && selection.modelId === 'jev-latest',
-      resolveClassifierSession: async () => ({
-        model: jevModel,
-        runtime: fakeClassifierRuntime,
-        displayName: jevModel.name,
-        input: ['text'],
-      }),
+      isClassifierModelAvailable: (selection: { providerId: string, modelId: string }) => selection.providerId === 'xycai-jev' && (selection.modelId === 'jev-latest' || selection.modelId === 'jev-vision'),
+      resolveClassifierSession: async (selection: { providerId: string, modelId: string }) => {
+        const model = selection.modelId === 'jev-vision' ? visionJevModel : jevModel
+        return {
+          model,
+          runtime: fakeClassifierRuntime,
+          displayName: model.name,
+          input: model.input,
+        }
+      },
     } as unknown as BuddySessionExtensionServices['classifiers'],
     usage: {
       record: async (entry: { model: string, provider: string, purpose: string }) => {
@@ -311,6 +424,7 @@ async function createCodemodeModelFixture() {
     executionProfile: 'full_access',
     model: mainModel,
     modelRuntime: runtime,
+    readImage,
     thinkingLevel: 'off',
     resources: { skillReadRoots: [], skillReferences: [], approvedSkills: [], context: { agentsFiles: [], diagnostics: [] }, directoryContext: '', revision: 'empty' },
     inProcessExtensions: extensions.inProcessExtensions,
@@ -338,6 +452,10 @@ async function createCodemodeModelFixture() {
     textCalls,
     classifyCalls,
     usageRecords,
+    imagePath,
+    nativePreviewImage,
+    nativePreviewNote,
+    readImageCalls,
     maxTextActive: () => peakText,
     apply: (patch: Partial<RuntimePreferences>) => reusable.applyPreferences({ ...DEFAULT_RUNTIME_PREFERENCES, ...patch }),
     lastResult: () => created.session.messages

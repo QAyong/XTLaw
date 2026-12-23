@@ -157,8 +157,8 @@ function quoteText(event: MouseEvent) {
     </article>
     <div v-else-if="mode === 'preview' && imageUrl" class="desktop-document-content__image">
       <button type="button" class="grid w-full h-full min-h-0 place-items-center border-0 p-0 bg-transparent cursor-zoom-in" :aria-busy="!imageLoaded" aria-haspopup="dialog" :aria-label="t('desktop.imagePreview.open', { name })" @click="preview = imagePreviewItem(imageUrl, { name }) ?? null">
-        <img v-if="imageCrossOrigin && !corsFailed" v-show="imageLoaded" ref="corsImage" decoding="async" @load="imageLoaded = true" :key="imageUrl" :alt="name" draggable="false" @error="onCorsImageError">
-        <img v-else v-show="imageLoaded" ref="image" decoding="async" @load="imageLoaded = true" :key="imageUrl" :src="imageUrl" :alt="name" draggable="false" @error="emit('previewError')">
+        <img v-if="imageCrossOrigin && !corsFailed" v-show="imageLoaded" ref="corsImage" :key="imageUrl" decoding="async" :alt="name" draggable="false" @load="imageLoaded = true" @error="onCorsImageError">
+        <img v-else v-show="imageLoaded" ref="image" :key="imageUrl" decoding="async" :src="imageUrl" :alt="name" draggable="false" @load="imageLoaded = true" @error="emit('previewError')">
         <NSpin v-if="!imageLoaded" size="small" />
       </button>
       <slot name="imageOverlay" />

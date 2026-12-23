@@ -325,7 +325,8 @@ describe('activity disclosure', () => {
     const node = readTool('one', 'running')
     const { root, turn } = mountTurn([{ id: 'thought', contentIndex: 0, kind: 'reasoning', messageId: 'reply', status: 'completed', text: '**A thought**' }, node])
     const group = () => root.querySelector<HTMLButtonElement>('.buddy-chat-activity-group__header')!
-    expect(root.querySelector('.buddy-chat-tool')).toBeNull()
+    expect(root.querySelector('.buddy-chat-tool')).not.toBeNull()
+    expect(root.querySelector('.buddy-chat-tool-details')).toBeNull()
     expect(root.querySelector('.buddy-chat-reasoning-entry__body')).toBeNull()
     group().click()
     await nextTick()

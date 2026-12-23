@@ -179,7 +179,7 @@ describe('shared task index ownership', () => {
     expect(f.index.index.spaces.value[0]?.name).toBe('Updated by a tool')
   })
 
-  it('coalesces history notices into one entry lookup without reloading the sidebar or spaces', async () => {
+  it('coalesces history notices into one entry lookup and one space refresh without reloading the task list', async () => {
     vi.useFakeTimers()
     const f = fixture()
     await f.index.initialize()
@@ -190,7 +190,7 @@ describe('shared task index ownership', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(f.historyCalls).toEqual([['task']])
     expect(f.listCalls).toHaveLength(listBefore)
-    expect(f.listSpaces).toHaveBeenCalledTimes(spacesBefore)
+    expect(f.listSpaces).toHaveBeenCalledTimes(spacesBefore + 1)
     expect(f.index.index.tasks.value[0]?.activity).toBe('awaiting_approval')
   })
 

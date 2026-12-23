@@ -201,20 +201,20 @@ function updateModelConcurrency(value: number | null) {
 
 <template>
   <template v-if="config">
-    <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemode')" :description="description" toggle data-testid="codemode-setting">
+    <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemode')" :description="description" toggle data-testid="codemode-setting" data-settings-target="runtime.codemode">
       <DesktopSegmentedControl v-bind="controlAttrs" :model-value="config.runtime.codemode" :options="codemodeOptions" :disabled="pending.has('codemode')" @update:model-value="updateCodemode" />
     </DesktopSettingRow>
     <template v-if="config.runtime.codemode !== 'off'">
-      <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeConcurrency')" :description="t('desktop.settings.runtime.codemodeConcurrencyDescription')" toggle data-testid="codemode-concurrency-setting">
+      <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeConcurrency')" :description="t('desktop.settings.runtime.codemodeConcurrencyDescription')" toggle data-testid="codemode-concurrency-setting" data-settings-target="runtime.codemodeConcurrency">
         <DesktopSegmentedControl v-bind="controlAttrs" :model-value="limitMode" :options="limitModes" :disabled="pending.has('codemodeWorkerLimit')" @update:model-value="updateMode" />
       </DesktopSettingRow>
-      <DesktopSettingRow v-if="limitMode === 'limited'" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeWorkerLimit')" :description="t('desktop.settings.runtime.codemodeWorkerLimitDescription')" toggle data-testid="codemode-worker-limit-setting">
+      <DesktopSettingRow v-if="limitMode === 'limited'" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeWorkerLimit')" :description="t('desktop.settings.runtime.codemodeWorkerLimitDescription')" toggle data-testid="codemode-worker-limit-setting" data-settings-target="runtime.codemodeWorkerLimit">
         <NInputNumber v-bind="controlAttrs" class="w-32" :value="count" :min="1" :max="Number.MAX_SAFE_INTEGER" :precision="0" :update-value-on-input="false" :disabled="pending.has('codemodeWorkerLimit')" @update:value="updateCount" />
       </DesktopSettingRow>
-      <DesktopSettingRow v-if="limitMode === 'limited'" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeOverflow')" :description="t('desktop.settings.runtime.codemodeOverflowDescription')" toggle data-testid="codemode-overflow-setting">
+      <DesktopSettingRow v-if="limitMode === 'limited'" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeOverflow')" :description="t('desktop.settings.runtime.codemodeOverflowDescription')" toggle data-testid="codemode-overflow-setting" data-settings-target="runtime.codemodeOverflow">
         <DesktopSegmentedControl v-bind="controlAttrs" :model-value="config.runtime.codemodeOverflow" :options="overflowModes" :disabled="pending.has('codemodeOverflow')" @update:model-value="updateOverflow" />
       </DesktopSettingRow>
-      <DesktopSettingRow data-testid="codemode-classifier-model-setting" :label="t('desktop.settings.runtime.codemodeClassifierModel')" :description="t('desktop.settings.runtime.codemodeClassifierModelDescription')">
+      <DesktopSettingRow data-testid="codemode-classifier-model-setting" data-settings-target="runtime.codemodeClassifierModel" :label="t('desktop.settings.runtime.codemodeClassifierModel')" :description="t('desktop.settings.runtime.codemodeClassifierModelDescription')">
         <template #default="{ labelId, controlAttrs }">
           <DesktopPluginModelSetting
             :value="configuredClassifier"
@@ -240,7 +240,7 @@ function updateModelConcurrency(value: number | null) {
           </p>
         </template>
       </DesktopSettingRow>
-      <DesktopSettingRow data-testid="codemode-text-model-setting" :label="t('desktop.settings.runtime.codemodeTextModel')" :description="t('desktop.settings.runtime.codemodeTextModelDescription')">
+      <DesktopSettingRow data-testid="codemode-text-model-setting" data-settings-target="runtime.codemodeTextModel" :label="t('desktop.settings.runtime.codemodeTextModel')" :description="t('desktop.settings.runtime.codemodeTextModelDescription')">
         <template #default="{ labelId, controlAttrs }">
           <DesktopPluginModelSetting
             :value="configuredTextModel"
@@ -266,7 +266,7 @@ function updateModelConcurrency(value: number | null) {
           </p>
         </template>
       </DesktopSettingRow>
-      <DesktopSettingRow v-if="hasCodemodeModel" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeModelConcurrency')" :description="t('desktop.settings.runtime.codemodeModelConcurrencyDescription')" toggle data-testid="codemode-model-concurrency-setting">
+      <DesktopSettingRow v-if="hasCodemodeModel" v-slot="{ controlAttrs }" :label="t('desktop.settings.runtime.codemodeModelConcurrency')" :description="t('desktop.settings.runtime.codemodeModelConcurrencyDescription')" toggle data-testid="codemode-model-concurrency-setting" data-settings-target="runtime.codemodeModelConcurrency">
         <NInputNumber v-bind="controlAttrs" class="w-32" :value="modelConcurrency" :min="1" :max="MAX_CODEMODE_MODEL_CONCURRENCY" :precision="0" :update-value-on-input="false" :disabled="pending.has('codemodeModelConcurrency')" @update:value="updateModelConcurrency" />
       </DesktopSettingRow>
     </template>

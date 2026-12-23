@@ -114,7 +114,7 @@ watch(() => props.providerId, () => {
     <section v-if="!provider.plugin" class="desktop-provider-detail__section">
       <h3>{{ t('desktop.providers.connectionStep') }}</h3>
       <div class="desktop-provider-detail__group">
-        <div class="desktop-provider-detail__row">
+        <div class="desktop-provider-detail__row" data-settings-target="models.providerAuth">
           <div class="desktop-provider-detail__row-copy">
             <strong>{{ t('desktop.providers.authenticationStatus') }}</strong>
             <small>{{ provider.authentication === 'none'
@@ -157,7 +157,7 @@ watch(() => props.providerId, () => {
             {{ t('desktop.providers.clearAuthenticationConfirmation') }}
           </NPopconfirm>
         </div>
-        <div class="desktop-provider-detail__row">
+        <div class="desktop-provider-detail__row" data-settings-target="models.providerConnection">
           <div class="desktop-provider-detail__row-copy">
             <strong>{{ t('desktop.providers.connectionSettings') }}</strong>
             <small>{{ connectionSummary }}</small>
@@ -169,7 +169,7 @@ watch(() => props.providerId, () => {
       </div>
     </section>
 
-    <section ref="resultsSection" class="desktop-provider-detail__section">
+    <section ref="resultsSection" class="desktop-provider-detail__section" data-settings-target="models.providerModels">
       <div class="desktop-provider-detail__section-heading">
         <div class="desktop-provider-detail__section-copy">
           <h3>{{ t('desktop.providers.models') }}</h3>

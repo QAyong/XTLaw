@@ -69,21 +69,21 @@ function close() {
         {{ error }}
       </NAlert>
       <template v-if="!preview">
-        <label class="skill-import__field">
+        <label class="skill-import__field" data-settings-target="skills.importSource">
           <span>{{ t('desktop.skills.source') }}</span>
           <NSelect v-model:value="kind" :options="sourceOptions" :disabled="busy" :aria-label="t('desktop.skills.source')" />
         </label>
         <template v-if="kind === 'github'">
-          <label class="skill-import__field">
+          <label class="skill-import__field" data-settings-target="skills.repository">
             <span>{{ t('desktop.skills.repository') }}</span>
             <NInput v-model:value="location" placeholder="owner/repository" :disabled="busy" :input-props="{ 'aria-label': t('desktop.skills.repository') }" />
           </label>
           <div class="skill-import__columns">
-            <label class="skill-import__field">
+            <label class="skill-import__field" data-settings-target="skills.ref">
               <span>{{ t('desktop.skills.ref') }}</span>
               <NInput v-model:value="ref" :disabled="busy" placeholder="HEAD" :input-props="{ 'aria-label': t('desktop.skills.ref') }" />
             </label>
-            <label class="skill-import__field">
+            <label class="skill-import__field" data-settings-target="skills.subdirectory">
               <span>{{ t('desktop.skills.subdirectory') }}</span>
               <NInput v-model:value="subdirectory" :disabled="busy" placeholder="skills/example" :input-props="{ 'aria-label': t('desktop.skills.subdirectory') }" />
             </label>

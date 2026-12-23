@@ -72,8 +72,8 @@ async function showTools(connector: LocalConnector) {
 <template>
   <div class="mcp-manager">
     <div class="mcp-settings__actions">
-      <div class="mcp-settings__split-actions">
-        <NButton size="small" type="primary" :disabled="!!busyId" @click="importing = true">
+      <div class="mcp-settings__split-actions" data-settings-target="mcp.transport">
+        <NButton size="small" type="primary" :disabled="!!busyId" data-settings-target="mcp.import" @click="importing = true">
           {{ t('desktop.mcp.import') }}
         </NButton>
         <NDropdown
@@ -86,6 +86,7 @@ async function showTools(connector: LocalConnector) {
         >
           <NButton
             class="mcp-settings__split-arrow"
+            data-settings-target="mcp.add"
             type="primary"
             size="small"
             :disabled="!!busyId"
@@ -105,7 +106,7 @@ async function showTools(connector: LocalConnector) {
         </NDropdown>
       </div>
     </div>
-    <section class="mcp-settings" :aria-busy="!loaded">
+    <section class="mcp-settings" :aria-busy="!loaded" data-settings-target="mcp.connections">
       <NAlert v-if="error" type="error" :show-icon="false">
         {{ error }}
       </NAlert>

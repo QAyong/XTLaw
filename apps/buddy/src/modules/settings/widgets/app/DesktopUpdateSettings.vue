@@ -60,6 +60,7 @@ async function retryCheck() {
     </h3>
     <DesktopSettingsGroup class="[container-type:inline-size] [--setting-row-py:0.9rem] [--setting-control-min:0px] [--setting-control-max:max-content]">
       <DesktopApplicationToggle
+        data-settings-target="about.updateNotifications"
         field="updateNotificationsEnabled"
         :label="t('desktop.update.autoCheck')"
         :description="t('desktop.update.autoCheckDescription')"
@@ -87,6 +88,7 @@ async function retryCheck() {
         </template>
       </DesktopApplicationToggle>
       <DesktopApplicationToggle
+        data-settings-target="about.autoDownloadUpdates"
         field="autoDownloadUpdates"
         :label="t('desktop.update.autoDownload')"
         :description="t(config?.desktop.updateNotificationsEnabled ? 'desktop.update.autoDownloadDescription' : 'desktop.update.autoDownloadPaused')"

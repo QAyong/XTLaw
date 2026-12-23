@@ -104,7 +104,7 @@ function navigate(event: KeyboardEvent) {
 </script>
 
 <template>
-  <section class="usage-trend" :data-view="trend.view.value" :aria-busy="trend.loading.value">
+  <section class="usage-trend" :data-view="trend.view.value" :aria-busy="trend.loading.value" data-settings-target="usage.trend">
     <header class="usage-trend__heading">
       <div>
         <h3 :id="headingId">
@@ -118,7 +118,7 @@ function navigate(event: KeyboardEvent) {
         </p>
       </div>
       <div class="usage-trend__controls">
-        <label v-if="trend.view.value === 'day'" class="usage-trend__date">
+        <label v-if="trend.view.value === 'day'" class="usage-trend__date" data-settings-target="usage.trendDate">
           <span class="usage-trend__accessible">{{ t('usageAnalytics.trendDate') }}</span>
           <NDatePicker
             :formatted-value="trend.date.value" type="date" size="small" value-format="yyyy-MM-dd"

@@ -18,7 +18,7 @@ useSortable({ id: () => props.source.provider, index: () => props.index, disable
 </script>
 
 <template>
-  <li ref="element" class="desktop-web-search__row" :data-provider="source.provider">
+  <li ref="element" class="desktop-web-search__row" :data-provider="source.provider" :data-settings-target="`web.source.${source.provider}`">
     <NButton ref="handle" class="desktop-web-search__handle" quaternary :aria-label="t('desktop.web.reorderSource', { name: t(`desktop.web.${source.provider}`) })" aria-describedby="web-search-order-help" :aria-disabled="disabled">
       <DesktopIcon :component="ReOrderDotsVertical20Regular" />
     </NButton>

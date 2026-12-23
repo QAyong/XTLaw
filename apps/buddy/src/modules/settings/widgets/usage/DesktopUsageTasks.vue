@@ -25,7 +25,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <section class="usage-tasks">
+  <section class="usage-tasks" data-settings-target="usage.topTasks">
     <header class="usage-tasks__heading">
       <h3>{{ t('usageAnalytics.topTasks') }}</h3>
       <span>Top 5</span>

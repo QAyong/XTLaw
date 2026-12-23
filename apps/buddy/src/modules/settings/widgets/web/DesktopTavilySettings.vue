@@ -31,7 +31,7 @@ function prepareEdit(event: Event) {
 </script>
 
 <template>
-  <div class="desktop-tavily-settings">
+  <div class="desktop-tavily-settings" data-settings-target="web.tavilyApiKey">
     <header class="desktop-tavily-settings__heading">
       <h3 class="desktop-tavily-settings__title">
         Tavily

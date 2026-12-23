@@ -131,7 +131,7 @@ function updateFollowUpBehavior(followUpBehavior: DesktopChatPreferences['follow
     <section class="runtime-settings__section">
       <h2>{{ t('desktop.settings.runtime.modelRequests') }}</h2>
       <div class="runtime-settings__group">
-        <div class="runtime-settings__row" data-testid="model-retry-limit-setting">
+        <div class="runtime-settings__row" data-testid="model-retry-limit-setting" data-settings-target="runtime.modelRetry">
           <div class="runtime-settings__copy">
             <strong :id="retryLabelId">{{ t('desktop.settings.runtime.modelRetry') }}</strong>
             <small :id="retryDescriptionId">{{ t('desktop.settings.runtime.modelRetryDescription') }}</small>
@@ -146,7 +146,7 @@ function updateFollowUpBehavior(followUpBehavior: DesktopChatPreferences['follow
             @update:model-value="updateRetryMode"
           />
         </div>
-        <div v-if="retryMode === 'limited'" class="runtime-settings__row" data-testid="model-retry-count-setting">
+        <div v-if="retryMode === 'limited'" class="runtime-settings__row" data-testid="model-retry-count-setting" data-settings-target="runtime.modelRetryLimit">
           <div class="runtime-settings__copy">
             <strong :id="retryCountLabelId">{{ t('desktop.settings.runtime.modelRetryLimit') }}</strong>
             <small :id="retryCountDescriptionId">{{ t('desktop.settings.runtime.retryCountDescription') }}</small>
@@ -174,7 +174,7 @@ function updateFollowUpBehavior(followUpBehavior: DesktopChatPreferences['follow
     <section class="runtime-settings__section">
       <h2>{{ t('desktop.settings.runtime.executionBehavior') }}</h2>
       <div class="runtime-settings__group">
-        <div class="runtime-settings__row" data-testid="follow-up-behavior-setting">
+        <div class="runtime-settings__row" data-testid="follow-up-behavior-setting" data-settings-target="runtime.followUpBehavior">
           <div class="runtime-settings__copy">
             <strong :id="followUpLabelId">{{ t('desktop.settings.runtime.followUpBehavior') }}</strong>
             <small :id="followUpDescriptionId">{{ t('desktop.settings.runtime.followUpBehaviorDescription') }}</small>
@@ -194,7 +194,7 @@ function updateFollowUpBehavior(followUpBehavior: DesktopChatPreferences['follow
     </section>
     <section class="runtime-settings__section">
       <h2>{{ t('desktop.settings.runtime.taskPermissions') }}</h2>
-      <div class="runtime-settings__row" data-testid="default-permission-mode-setting">
+      <div class="runtime-settings__row" data-testid="default-permission-mode-setting" data-settings-target="runtime.defaultPermissionMode">
         <div class="runtime-settings__copy">
           <strong :id="defaultPermissionLabelId">{{ t('desktop.settings.runtime.defaultPermissionMode') }}</strong>
           <small :id="defaultPermissionDescriptionId">{{ t('desktop.settings.runtime.defaultPermissionModeDescription') }}</small>
@@ -214,7 +214,7 @@ function updateFollowUpBehavior(followUpBehavior: DesktopChatPreferences['follow
     </section>
     <section class="runtime-settings__section">
       <h2>{{ t('desktop.settings.runtime.context') }}</h2>
-      <div class="runtime-settings__row" data-testid="cache-warming-setting">
+      <div class="runtime-settings__row" data-testid="cache-warming-setting" data-settings-target="runtime.cacheWarming">
         <div class="runtime-settings__copy">
           <strong :id="cacheWarmingLabelId">{{ t('desktop.settings.runtime.cacheWarming') }}</strong>
           <small :id="cacheWarmingDescriptionId">{{ t('desktop.settings.runtime.cacheWarmingDescription') }}</small>

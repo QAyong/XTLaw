@@ -63,7 +63,7 @@ async function copy() {
           />
         </div>
         <div class="prompt-detail__actions">
-          <NButton size="small" secondary @click="copy">
+          <NButton size="small" secondary data-settings-target="prompts.copy" @click="copy">
             <template #icon>
               <DesktopIcon :component="Copy20Regular" />
             </template>

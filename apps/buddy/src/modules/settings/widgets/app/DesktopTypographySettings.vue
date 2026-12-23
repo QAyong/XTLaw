@@ -53,7 +53,7 @@ async function save(field: TypographyField, value: string | number | null) {
   <section v-if="config" class="desktop-typography-settings" data-testid="typography-settings">
     <h2>{{ t('desktop.settings.typography.title') }}</h2>
     <div class="desktop-typography-settings__group">
-      <div v-for="field in fontFields" :key="field.key" class="desktop-settings-row" :data-testid="`typography-${field.key}`">
+      <div v-for="field in fontFields" :key="field.key" class="desktop-settings-row" :data-testid="`typography-${field.key}`" :data-settings-target="`appearance.${field.key}`">
         <div>
           <strong>{{ field.label }}</strong>
         </div>
@@ -72,7 +72,7 @@ async function save(field: TypographyField, value: string | number | null) {
           <NSpin v-if="pending.has(field.key)" size="small" />
         </div>
       </div>
-      <div class="desktop-settings-row" data-testid="typography-bodySize">
+      <div class="desktop-settings-row" data-testid="typography-bodySize" data-settings-target="appearance.bodySize">
         <div>
           <strong>{{ t('desktop.settings.typography.bodySize') }}</strong>
         </div>

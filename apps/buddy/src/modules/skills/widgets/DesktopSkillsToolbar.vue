@@ -42,7 +42,7 @@ async function closeSearch() {
 <template>
   <div class="skills-toolbar">
     <div class="skills-toolbar__primary">
-      <div class="skills-toolbar__category" role="group" :aria-label="t('desktop.skills.scope')">
+      <div class="skills-toolbar__category" role="group" :aria-label="t('desktop.skills.scope')" data-settings-target="skills.scope">
         <button type="button" :class="{ 'is-active': category === 'global' }" :aria-pressed="category === 'global'" :disabled="disabled" @click="emit('category', 'global')">
           {{ t('skill.source.global') }}
         </button>
@@ -50,9 +50,9 @@ async function closeSearch() {
           {{ t('desktop.skills.spaces') }}
         </button>
       </div>
-      <DesktopSelect v-if="category === 'space'" class="skills-toolbar__space" :value="spaceId" :options="spaceOptions" filterable :disabled="disabled" :aria-label="t('desktop.skills.selectSpace')" :placeholder="t('desktop.skills.selectSpace')" @update:value="emit('space', $event)" />
+      <DesktopSelect v-if="category === 'space'" class="skills-toolbar__space" data-settings-target="skills.selectSpace" :value="spaceId" :options="spaceOptions" filterable :disabled="disabled" :aria-label="t('desktop.skills.selectSpace')" :placeholder="t('desktop.skills.selectSpace')" @update:value="emit('space', $event)" />
     </div>
-    <div class="skills-toolbar__actions">
+    <div class="skills-toolbar__actions" data-settings-target="skills.search">
       <NInput v-if="hasScope && (searchOpen || search)" ref="searchInput" v-model:value="search" class="skills-toolbar__search" clearable :placeholder="t('desktop.skills.search')" :aria-label="t('desktop.skills.searchAction')" @blur="searchOpen = false" @keydown.esc.stop="closeSearch">
         <template #prefix>
           <DesktopIcon :component="Search20Regular" :size="16" />
@@ -63,15 +63,15 @@ async function closeSearch() {
           <DesktopIcon :component="Search20Regular" />
         </template>
       </NButton>
-      <NButton quaternary :disabled="disabled || !hasScope" :loading="refreshing" :aria-label="t('desktop.skills.refresh')" :title="t('desktop.skills.refresh')" @click="emit('refresh')">
+      <NButton quaternary :disabled="disabled || !hasScope" :loading="refreshing" :aria-label="t('desktop.skills.refresh')" :title="t('desktop.skills.refresh')" data-settings-target="skills.refresh" @click="emit('refresh')">
         <template #icon>
           <DesktopIcon :component="ArrowClockwise20Regular" />
         </template>
       </NButton>
-      <NButton :disabled="disabled || !hasScope" @click="emit('install')">
+      <NButton :disabled="disabled || !hasScope" data-settings-target="skills.install" @click="emit('install')">
         {{ t('desktop.skills.install') }}
       </NButton>
-      <NButton type="primary" :disabled="disabled || !hasScope" @click="emit('create')">
+      <NButton type="primary" :disabled="disabled || !hasScope" data-settings-target="skills.create" @click="emit('create')">
         {{ t('desktop.skills.create') }}
       </NButton>
     </div>

@@ -29,7 +29,7 @@ const cachedTools = computed(() => props.connector.runtime.updatedAt !== null &&
       </div>
       <NTooltip>
         <template #trigger>
-          <NSwitch :round="false" :value="connector.enabled" :disabled="busy" :aria-label="`${t('desktop.mcp.enabled')}: ${connector.name}`" @update:value="emit('toggle', $event)" />
+          <NSwitch :round="false" :value="connector.enabled" :disabled="busy" :aria-label="`${t('desktop.mcp.enabled')}: ${connector.name}`" data-settings-target="mcp.enabled" @update:value="emit('toggle', $event)" />
         </template>
         {{ t(connector.enabled ? 'desktop.mcp.disableHint' : 'desktop.mcp.enableHint') }}
       </NTooltip>
@@ -51,26 +51,26 @@ const cachedTools = computed(() => props.connector.runtime.updatedAt !== null &&
     </p>
     <footer>
       <div>
-        <NButton size="small" :disabled="busy || authenticating" @click="emit('test')">
+        <NButton size="small" :disabled="busy || authenticating" data-settings-target="mcp.test" @click="emit('test')">
           {{ t('desktop.mcp.test') }}
         </NButton>
-        <NButton size="small" quaternary :disabled="busy || !connector.runtime.toolCount" @click="emit('tools')">
+        <NButton size="small" quaternary :disabled="busy || !connector.runtime.toolCount" data-settings-target="mcp.tools" @click="emit('tools')">
           {{ t(cachedTools ? 'desktop.mcp.cachedTools' : 'desktop.mcp.tools') }}
         </NButton>
         <NButton v-if="authenticating" size="small" quaternary :disabled="busy" @click="emit('cancelLogin')">
           {{ t('desktop.mcp.cancelLogin') }}
         </NButton>
-        <NButton v-else-if="canLogin" size="small" type="primary" :disabled="busy" @click="emit('login')">
+        <NButton v-else-if="canLogin" size="small" type="primary" :disabled="busy" data-settings-target="mcp.login" @click="emit('login')">
           {{ t('desktop.mcp.login') }}
         </NButton>
       </div>
       <div>
-        <NButton size="small" quaternary :disabled="busy" @click="emit('edit')">
+        <NButton size="small" quaternary :disabled="busy" data-settings-target="mcp.edit" @click="emit('edit')">
           {{ t('desktop.mcp.edit') }}
         </NButton>
         <NPopconfirm v-if="connector.credentialConfigured" @positive-click="emit('clearCredential')">
           <template #trigger>
-            <NButton size="small" quaternary :disabled="busy">
+            <NButton size="small" quaternary :disabled="busy" data-settings-target="mcp.clearCredential">
               {{ t('desktop.mcp.clearCredential') }}
             </NButton>
           </template>

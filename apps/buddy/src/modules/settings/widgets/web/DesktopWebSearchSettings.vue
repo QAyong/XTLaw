@@ -29,7 +29,7 @@ function dragEnd(event: DragEndEvent) {
 </script>
 
 <template>
-  <section class="desktop-web-search">
+  <section class="desktop-web-search" data-settings-target="web.search">
     <header class="desktop-web-search__header">
       <h2 class="desktop-web-search__title">
         {{ t('desktop.web.search') }}

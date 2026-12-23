@@ -29,7 +29,7 @@ function prepareEdit(event: Event) {
 </script>
 
 <template>
-  <div class="desktop-legal-settings">
+  <div class="desktop-legal-settings" data-settings-target="web.pkulaw">
     <header class="desktop-legal-settings__heading">
       <h3 class="desktop-legal-settings__title">
         {{ t('desktop.legal.pkulaw') }}
@@ -41,7 +41,7 @@ function prepareEdit(event: Event) {
     <NAlert v-if="!connector" type="warning" :show-icon="false">
       {{ t('desktop.legal.unavailable') }}
     </NAlert>
-    <form v-else class="desktop-legal-settings__credentials" @submit.prevent="save">
+    <form v-else class="desktop-legal-settings__credentials" data-settings-target="web.pkulawToken" @submit.prevent="save">
       <NInput
         :value="tokenValue"
         :type="visible ? 'text' : 'password'"

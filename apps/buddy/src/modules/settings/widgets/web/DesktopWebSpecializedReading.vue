@@ -8,7 +8,7 @@ const sites = [{ name: 'GitHub', description: 'desktop.web.githubReading' }] as 
 </script>
 
 <template>
-  <section class="desktop-web-specialized">
+  <section class="desktop-web-specialized" data-settings-target="web.specialized">
     <header class="desktop-web-specialized__header">
       <h3 class="desktop-web-specialized__title">
         {{ t('desktop.web.specialized') }}

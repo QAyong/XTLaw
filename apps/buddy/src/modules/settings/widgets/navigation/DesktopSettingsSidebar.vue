@@ -35,6 +35,7 @@ import DesktopWorkspaceSidebarIdentity from '@/shared/ui/workspace-sidebar/Deskt
 import { settingsModuleLocation, settingsNavigationSections } from '../../model/settingsNavigation'
 import { settingsText } from '../../model/settingsRegistry'
 import { useSettingsContext } from '../../settingsContext'
+import SettingsSearch from './SettingsSearch.vue'
 
 const props = defineProps<{
   language: BuddyLocale
@@ -49,6 +50,7 @@ const visibleGroups = computed(() => settingsNavigationSections.map(section => (
   ...section,
   modules: registry.modules.value.filter(module => module.section === section.id && (!module.category || supportsSettingsCategory(props.capabilities, module.category))),
 })).filter(section => section.modules.length))
+const visibleModules = computed(() => visibleGroups.value.flatMap(group => group.modules))
 </script>
 
 <template>
@@ -59,24 +61,26 @@ const visibleGroups = computed(() => settingsNavigationSections.map(section => (
       />
     </header>
 
-    <div class="desktop-settings-sidebar__content">
-      <section v-for="group in visibleGroups" :key="group.id" class="desktop-settings-sidebar__group">
-        <h2 class="desktop-settings-sidebar__group-title">
-          {{ settingsText(group.title, language) }}
-        </h2>
-        <RouterLink
-          v-for="module in group.modules"
-          :key="module.id"
-          class="desktop-settings-sidebar__item"
-          :class="{ 'is-active': activeModuleId === module.id }"
-          :aria-current="activeModuleId === module.id ? 'page' : undefined"
-          :to="settingsModuleLocation(module)"
-        >
-          <DesktopIcon :component="module.category ? icons[module.category] : PlugConnected20Regular" />
-          <span>{{ settingsText(module.title, language) }}</span>
-        </RouterLink>
-      </section>
-    </div>
+    <SettingsSearch :language="language" :modules="visibleModules">
+      <div class="desktop-settings-sidebar__content">
+        <section v-for="group in visibleGroups" :key="group.id" class="desktop-settings-sidebar__group">
+          <h2 class="desktop-settings-sidebar__group-title">
+            {{ settingsText(group.title, language) }}
+          </h2>
+          <RouterLink
+            v-for="module in group.modules"
+            :key="module.id"
+            class="desktop-settings-sidebar__item"
+            :class="{ 'is-active': activeModuleId === module.id }"
+            :aria-current="activeModuleId === module.id ? 'page' : undefined"
+            :to="settingsModuleLocation(module)"
+          >
+            <DesktopIcon :component="module.category ? icons[module.category] : PlugConnected20Regular" />
+            <span>{{ settingsText(module.title, language) }}</span>
+          </RouterLink>
+        </section>
+      </div>
+    </SettingsSearch>
 
     <footer class="desktop-settings-sidebar__footer">
       <DesktopBackToTasksButton :language="language" />

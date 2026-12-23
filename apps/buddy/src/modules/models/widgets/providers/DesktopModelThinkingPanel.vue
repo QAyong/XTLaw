@@ -33,7 +33,7 @@ const thinkingLevels = computed(() => {
 </script>
 
 <template>
-  <section class="desktop-model-thinking-panel">
+  <section class="desktop-model-thinking-panel" data-settings-target="models.thinking">
     <DesktopModelSectionHeader
       :label="t('desktop.providers.thinking')"
       :language="language"

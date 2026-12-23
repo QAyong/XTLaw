@@ -80,7 +80,7 @@ const modelSourceSummary = computed(() => (
       </template>
 
       <div class="desktop-model-detail-dialog__body">
-        <label class="desktop-model-detail-dialog__type">
+        <label class="desktop-model-detail-dialog__type" data-settings-target="models.modelType">
           <span>{{ t('desktop.providers.modelType') }}</span>
           <NSelect :value="model.typeOverride ?? 'auto'" :options="typeOptions" :disabled="saving || disabled" @update:value="saveType" />
         </label>

@@ -15,18 +15,18 @@ const buttonTheme = { fontSizeSmall: '12px', iconSizeSmall: '16px', paddingSmall
 
 <template>
   <div class="log-actions">
-    <div class="log-actions__live">
+    <div class="log-actions__live" data-settings-target="logs.live">
       <span :id="labelId">{{ t('applicationLogs.live') }}</span>
       <NSwitch size="small" :round="false" :value="live" :aria-labelledby="labelId" @update:value="emit('update:live', $event)" />
     </div>
     <span class="log-actions__divider" aria-hidden="true" />
-    <NButton class="log-actions__button" size="small" quaternary :theme-overrides="buttonTheme" @click="emit('performance')">
+    <NButton class="log-actions__button" data-settings-target="logs.performance" size="small" quaternary :theme-overrides="buttonTheme" @click="emit('performance')">
       <template #icon>
         <DesktopIcon :component="Pulse20Regular" :size="16" />
       </template>
       {{ t('applicationLogs.performance.title') }}
     </NButton>
-    <NButton class="log-actions__button" size="small" quaternary :theme-overrides="buttonTheme" :loading="exporting" :disabled="exporting" @click="emit('export')">
+    <NButton class="log-actions__button" data-settings-target="logs.exportDiagnostics" size="small" quaternary :theme-overrides="buttonTheme" :loading="exporting" :disabled="exporting" @click="emit('export')">
       <template #icon>
         <DesktopIcon :component="ArrowDownload20Regular" :size="16" />
       </template>

@@ -36,7 +36,7 @@ async function update(id: string) {
 
 <template>
   <DesktopSettingsGroup>
-    <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.fileIcons')" :description="t('desktop.settings.fileIconsDescription')">
+    <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.fileIcons')" :description="t('desktop.settings.fileIconsDescription')" data-settings-target="appearance.fileIcons">
       <NSelect v-bind="controlAttrs" data-testid="desktop-file-icon-select" :options="options" :value="snapshot.preference.id" :disabled="pending" @update:value="update" />
     </DesktopSettingRow>
     <p v-if="snapshot.unavailable" class="m-0 text-xs text-muted">

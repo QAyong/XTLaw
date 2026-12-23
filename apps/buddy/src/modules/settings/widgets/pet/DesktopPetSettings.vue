@@ -25,7 +25,7 @@ async function updateSetting(field: PetSettingField, patch: LexoraConfigPatch) {
 <template>
   <section v-if="config" class="desktop-pet-settings">
     <div class="desktop-pet-settings__group">
-      <div class="desktop-settings-row">
+      <div class="desktop-settings-row" data-settings-target="pet.enabled">
         <div>
           <strong>{{ t('desktop.settings.pet.enabled') }}</strong>
           <small>{{ t('desktop.settings.pet.enabledDescription') }}</small>
@@ -48,7 +48,7 @@ async function updateSetting(field: PetSettingField, patch: LexoraConfigPatch) {
     <section class="desktop-pet-settings__behavior">
       <h2>{{ t('desktop.settings.pet.behavior') }}</h2>
       <div class="desktop-pet-settings__group">
-        <div class="desktop-settings-row" :class="{ 'is-disabled': behaviorDisabled }">
+        <div class="desktop-settings-row" data-settings-target="pet.alwaysOnTop" :class="{ 'is-disabled': behaviorDisabled }">
           <div>
             <strong>{{ t('desktop.settings.pet.alwaysOnTop') }}</strong>
             <small>{{ t('desktop.settings.pet.alwaysOnTopDescription') }}</small>
@@ -67,7 +67,7 @@ async function updateSetting(field: PetSettingField, patch: LexoraConfigPatch) {
             </small>
           </div>
         </div>
-        <div class="desktop-settings-row" :class="{ 'is-disabled': behaviorDisabled }">
+        <div class="desktop-settings-row" data-settings-target="pet.rememberPosition" :class="{ 'is-disabled': behaviorDisabled }">
           <div>
             <strong>{{ t('desktop.settings.pet.rememberPosition') }}</strong>
             <small>{{ t('desktop.settings.pet.rememberPositionDescription') }}</small>

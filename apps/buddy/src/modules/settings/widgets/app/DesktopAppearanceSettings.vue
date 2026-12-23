@@ -54,7 +54,7 @@ async function updateSetting(field: AppearanceSettingField, patch: LexoraConfigP
     <section class="desktop-appearance-settings__section">
       <h2>{{ t('desktop.settings.conversationAppearance') }}</h2>
       <div class="desktop-appearance-settings__group">
-        <div class="desktop-settings-row" data-testid="chat-reading-width">
+        <div class="desktop-settings-row" data-testid="chat-reading-width" data-settings-target="appearance.readingWidth">
           <div>
             <strong id="chat-reading-width-label">{{ t('desktop.settings.readingWidth') }}</strong>
             <small id="chat-reading-width-description">{{ t('desktop.settings.readingWidthDescription') }}</small>
@@ -71,7 +71,7 @@ async function updateSetting(field: AppearanceSettingField, patch: LexoraConfigP
             />
           </div>
         </div>
-        <div class="desktop-settings-row">
+        <div class="desktop-settings-row" data-settings-target="appearance.outlinePosition">
           <div>
             <strong>{{ t('desktop.settings.outlinePosition') }}</strong>
             <small>{{ t('desktop.settings.outlinePositionDescription') }}</small>

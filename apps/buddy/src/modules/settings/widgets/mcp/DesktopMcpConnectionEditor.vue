@@ -117,11 +117,11 @@ function submit() {
         <NAlert v-if="invalid || error" type="error" :show-icon="false" class="mcp-editor__alert">
           {{ invalid ? t('desktop.mcp.invalidForm') : error }}
         </NAlert>
-        <NFormItem :label="t('desktop.mcp.name')">
+        <NFormItem :label="t('desktop.mcp.name')" data-settings-target="mcp.name">
           <NInput v-model:value="form.name" :maxlength="128" :input-props="{ 'aria-label': t('desktop.mcp.name') }" autofocus />
         </NFormItem>
         <template v-if="form.transport === 'stdio'">
-          <NFormItem :label="t('desktop.mcp.command')">
+          <NFormItem :label="t('desktop.mcp.command')" data-settings-target="mcp.command">
             <DesktopSelect
               :value="form.command || null"
               :options="commandOptions"
@@ -132,7 +132,7 @@ function submit() {
               @update:value="updateCommandSelect"
             />
           </NFormItem>
-          <NFormItem :label="t('desktop.mcp.args')">
+          <NFormItem :label="t('desktop.mcp.args')" data-settings-target="mcp.args">
             <NInput
               v-model:value="form.args"
               type="textarea"
@@ -141,7 +141,7 @@ function submit() {
               :input-props="{ 'aria-label': t('desktop.mcp.args') }"
             />
           </NFormItem>
-          <NFormItem :label="t('desktop.mcp.env')">
+          <NFormItem :label="t('desktop.mcp.env')" data-settings-target="mcp.env">
             <NInput
               v-model:value="form.env"
               type="textarea"
@@ -152,22 +152,22 @@ function submit() {
           </NFormItem>
         </template>
         <template v-else>
-          <NFormItem :label="t('desktop.mcp.url')">
+          <NFormItem :label="t('desktop.mcp.url')" data-settings-target="mcp.url">
             <NInput v-model:value="form.url" :placeholder="t('desktop.mcp.urlHint')" :input-props="{ 'aria-label': t('desktop.mcp.url') }" />
           </NFormItem>
           <NAlert v-if="insecureHttp" type="warning" :bordered="false" :show-icon="false" class="mcp-editor__alert">
             {{ t('desktop.mcp.httpWarning') }}
           </NAlert>
-          <NFormItem :label="t('desktop.mcp.token')">
+          <NFormItem :label="t('desktop.mcp.token')" data-settings-target="mcp.token">
             <NInput v-model:value="form.bearerToken" type="password" show-password-on="click" :input-props="{ autocomplete: 'new-password' }" />
           </NFormItem>
-          <NFormItem :label="t('desktop.mcp.headers')">
+          <NFormItem :label="t('desktop.mcp.headers')" data-settings-target="mcp.headers">
             <NInput v-model:value="form.headers" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :placeholder="t('desktop.mcp.entriesHint')" :input-props="{ autocomplete: 'off', spellcheck: false }" />
           </NFormItem>
         </template>
         <NCollapse class="mcp-editor__advanced" :default-expanded-names="existing?.toolExposure === 'codemode' || existing?.toolExposure === 'hidden' ? ['tools'] : []">
           <NCollapseItem name="tools" :title="t('desktop.mcp.advanced')">
-            <NFormItem :label="t('desktop.mcp.exposure')">
+            <NFormItem :label="t('desktop.mcp.exposure')" data-settings-target="mcp.exposure">
               <NSelect
                 v-model:value="form.toolExposure"
                 :options="exposureOptions"
@@ -178,7 +178,7 @@ function submit() {
             <NAlert v-if="form.toolExposure === 'codemode' && !codemodeEnabled" type="warning" :bordered="false" :show-icon="false" class="mcp-editor__codemode-alert">
               {{ t('desktop.mcp.codemodeDisabled') }}
             </NAlert>
-            <NFormItem :label="t('desktop.mcp.namespace')">
+            <NFormItem :label="t('desktop.mcp.namespace')" data-settings-target="mcp.namespace">
               <NInput
                 v-model:value="form.toolNamespace"
                 :disabled="!!existing"

@@ -59,7 +59,7 @@ async function update(id: string) {
 
 <template>
   <DesktopSettingsGroup>
-    <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.theme')">
+    <DesktopSettingRow v-slot="{ controlAttrs }" :label="t('desktop.settings.theme')" data-settings-target="appearance.theme">
       <NSelect
         v-bind="controlAttrs"
         data-testid="desktop-theme-select"

@@ -52,11 +52,11 @@ function providerAuthenticationLabel(provider: LocalProvider) {
     </NAlert>
     <section class="desktop-models-settings__section">
       <div class="desktop-models-settings__heading">
-        <div>
+        <div data-settings-target="models.authentication">
           <h2>{{ t('desktop.providers.addedServices') }}</h2>
           <p>{{ t('desktop.providers.addedServicesDescription') }}</p>
         </div>
-        <NButton size="small" type="primary" @click="openAddDialog()">
+        <NButton size="small" type="primary" data-settings-target="models.addService" @click="openAddDialog()">
           <template #icon>
             <DesktopIcon :component="Add20Regular" />
           </template>
@@ -64,7 +64,7 @@ function providerAuthenticationLabel(provider: LocalProvider) {
         </NButton>
       </div>
 
-      <div v-if="addedProviders.length" class="desktop-models-settings__group">
+      <div v-if="addedProviders.length" class="desktop-models-settings__group" data-settings-target="models.providers">
         <article
           v-for="provider in addedProviders"
           :key="provider.id"
@@ -141,7 +141,7 @@ function providerAuthenticationLabel(provider: LocalProvider) {
           </template>
         </article>
       </div>
-      <div v-else class="desktop-models-settings__empty">
+      <div v-else class="desktop-models-settings__empty" data-settings-target="models.providers">
         <NEmpty :description="t('desktop.providers.noAddedServices')">
           <template #extra>
             <NButton type="primary" @click="openAddDialog()">
@@ -152,7 +152,7 @@ function providerAuthenticationLabel(provider: LocalProvider) {
       </div>
     </section>
 
-    <section class="desktop-models-settings__section desktop-models-settings__snapshot-section">
+    <section class="desktop-models-settings__section desktop-models-settings__snapshot-section" data-settings-target="models.snapshot">
       <h2 class="desktop-models-settings__section-title">
         {{ t('desktop.providers.modelSnapshot') }}
       </h2>

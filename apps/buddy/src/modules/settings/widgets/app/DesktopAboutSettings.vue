@@ -42,7 +42,7 @@ async function openLink(action: () => Promise<unknown>) {
 
 <template>
   <section class="desktop-about-settings">
-    <div class="desktop-about-settings__identity">
+    <div class="desktop-about-settings__identity" data-settings-target="about.version">
       <img :src="BRAND_ASSET_URLS.appIcon" alt="" draggable="false">
       <div>
         <h2>XTLaw</h2>
@@ -55,16 +55,16 @@ async function openLink(action: () => Promise<unknown>) {
       </div>
     </div>
     <div class="desktop-about-settings__actions">
-      <NButton :loading="checking" :disabled="checking" @click="checkForUpdates">
+      <NButton data-settings-target="about.checkUpdates" :loading="checking" :disabled="checking" @click="checkForUpdates">
         {{ t('desktop.update.title') }}
       </NButton>
-      <NButton secondary @click="openLink(() => api.commands.execute('help.openDocumentation'))">
+      <NButton secondary data-settings-target="about.documentation" @click="openLink(() => api.commands.execute('help.openDocumentation'))">
         {{ t('desktop.command.help.openDocumentation') }}
       </NButton>
-      <NButton secondary @click="openLink(() => api.commands.execute('help.openRepository'))">
+      <NButton secondary data-settings-target="about.repository" @click="openLink(() => api.commands.execute('help.openRepository'))">
         {{ t('desktop.command.help.openRepository') }}
       </NButton>
-      <NButton secondary @click="openLink(() => api.app.openFeedbackIssue(''))">
+      <NButton secondary data-settings-target="about.feedback" @click="openLink(() => api.app.openFeedbackIssue(''))">
         {{ t('desktop.feedback.githubIssue') }}
       </NButton>
     </div>

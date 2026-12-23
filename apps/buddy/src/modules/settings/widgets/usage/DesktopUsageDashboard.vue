@@ -49,7 +49,7 @@ const cacheLabel = computed(() => cacheRate.value === null ? '—' : new Intl.Nu
     <template v-else>
       <div class="usage-dashboard__overview">
         <dl class="usage-summary">
-          <div v-for="metric in metrics" :key="metric.key" class="usage-summary__metric" :data-metric="metric.key">
+          <div v-for="metric in metrics" :key="metric.key" class="usage-summary__metric" :data-metric="metric.key" :data-settings-target="`usage.${metric.key}`">
             <dt>{{ metric.label }}</dt>
             <dd>
               <NTooltip v-if="analytics.overview.value.totals.recordCount">
@@ -67,7 +67,7 @@ const cacheLabel = computed(() => cacheRate.value === null ? '—' : new Intl.Nu
               <strong v-else>—</strong>
             </dd>
           </div>
-          <div class="usage-summary__metric" data-metric="cache">
+          <div class="usage-summary__metric" data-metric="cache" data-settings-target="usage.cacheRate">
             <dt>
               <NTooltip>
                 <template #trigger>

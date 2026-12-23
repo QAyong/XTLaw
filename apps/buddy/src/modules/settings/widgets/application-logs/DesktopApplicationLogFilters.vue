@@ -29,7 +29,7 @@ const levelOptions = computed(() => (['all', 'error', 'warn', 'info', 'debug'] a
 
 <template>
   <div class="log-filters">
-    <div class="log-filters__search">
+    <div class="log-filters__search" data-settings-target="logs.search">
       <NInput v-model:value="search" size="small" clearable :maxlength="256" :placeholder="t('applicationLogs.search')" :aria-label="t('applicationLogs.search')">
         <template #prefix>
           <DesktopIcon :component="Search20Regular" />
@@ -37,9 +37,9 @@ const levelOptions = computed(() => (['all', 'error', 'warn', 'info', 'debug'] a
       </NInput>
     </div>
     <div class="log-filters__selectors">
-      <NSelect v-model:value="launch" size="small" :options="launchOptions" :aria-label="t('applicationLogs.launch')" class="log-filters__launch" />
-      <NSelect v-model:value="category" size="small" :options="categoryOptions" :aria-label="t('applicationLogs.category')" />
-      <NSelect v-model:value="level" size="small" :options="levelOptions" :aria-label="t('applicationLogs.level')" />
+      <NSelect v-model:value="launch" data-settings-target="logs.launch" size="small" :options="launchOptions" :aria-label="t('applicationLogs.launch')" class="log-filters__launch" />
+      <NSelect v-model:value="category" data-settings-target="logs.category" size="small" :options="categoryOptions" :aria-label="t('applicationLogs.category')" />
+      <NSelect v-model:value="level" data-settings-target="logs.level" size="small" :options="levelOptions" :aria-label="t('applicationLogs.level')" />
     </div>
   </div>
 </template>

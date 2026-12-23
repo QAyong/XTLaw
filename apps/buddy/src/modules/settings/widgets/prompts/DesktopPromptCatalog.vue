@@ -32,6 +32,7 @@ const groups = computed(() => (['system', 'template'] as const).map(kind => ({
           class="prompt-catalog__item"
           :class="{ 'is-selected': selectedId === item.id }"
           :aria-current="selectedId === item.id ? 'true' : undefined"
+          :data-settings-target="`prompts.${item.id}`"
           @click="emit('select', item.id)"
         >
           <DesktopIcon :component="group.kind === 'template' ? DocumentText20Regular : TextDescription20Regular" />

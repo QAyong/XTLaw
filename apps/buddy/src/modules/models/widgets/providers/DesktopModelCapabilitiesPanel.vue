@@ -29,7 +29,7 @@ const locked = computed(() => props.disabled || props.saving || submitting.value
 </script>
 
 <template>
-  <section class="desktop-model-capabilities-panel">
+  <section class="desktop-model-capabilities-panel" data-settings-target="models.capabilities">
     <DesktopModelSectionHeader
       :label="t('desktop.providers.modelCapabilities')"
       :language="language"

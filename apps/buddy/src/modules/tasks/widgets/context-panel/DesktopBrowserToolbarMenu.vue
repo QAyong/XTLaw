@@ -159,12 +159,12 @@ async function addToDraft(item: BrowserDownload) {
         <ContentWindowTooltip v-if="activeCount" placement="top" :disabled="downloadsOpen">
           <template #trigger>
             <button
-              class="desktop-browser-toolbar__action relative grid w-9 h-9 flex-none place-items-center border-0 rounded-icon cursor-pointer text-accent-text ui-focus-ring"
+              class="desktop-browser-toolbar__action relative grid flex-none place-items-center border-0 rounded-icon cursor-pointer text-accent-text ui-focus-ring"
               :class="downloadsOpen ? 'bg-accent-subtle' : 'bg-transparent hover:bg-hover'"
               data-testid="browser-downloads" type="button" :aria-expanded="downloadsOpen" :aria-label="t('desktop.context.browserDownloads')" :aria-description="countLabel"
               @click="menuOpen = false; downloadsOpen = !downloadsOpen"
             >
-              <DesktopIcon aria-hidden="true" :component="ArrowDownload20Regular" :size="18" />
+              <DesktopIcon aria-hidden="true" :component="ArrowDownload20Regular" :size="16" />
               <span class="absolute top-0 right-0 min-w-[14px] rounded-micro bg-accent px-[3px] text-[10px] leading-[14px] tabular-nums text-on-accent" aria-hidden="true">{{ activeCount }}</span>
             </button>
           </template>
@@ -176,11 +176,11 @@ async function addToDraft(item: BrowserDownload) {
         >
           <button
             ref="moreButton" v-bind="triggerProps"
-            class="desktop-browser-toolbar__action grid w-9 h-9 flex-none place-items-center border-0 rounded-icon cursor-pointer ui-focus-ring"
+            class="desktop-browser-toolbar__action grid flex-none place-items-center border-0 rounded-icon cursor-pointer ui-focus-ring"
             :class="menuOpen || (downloadsOpen && !activeCount) ? 'bg-accent-subtle text-accent-text' : 'bg-transparent text-muted hover:(bg-hover text-strong)'"
             data-testid="browser-more" type="button" :aria-label="t('desktop.context.browserMoreActions')" aria-haspopup="menu" :aria-expanded="menuOpen"
           >
-            <DesktopIcon aria-hidden="true" :component="MoreHorizontal20Regular" />
+            <DesktopIcon aria-hidden="true" :component="MoreHorizontal20Regular" :size="16" />
           </button>
         </ContentWindowDropdown>
       </div>
@@ -191,3 +191,10 @@ async function addToDraft(item: BrowserDownload) {
     />
   </ContentWindowPopover>
 </template>
+
+<style scoped lang="scss">
+.desktop-browser-toolbar__action {
+  width: var(--buddy-context-action-size);
+  height: var(--buddy-context-action-size);
+}
+</style>

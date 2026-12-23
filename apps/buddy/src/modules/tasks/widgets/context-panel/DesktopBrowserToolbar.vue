@@ -195,7 +195,7 @@ function selectAddress(event: FocusEvent): void {
 
 <template>
   <form
-    class="desktop-browser-toolbar relative z-2 flex min-w-0 w-full h-13 flex-none items-center gap-[0.375rem] bg-surface p-2"
+    class="desktop-browser-toolbar relative z-2 flex min-w-0 w-full flex-none items-center gap-[0.375rem] bg-surface"
     :class="{ 'desktop-browser-toolbar--incognito': isIncognito, 'desktop-browser-toolbar--control': $slots.control }"
     :aria-label="t('desktop.context.browserToolbar')"
     novalidate
@@ -208,14 +208,14 @@ function selectAddress(event: FocusEvent): void {
     <ContentWindowTooltip v-if="!picking" placement="top">
       <template #trigger>
         <button
-          class="desktop-browser-toolbar__action grid w-9 h-9 flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40"
+          class="desktop-browser-toolbar__action grid flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40"
           data-testid="browser-back"
           type="button"
           :aria-label="t('desktop.context.browserBack')"
           :disabled="!state?.canGoBack"
           @click="emit('back')"
         >
-          <DesktopIcon aria-hidden="true" :component="ArrowLeft16Regular" />
+          <DesktopIcon aria-hidden="true" :component="ArrowLeft16Regular" :size="16" />
         </button>
       </template>
       <span role="tooltip">{{ t('desktop.context.browserBack') }}</span>
@@ -223,14 +223,14 @@ function selectAddress(event: FocusEvent): void {
     <ContentWindowTooltip v-if="!picking" placement="top">
       <template #trigger>
         <button
-          class="desktop-browser-toolbar__action grid w-9 h-9 flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40"
+          class="desktop-browser-toolbar__action grid flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40"
           data-testid="browser-forward"
           type="button"
           :aria-label="t('desktop.context.browserForward')"
           :disabled="!state?.canGoForward"
           @click="emit('forward')"
         >
-          <DesktopIcon aria-hidden="true" :component="ArrowRight16Regular" />
+          <DesktopIcon aria-hidden="true" :component="ArrowRight16Regular" :size="16" />
         </button>
       </template>
       <span role="tooltip">{{ t('desktop.context.browserForward') }}</span>
@@ -239,7 +239,7 @@ function selectAddress(event: FocusEvent): void {
       {{ t('desktop.context.browserAddressLabel') }}
     </label>
     <div
-      class="desktop-browser-toolbar__address-shell flex min-w-0 h-9 flex-1 items-center border-1 border-solid border-transparent rounded-[0.625rem] bg-subtle focus-within:outline-solid focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-[-2px] hover:border-border focus-within:border-transparent focus-within:bg-surface"
+      class="desktop-browser-toolbar__address-shell flex min-w-0 flex-1 items-center border-1 border-solid border-transparent rounded-[0.625rem] bg-subtle focus-within:outline-solid focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-[-2px] hover:border-border focus-within:border-transparent focus-within:bg-surface"
       :data-security-kind="securityKind"
     >
       <ContentWindowPopover v-model:show="siteInfoOpen" over-browser trigger="manual" placement="bottom-start" :show-arrow="false" :animated="false">
@@ -248,11 +248,11 @@ function selectAddress(event: FocusEvent): void {
             <template #trigger>
               <button
                 v-bind="anchorProps" type="button" :disabled="!state" data-testid="browser-security"
-                class="desktop-browser-toolbar__security grid w-8 h-8 flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer hover:bg-hover ui-focus-ring"
+                class="desktop-browser-toolbar__security grid flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer hover:bg-hover ui-focus-ring"
                 :aria-label="t('desktop.browser.siteInfo')" :aria-description="securityLabel" :aria-expanded="siteInfoOpen"
                 @click="siteInfoOpen = !siteInfoOpen"
               >
-                <DesktopIcon aria-hidden="true" :component="securityIcon" />
+                <DesktopIcon aria-hidden="true" :component="securityIcon" :size="16" />
               </button>
             </template>
             <span role="tooltip">{{ securityLabel }}</span>
@@ -282,7 +282,7 @@ function selectAddress(event: FocusEvent): void {
           class="desktop-browser-toolbar__incognito flex h-8 flex-none items-center gap-[0.3rem] rounded-[0.375rem] text-fg text-[0.72rem] font-600 py-0 px-[0.375rem] whitespace-nowrap"
           data-testid="browser-incognito-indicator"
         >
-          <DesktopIcon aria-hidden="true" :component="TabInPrivate20Regular" />
+          <DesktopIcon aria-hidden="true" :component="TabInPrivate20Regular" :size="16" />
           <span>{{ t('desktop.context.browserIncognito') }}</span>
         </span>
       </template>
@@ -291,7 +291,7 @@ function selectAddress(event: FocusEvent): void {
     <ContentWindowTooltip placement="top">
       <template #trigger>
         <button
-          class="desktop-browser-toolbar__action grid w-9 h-9 flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40"
+          class="desktop-browser-toolbar__action grid flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40"
           data-testid="browser-reload-stop"
           type="button"
           :aria-label="t(isLoading ? 'desktop.context.browserStop' : 'desktop.context.browserReload')"
@@ -301,6 +301,7 @@ function selectAddress(event: FocusEvent): void {
           <DesktopIcon
             aria-hidden="true"
             :component="isLoading ? Stop16Regular : ArrowClockwise16Regular"
+            :size="16"
           />
         </button>
       </template>
@@ -311,12 +312,12 @@ function selectAddress(event: FocusEvent): void {
     <ContentWindowTooltip ref="pickTooltip" placement="top">
       <template #trigger>
         <button
-          class="desktop-browser-toolbar__action grid w-9 h-9 flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40" :class="{ 'desktop-browser-toolbar__action--picking': picking }"
+          class="desktop-browser-toolbar__action grid flex-none place-items-center border-0 rounded-icon bg-transparent text-muted cursor-pointer ui-focus-ring disabled:cursor-default disabled:opacity-40" :class="{ 'desktop-browser-toolbar__action--picking': picking }"
           data-testid="browser-pick-element" type="button" :disabled="pickDisabled"
           :aria-pressed="Boolean(picking)" :aria-label="picking ? t('desktop.context.browserCancelPick') : pickLabel || t('desktop.context.browserPickElement')"
           @click="togglePick"
         >
-          <DesktopIcon name="browserPickElement" />
+          <DesktopIcon name="browserPickElement" :size="16" />
         </button>
       </template>
       <span role="tooltip">{{ picking ? t('desktop.context.browserCancelPick') : pickLabel || t('desktop.context.browserPickElement') }}</span>
@@ -327,8 +328,27 @@ function selectAddress(event: FocusEvent): void {
 </template>
 
 <style scoped lang="scss">
+.desktop-browser-toolbar {
+  box-sizing: border-box;
+  // 外层 .workbench-panel-content__toolbar 有 1px 底边框，这里扣掉以凑够共享的工具栏高度
+  height: calc(var(--buddy-context-toolbar-height) - 1px);
+  padding: 0 0.5rem;
+  border: 0;
+}
+
 .desktop-browser-toolbar--incognito {
   background: color-mix(in srgb, var(--buddy-surface-subtle) 82%, #4d4267 18%);
+}
+
+.desktop-browser-toolbar__action,
+.desktop-browser-toolbar__security {
+  width: var(--buddy-context-action-size);
+  height: var(--buddy-context-action-size);
+}
+
+.desktop-browser-toolbar__address-shell {
+  box-sizing: border-box;
+  height: 2rem;
 }
 
 .desktop-browser-toolbar__label {
@@ -363,8 +383,8 @@ function selectAddress(event: FocusEvent): void {
     padding-inline: 0.3125rem;
 
     :deep(.desktop-browser-toolbar__action) {
-      width: 1.875rem;
-      height: 1.875rem;
+      width: min(1.875rem, var(--buddy-context-action-size));
+      height: min(1.875rem, var(--buddy-context-action-size));
     }
   }
 }
@@ -376,8 +396,8 @@ function selectAddress(event: FocusEvent): void {
   }
 
   .desktop-browser-toolbar :deep(.desktop-browser-toolbar__action) {
-    width: 1.75rem;
-    height: 1.75rem;
+    width: min(1.75rem, var(--buddy-context-action-size));
+    height: min(1.75rem, var(--buddy-context-action-size));
   }
 
   .desktop-browser-toolbar__incognito span {
@@ -399,6 +419,7 @@ function selectAddress(event: FocusEvent): void {
 
     .desktop-browser-toolbar__security {
       width: 1.375rem;
+      height: 1.375rem;
     }
 
     .desktop-browser-toolbar__address {
@@ -410,8 +431,8 @@ function selectAddress(event: FocusEvent): void {
 
 @container (max-width: 20rem) {
   .desktop-browser-toolbar--control :deep(.desktop-browser-toolbar__action) {
-    width: 1.5rem;
-    height: 1.5rem;
+    width: min(1.5rem, var(--buddy-context-action-size));
+    height: min(1.5rem, var(--buddy-context-action-size));
   }
 }
 

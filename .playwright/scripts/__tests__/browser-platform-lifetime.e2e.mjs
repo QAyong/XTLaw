@@ -177,6 +177,51 @@ test('address bar follows the submitted URL and redirect before response and kee
     const { page, app } = await instance.launch()
     const address = await openAddressBar(page)
     const loading = page.getByTestId('browser-loading-bar')
+
+    const maximize = page.getByTestId('context-panel-maximize')
+    if (await maximize.getAttribute('aria-pressed') !== 'true') {
+      await maximize.click()
+      await expect(maximize).toHaveAttribute('aria-pressed', 'true')
+    }
+    const sharedBar = page.locator('.workbench-panel-content__toolbar').filter({ has: address })
+    await expect.poll(async () => (await sharedBar.boundingBox())?.width ?? 0).toBeGreaterThan(30 * 16)
+    const toolbarLayout = await address.evaluate((input) => {
+      const toolbar = input.closest('.desktop-browser-toolbar')
+      const wrapper = input.closest('.workbench-panel-content__toolbar')
+      const shell = input.closest('.desktop-browser-toolbar__address-shell')
+      const rootStyle = getComputedStyle(document.documentElement)
+      const rootFontSize = Number.parseFloat(rootStyle.fontSize)
+      const toPx = value => value.endsWith('rem') ? Number.parseFloat(value) * rootFontSize : Number.parseFloat(value)
+      const toolbarToken = rootStyle.getPropertyValue('--buddy-context-toolbar-height').trim()
+      const actionToken = rootStyle.getPropertyValue('--buddy-context-action-size').trim()
+      const actionSize = toPx(actionToken)
+      const actions = [...(toolbar?.querySelectorAll('.desktop-browser-toolbar__action') ?? [])]
+        .filter(button => button.getClientRects().length > 0)
+        .map(button => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height }))
+      return {
+        toolbarToken,
+        actionToken,
+        actionSize,
+        expectedToolbarHeight: toPx(toolbarToken),
+        sharedHeight: wrapper?.getBoundingClientRect().height ?? 0,
+        shellHeight: shell?.getBoundingClientRect().height ?? 0,
+        actions,
+      }
+    })
+    expect(toolbarLayout.toolbarToken).toBe('2.5rem')
+    expect(toolbarLayout.actionToken).toBe('28px')
+    expect(Math.abs(toolbarLayout.sharedHeight - toolbarLayout.expectedToolbarHeight)).toBeLessThanOrEqual(1)
+    expect(toolbarLayout.actions.length).toBeGreaterThan(0)
+    for (const button of toolbarLayout.actions) {
+      expect(button.width).toBeLessThanOrEqual(toolbarLayout.actionSize + 1)
+      expect(button.height).toBeLessThanOrEqual(toolbarLayout.actionSize + 1)
+    }
+    expect(Math.abs(toolbarLayout.shellHeight - 32)).toBeLessThanOrEqual(1)
+    if (await maximize.getAttribute('aria-pressed') === 'true') {
+      await maximize.click()
+      await expect(maximize).toHaveAttribute('aria-pressed', 'false')
+    }
+
     await address.fill(`${origin.slice(7)}/start`)
     await address.evaluate((input) => {
       window.addressHistory = []

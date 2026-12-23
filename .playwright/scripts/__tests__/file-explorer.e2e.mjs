@@ -146,7 +146,7 @@ test('file explorer preserves edits and undo through rename, rejects copy confli
   expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
 })
 
-test('markdown links open relative to the source document in the current file tab', async ({ buddy }) => {
+test('markdown links open sibling resource tabs and reuse the source on return', async ({ buddy }) => {
   const instance = await buddy.createInstance('markdown-links')
   const directory = path.join(instance.home, 'documents')
   const specs = path.join(directory, 'specs')
@@ -168,9 +168,15 @@ test('markdown links open relative to the source document in the current file ta
   await tree.locator('[data-path="specs/template.md"]').click()
   const preview = page.locator('.desktop-document-content__markdown:visible')
   const link = text => preview.getByRole('link').filter({ hasText: text })
+  const files = page.locator('[data-resource-tab^="files:"]')
+  await expect(files).toHaveCount(1)
+  const original = await files.first().getAttribute('data-resource-tab')
   await link('F-0001').click()
+  await expect(files).toHaveCount(2)
   await expect(preview.getByRole('heading', { name: 'Jobnet picker' })).toBeVisible()
   await link('Back').press('Enter')
+  await expect(files).toHaveCount(2)
+  await expect(page.locator(`[data-resource-tab="${original}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true')
   await expect(preview.getByRole('heading', { name: 'Template' })).toBeVisible()
   await link('Outside').click()
   await expect(page.getByText('无法打开此文件链接，请检查路径和目录权限。')).toBeVisible()

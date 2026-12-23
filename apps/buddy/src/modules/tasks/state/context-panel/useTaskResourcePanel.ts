@@ -18,7 +18,7 @@ import { localFileLinkPath } from '@buddy-shared/files/fileLink'
 import { resolveBuiltinFileOpening } from '@buddy-shared/files/fileOpening'
 import { isAbsolutePath } from '@buddy-shared/runtime/apiValidation'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
-import { fileTargetSchema, isGrantFileTarget, sameFileRoot, sameFileTarget } from '@buddy-shared/spaces/spaceFileApi'
+import { fileTargetSchema, isGrantFileTarget, sameFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, onScopeDispose, readonly, shallowRef, watch, watchEffect } from 'vue'
 import { documentLinkPath, documentLinkPosition, fileOpeningHandler, pathInsideGrant } from '@/modules/files'
 import { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
@@ -422,6 +422,10 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   }
 
   // Browser and explicit extension providers keep their own openers. Built-in readers and ordinary files go through the file manager.
+  function usesFileManager(provider: FileOpeningProvider | null, providerId?: string) {
+    return provider?.renderer !== 'browser' && !(provider?.renderer === 'extension' && (providerId || !provider.implicit))
+  }
+
   async function resolveFileManagerOpening(name: string, kind: 'file' | 'directory', providerId: string | undefined, current: () => boolean): Promise<'file-manager' | 'resource' | 'abort'> {
     try {
       await options.fileOpening?.ensureReady()
@@ -440,9 +444,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     // An unknown provider is reported by openResource, which preserves the existing FILE_OPENER_UNAVAILABLE error.
     if (providerId && !provider)
       return 'resource'
-    return provider?.renderer === 'browser' || (provider?.renderer === 'extension' && (providerId || !provider.implicit))
-      ? 'resource'
-      : 'file-manager'
+    return usesFileManager(provider, providerId) ? 'file-manager' : 'resource'
   }
 
   async function openInFileManager(artifact: LocalArtifact, providerId?: string): Promise<boolean> {
@@ -472,9 +474,17 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     }, providerId)
   }
 
-  async function openResource(resource: FileOpeningResource, document: (provider: FileOpeningProvider | null, current: () => boolean, signal: AbortSignal) => void | Promise<void>, providerId?: string) {
-    operation.value += 1
-    const isCurrent = currentOperation()
+  async function openResource(
+    resource: FileOpeningResource,
+    document: (provider: FileOpeningProvider | null, current: () => boolean, signal: AbortSignal) => void | Promise<void>,
+    providerId?: string,
+    link?: { group: string, current: () => boolean, browser: () => Promise<void> },
+  ) {
+    const group = link?.group ?? 'main'
+    if (!link)
+      operation.value += 1
+    const current = link ? actInGroup(group, () => currentOperationFor(group)) : currentOperation()
+    const isCurrent = () => current() && (!link || link.current())
     const cancellation = new AbortController()
     const stop = watchEffect(() => {
       if (!isCurrent())
@@ -496,6 +506,8 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       const actions = {
         document: () => document(provider, isCurrent, cancellation.signal),
         browser: async () => {
+          if (link)
+            return link.browser()
           const conversationId = resource.source.kind === 'task' ? resource.source.target.conversationId : resource.context?.conversationId
           if (!conversationId)
             throw new Error('FILE_OPENER_UNAVAILABLE')
@@ -511,7 +523,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
           await options.fileOpening.open(resource, provider, isCurrent, cancellation.signal)
         },
       }
-      if (handler)
+      if (handler && !(link && usesFileManager(provider, providerId)))
         await handler.open(actions)
       else
         await actions.document()
@@ -556,7 +568,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     operation.value += 1
     let isCurrent = currentOperation()
     function select(key?: string) {
-      act(() => taskContext.openBrowser(source, key))
+      act(() => taskContext.openBrowser(source, key, undefined, conversationId))
       isCurrent = currentOperation()
     }
     try {
@@ -622,7 +634,49 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     return Boolean(options.activeConversationId.value && localFileLinkPath(path))
   }
 
-  function openDocumentLink(tabId: string, document: FileTarget, href: string) {
+  function documentRoot(target: FileTarget) {
+    if (isGrantFileTarget(target))
+      return target.root
+    const space = taskContext.fileSpaces.value.find(space => space.id === target.spaceId)
+    return getActiveSpaceDirectories(space).find(directory => directory.id === target.directoryId && directory.revision === target.revision)?.canonicalRoot
+  }
+
+  async function openLinkedHtml(tab: TaskContextTab, target: FileTarget, root: string) {
+    const source = contextTabSource(tab) ?? undefined
+    const conversationId = isGrantFileTarget(target) ? target.conversationId : source?.conversationId ?? (tab.scope.startsWith('task:') ? tab.scope.slice(5) : null)
+    const path = `${root.replaceAll('\\', '/').replace(/\/$/, '')}/${target.path}`
+    if (conversationId) {
+      return openInTaskBrowser(conversationId, source, id => browserSessions.openLocal(id, { kind: 'file', target: { conversationId, path } }))
+    }
+    // An independent space has no task grant. Keep the browser's native file confirmation.
+    const group = taskContext.groupOf(tab.id)
+    const browser = actInGroup(group, () => taskContext.addBrowser(group))
+    const current = currentOperationFor(group)
+    const restoreSource = async () => {
+      if (!current() || taskContext.groupActiveTab(group)?.id !== browser.id)
+        return
+      if (taskContext.hasTab(tab.id) && taskContext.groupOf(tab.id) === group)
+        taskContext.selectTab(tab.id)
+      await closeTab(browser.id)
+    }
+    try {
+      const state = await ensureBrowserSession(null, browser.browserKey, false)
+      retainBrowserSession(state, browser.browserKey)
+      if (!current() || taskContext.groupActiveTab(group)?.id !== browser.id)
+        return
+      const opened = await openBrowserAddressFile(state.sessionId, path)
+      if (!opened)
+        await restoreSource()
+    }
+    catch (error) {
+      if (current()) {
+        options.onError(error)
+        await restoreSource()
+      }
+    }
+  }
+
+  async function openDocumentLink(tabId: string, document: FileTarget, href: string) {
     const group = taskContext.groupOf(tabId)
     const tab = taskContext.groupActiveTab(group)
     if (disposed || tab?.id !== tabId || closingTabs.has(tabId) || !href || /^[#?]/.test(href))
@@ -645,13 +699,20 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     }
     if (!target?.path || !fileTargetSchema.safeParse(target).success)
       return options.onInvalidFileLink()
+    const root = documentRoot(target)
+    if (!root)
+      return options.onInvalidFileLink()
     const source = contextTabSource(tab) ?? undefined
-    if (isOfficePath(target.path) && options.revealOpenOfficeDocument?.(target, source))
-      return
-    const position = documentLinkPosition(href)
-    if (tab.kind === 'files' && sameFileRoot(tab.target, target))
-      return actInGroup(group, () => taskContext.selectFile(tabId, target.path, position))
-    return act(() => taskContext.locateFile(target, 'file', source, position))
+    const file = target
+    const name = file.path.split('/').at(-1)!
+    return openResource({ name, kind: 'file', source: { kind: 'space', target: file }, context: source }, () => {
+      if (!options.revealOpenOfficeDocument?.(file, source))
+        taskContext.openLinkedFile(file, root, tab, isOfficePath(file.path), documentLinkPosition(href))
+    }, undefined, {
+      group,
+      current: () => !closingTabs.has(tabId) && taskContext.groupActiveTab(group) === tab && documentRoot(file) === root,
+      browser: () => openLinkedHtml(tab, file, root),
+    })
   }
 
   async function previewFile(path: string, source?: ContextPanelSource, providerId?: string) {

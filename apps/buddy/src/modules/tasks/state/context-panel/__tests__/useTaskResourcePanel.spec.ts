@@ -258,8 +258,27 @@ describe('resource panel operations', () => {
       throw new Error('Expected file tab')
     f.activeConversationId.value = 'other'
     await nextTick()
-    f.panel.openDocumentLink(tab.id, tab.target, 'notes/说明%20%231.md')
-    expect(f.panel.activeTab.value).toMatchObject({ id: tab.id, target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' } })
+    await f.panel.openDocumentLink(tab.id, tab.target, 'notes/说明%20%231.md')
+    const linked = f.panel.activeTab.value
+    expect(linked).toMatchObject({ kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' } })
+    expect(linked?.id).not.toBe(tab.id)
+    expect(f.panel.allTabs.value).toHaveLength(2)
+    expect(f.panel.allTabs.value.find(item => item.id === tab.id)).toMatchObject({ target: { conversationId: 'conversation', path: 'report.md' } })
+  })
+
+  it('preserves the original task source on a linked file tab after switching tasks', async () => {
+    const f = fixture()
+    f.mode.value = 'independent'
+    const source = { conversationId: 'conversation', runId: 'run-1' }
+    await f.panel.previewFile('report.md', source)
+    const tab = f.panel.activeTab.value
+    if (tab?.kind !== 'files')
+      throw new Error('Expected file tab')
+    f.activeConversationId.value = 'other'
+    await nextTick()
+    await f.panel.openDocumentLink(tab.id, tab.target, 'notes/next.md#L4')
+    expect(f.panel.activeTab.value).toMatchObject({ kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/next.md' }, source, linkPosition: { lineNumber: 4, column: 1 } })
+    expect(f.panel.activeTab.value?.id).not.toBe(tab.id)
   })
 
   it('switches link destinations live and opens system links without a task session', async () => {

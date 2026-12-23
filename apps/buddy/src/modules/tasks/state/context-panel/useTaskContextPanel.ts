@@ -7,7 +7,7 @@ import type { ContextPanelScope, TaskBrowserContextTab, TaskContextTab, TaskFile
 import type { UseTaskContextPanelOptions } from './typing'
 import { absolutePathBasename } from '@buddy-shared/files/fileName'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
-import { isGrantFileTarget, sameFileDirectory, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
+import { isGrantFileTarget, sameFileDirectory, sameFileTarget, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, readonly, watch } from 'vue'
 import { useContextPanelControl } from '@/platform/desktop/useContextPanelControl'
 import { readContextSelection, readContextTab } from '../../model/context-panel/readContextTab'
@@ -153,10 +153,10 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     return conversationId && runId ? { conversationId, runId } : undefined
   }
 
-  function openBrowser(source = currentSource(), browserKey?: string, targetGroup?: string) {
-    const tab = spaceTaskBrowserTab(source?.conversationId ?? options.activeConversationId.value, browserKey)
+  function openBrowser(source = currentSource(), browserKey?: string, targetGroup?: string, conversationId = source?.conversationId ?? options.activeConversationId.value) {
+    const tab = spaceTaskBrowserTab(conversationId, browserKey)
     if (tab)
-      openTab({ ...tab, source }, targetGroup)
+      openTab({ ...tab, source: source?.conversationId === conversationId ? source : undefined }, targetGroup)
   }
 
   function openChanges(target?: string | LocalChangeSetSummary, source?: ContextPanelSource, branchId = options.activeBranchId.value, targetGroup?: string) {
@@ -188,7 +188,9 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
   }
 
   function addBrowser(targetGroup?: string) {
-    openTab(manualBrowser(store.scope.value, crypto.randomUUID()), targetGroup)
+    const tab = manualBrowser(store.scope.value, crypto.randomUUID())
+    openTab(tab, targetGroup)
+    return tab
   }
 
   function registerChildBrowser(sourceId: string, browserKey: string, background: boolean) {
@@ -298,15 +300,21 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
   }
 
   // Reuse a tab showing the same file across runs, or open the file in its own tab.
-  function showFile(target: FileTarget, rootName: string, source: ContextPanelSource | undefined, treeVisible: boolean | undefined) {
+  function showFile(target: FileTarget, rootName: string, source: ContextPanelSource | undefined, treeVisible: boolean | undefined, link?: { scope: ContextPanelScope, group: string, position?: TaskFilesContextTab['linkPosition'] }) {
     const tree = treeVisible === undefined ? undefined : { visible: treeVisible, token: crypto.randomUUID() }
-    const exactTab = findFilesTab(target, source, true)
-    if (exactTab) {
-      activateFilesTab(exactTab, tree ? { tree } : {}, source)
+    const existing = link
+      ? store.resources.value.find((item): item is TaskFilesContextTab => item.kind === 'files'
+        && item.scope === link.scope && sameFileTarget(item.target, target))
+      : findFilesTab(target, source, true)
+    if (existing) {
+      if (link)
+        openTab({ ...existing, linkPosition: link.position, source: source ?? existing.source }, link.group)
+      else
+        activateFilesTab(existing, tree ? { tree } : {}, source)
       return
     }
-
-    openTab({ ...newFilesTab(rootName, target, source), tree })
+    const tab = newFilesTab(rootName, target, source)
+    openTab(link ? { ...tab, scope: link.scope, source, tree, linkPosition: link.position } : { ...tab, tree }, link?.group)
   }
 
   // Reuse keeps the tab's scope. A provided source replaces the previous run; it is never overwritten by the old one.
@@ -527,6 +535,9 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     locateFile,
     previewFile,
     openSpaceFile,
+    openLinkedFile(target: FileTarget, root: string, tab: TaskContextTab, treeVisible: boolean, position?: TaskFilesContextTab['linkPosition']) {
+      showFile(target, rootNameOf(root), contextTabSource(tab) ?? undefined, treeVisible, { scope: tab.scope, group: store.groupOf(tab.id), position })
+    },
     openGrantedFile,
     openGrantedDirectory,
     openGrantedSourceFile,

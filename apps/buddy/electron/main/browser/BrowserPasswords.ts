@@ -1,3 +1,4 @@
+import type { DesktopBrowserState } from '../../../shared/browser/browserDesktopApi'
 import type { PasswordChange, PasswordChangeResult, PasswordCommand, PasswordReply, SavedAccount } from '../../../shared/browser/browserPasswords'
 import type { CredentialVault } from '../secrets/CredentialVault'
 import type { BrowserHost } from './BrowserHost'
@@ -32,6 +33,14 @@ function matches(a: Data['accounts'][number], b: Target) {
   return a.origin === b.origin && !a.profileId
 }
 
+function canRespond(state: DesktopBrowserState, requestId: string, origin: string) {
+  return state.visible && state.controller === 'agent' && state.profileMode === 'default'
+    && state.status === 'ready' && !state.pendingUrl && state.error?.code !== 'BROWSER_CERTIFICATE_ERROR'
+    && (state.security.kind === 'secure' || state.security.kind === 'local')
+    && state.security.origin === origin && state.passwordRequest?.id === requestId
+    && state.passwordRequest.origin === origin
+}
+
 export class BrowserPasswords {
   readonly #vault: Pick<CredentialVault, 'read' | 'write'>
   #queue = Promise.resolve()
@@ -49,13 +58,13 @@ export class BrowserPasswords {
       const { sessionId, requestId } = input.reply
       const state = host.getState(sessionId)
       const request = state.passwordRequest
-      if (!request || request.id !== requestId || state.profileMode !== 'default' || !state.visible)
+      if (!request || !canRespond(state, requestId, request.origin))
         return 'expired'
       return this.respond({ origin: request.origin }, input.reply, (password) => {
         const current = host.getState(sessionId)
         return current.pageId === state.pageId && current.documentVersion === state.documentVersion
-          && current.controlEpoch === state.controlEpoch && current.visible && current.profileMode === 'default'
-          && current.passwordRequest?.origin === request.origin
+          && current.controlEpoch === state.controlEpoch && current.security.kind === state.security.kind
+          && canRespond(current, requestId, request.origin)
           && host.respondToPassword(sessionId, requestId, password)
       })
     })

@@ -165,9 +165,15 @@ watch([interactive, controlState, () => browserState.value?.sessionId, () => bro
   dismissAllowed.stop()
   controlAllowed.value = false
 })
-const passwordRequest = computed(() => interactive.value && controlState.value === 'working' && !browserView.isTakingControl.value
-  ? browserState.value?.passwordRequest
-  : undefined)
+const passwordRequest = computed(() => {
+  const state = browserState.value
+  if (!interactive.value || controlState.value !== 'working' || browserView.isTakingControl.value
+    || !state?.visible || state.controller !== 'agent' || state.status !== 'ready' || state.pendingUrl
+    || state.security.kind === 'certificate-error' || state.security.origin !== state.passwordRequest?.origin) {
+    return
+  }
+  return state.passwordRequest
+})
 const controlMode = computed(() => {
   if (passwordRequest.value)
     return 'password'

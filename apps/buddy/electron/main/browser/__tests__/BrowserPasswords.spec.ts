@@ -1,10 +1,11 @@
+import type { DesktopBrowserState } from '../../../../shared/browser/browserDesktopApi'
 import type { SavedAccount } from '../../../../shared/browser/browserPasswords'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createTemporaryDirectory } from '@buddy-tests/temporaryDirectories'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { passwordCommandSchema } from '../../../../shared/browser/browserPasswords'
 import { createCredentialVault } from '../../secrets/CredentialVault'
 import { BrowserPasswords } from '../BrowserPasswords'
@@ -31,6 +32,27 @@ async function setup(available = true) {
   })
   const { host } = createFixture()
   return { passwords: new BrowserPasswords(vault), host, vault, root }
+}
+
+async function setupDesktopRespond() {
+  const { host, passwords } = await setup()
+  await passwords.manage(input)
+  const accounts = await passwords.manage({ action: 'list', origin }) as SavedAccount[]
+  const state: DesktopBrowserState = {
+    ...host.ensureSession('desktop-respond'),
+    url: origin,
+    status: 'ready',
+    visible: true,
+    controller: 'agent',
+    profileMode: 'default',
+    security: { kind: 'secure', origin },
+    error: null,
+    passwordRequest: { id: request.requestId, origin },
+  }
+  const reply = { ...request, sessionId: state.sessionId, choice: 'use', id: accounts[0]!.id } as const
+  const getState = vi.spyOn(host, 'getState').mockReturnValue(state)
+  const respondToPassword = vi.spyOn(host, 'respondToPassword').mockReturnValue(true)
+  return { host, passwords, state, reply, getState, respondToPassword }
 }
 
 describe('browser passwords', () => {
@@ -105,6 +127,59 @@ describe('browser passwords', () => {
     expect(await manager.respond({ origin }, save, () => true)).toBe('ok')
     expect(await manager.manage({ action: 'enable', enabled: false })).toBe('ok')
     expect(await manager.respond({ origin }, { ...save, username: 'other' }, () => true)).toBe('expired')
+    host.dispose()
+  })
+
+  it('executes password responses only on safe visible default agent ready pages', async () => {
+    const { host, passwords, state, reply, getState, respondToPassword } = await setupDesktopRespond()
+    expect(await passwords.execute(host, { action: 'respond', reply })).toBe('ok')
+    expect(respondToPassword).toHaveBeenCalledExactlyOnceWith(state.sessionId, reply.requestId, input.password)
+
+    const unsafe: Partial<DesktopBrowserState>[] = [
+      {
+        status: 'error',
+        error: { code: 'BROWSER_CERTIFICATE_ERROR', message: 'net::ERR_CERT_DATE_INVALID' },
+        security: { kind: 'certificate-error', origin },
+      },
+      { visible: false },
+      { profileMode: 'incognito' },
+      { controller: 'human' },
+      { status: 'loading' },
+      { url: 'https://example.test:8443/login', security: { kind: 'secure', origin: 'https://example.test:8443' } },
+    ]
+    for (const patch of unsafe) {
+      respondToPassword.mockClear()
+      getState.mockReturnValue({ ...state, ...patch })
+      expect(await passwords.execute(host, { action: 'respond', reply })).toBe('expired')
+      expect(respondToPassword).not.toHaveBeenCalled()
+    }
+    host.dispose()
+  })
+
+  it('does not persist a new account if page control changes during save', async () => {
+    const { host, passwords, state, reply, getState, respondToPassword } = await setupDesktopRespond()
+    getState.mockReturnValueOnce(state).mockReturnValue({ ...state, controlEpoch: state.controlEpoch + 1 })
+    const save = { sessionId: reply.sessionId, requestId: reply.requestId, choice: 'save' as const, username: 'new', password: input.password, passphrase: input.passphrase }
+    expect(await passwords.execute(host, { action: 'respond', reply: save })).toBe('expired')
+    expect(respondToPassword).not.toHaveBeenCalled()
+    expect(await passwords.manage({ action: 'list', origin })).toEqual([{ id: reply.id, username: input.username, origin }])
+    host.dispose()
+  })
+
+  it('revalidates request id and page security during the async response step', async () => {
+    const { host, passwords, state, reply, getState, respondToPassword } = await setupDesktopRespond()
+    const changed: Partial<DesktopBrowserState>[] = [
+      { passwordRequest: { id: randomUUID(), origin } },
+      { security: { kind: 'certificate-error', origin } },
+      { url: 'https://example.test:8443/login', security: { kind: 'secure', origin: 'https://example.test:8443' } },
+    ]
+    for (const patch of changed) {
+      respondToPassword.mockClear()
+      getState.mockReturnValue({ ...state, ...patch })
+      getState.mockReturnValueOnce(state)
+      expect(await passwords.execute(host, { action: 'respond', reply })).toBe('expired')
+      expect(respondToPassword).not.toHaveBeenCalled()
+    }
     host.dispose()
   })
 })

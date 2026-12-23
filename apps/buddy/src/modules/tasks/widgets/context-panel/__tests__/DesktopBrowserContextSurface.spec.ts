@@ -236,6 +236,19 @@ it('offers saved accounts only in the current secure origin and submits an opaqu
   expect(passwords.list.mock.calls).toHaveLength(1)
 })
 
+it('does not request accounts on a certificate error or a different port', async () => {
+  const { button, state, passwords } = mountSurface()
+  await vi.waitFor(() => expect(button('address')).not.toBeNull())
+  const origin = 'https://example.com'
+  state.value = { ...state.value, controller: 'agent', security: { kind: 'certificate-error', origin }, passwordRequest: { id: 'blocked', origin } }
+  await nextTick()
+  expect(button('password-request')).toBeNull()
+  state.value = { ...state.value, security: { kind: 'secure', origin: 'https://example.com:8443' }, url: 'https://example.com:8443/' }
+  await nextTick()
+  expect(button('password-request')).toBeNull()
+  expect(passwords.list).not.toHaveBeenCalled()
+})
+
 it('asks for one masked fill without stealing focus or replacing the page', async () => {
   const { button, respondToPassword, state } = mountSurface()
   const response = deferred<boolean>()
@@ -246,7 +259,7 @@ it('asks for one masked fill without stealing focus or replacing the page', asyn
   address.focus()
   expect(button('password-request')).toBeNull()
   const passwordRequest = { id: 'once', origin: 'http://login.example.test:8080' }
-  state.value = { ...state.value, controller: 'agent', workState: 'working', passwordRequest }
+  state.value = { ...state.value, controller: 'agent', workState: 'working', url: passwordRequest.origin, security: { kind: 'insecure', origin: passwordRequest.origin }, passwordRequest }
   await nextTick()
   const panel = button('password-request')!
   expect(button('agent-control')!.contains(panel)).toBe(true)
@@ -282,7 +295,7 @@ it('clears local input on replacement or hide and cancels only the current passw
   const { button, respondToPassword, state, visible } = mountSurface()
   await vi.waitFor(() => expect(button('address')).not.toBeNull())
   const origin = 'https://login.example.test'
-  state.value = { ...state.value, controller: 'agent', passwordRequest: { id: 'first', origin } }
+  state.value = { ...state.value, controller: 'agent', url: origin, security: { kind: 'secure', origin }, passwordRequest: { id: 'first', origin } }
   await nextTick()
   expect(button('password-request')!.textContent).not.toContain('unencrypted')
   const first = passwordInput()
@@ -315,7 +328,7 @@ it('ignores a late password response and leaves the new request available to can
   respondToPassword.mockReturnValueOnce(response.promise)
   await vi.waitFor(() => expect(button('address')).not.toBeNull())
   const origin = 'https://login.example.test'
-  state.value = { ...state.value, controller: 'agent', passwordRequest: { id: 'old', origin } }
+  state.value = { ...state.value, controller: 'agent', url: origin, security: { kind: 'secure', origin }, passwordRequest: { id: 'old', origin } }
   await nextTick()
   passwordInput().value = 'example'
   passwordInput().dispatchEvent(new Event('input', { bubbles: true }))

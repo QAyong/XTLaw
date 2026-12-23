@@ -166,6 +166,35 @@ function fixture(guest = new Guest()) {
 }
 
 describe('browser page session cleanup', () => {
+  it('rejects late replies after replacement, expiration or a certificate failure', async () => {
+    const { session, guest } = fixture()
+    const origin = new URL(guest.url).origin
+    const first = session.requestPassword(origin)
+    const oldId = session.state.passwordRequest!.id
+    const next = session.requestPassword(origin)
+    await expect(first).resolves.toBeNull()
+    const nextId = session.state.passwordRequest!.id
+    expect(session.respondToPassword(oldId, 'stale')).toBe(false)
+    expect(session.respondToPassword(nextId, 'once')).toBe(true)
+    await expect(next).resolves.toBe('once')
+    expect(session.respondToPassword(nextId, 'duplicate')).toBe(false)
+
+    const expired = session.requestPassword(origin)
+    const expiredId = session.state.passwordRequest!.id
+    await vi.advanceTimersByTimeAsync(90_000)
+    await expect(expired).resolves.toBeNull()
+    expect(session.respondToPassword(expiredId, 'late')).toBe(false)
+
+    const pending = session.requestPassword(origin)
+    const pendingId = session.state.passwordRequest!.id
+    const trust = vi.fn()
+    guest.emit('certificate-error', {}, guest.url, 'untrusted', {}, trust, true)
+    expect(trust).toHaveBeenCalledWith(false)
+    expect(session.state.passwordRequest).toBeUndefined()
+    expect(session.respondToPassword(pendingId, 'late')).toBe(false)
+    await expect(pending).resolves.toBeNull()
+  })
+
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 

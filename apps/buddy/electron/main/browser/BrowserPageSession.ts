@@ -188,6 +188,7 @@ export class BrowserPageSession {
   }
 
   async requestPassword(origin: string): Promise<string | null> {
+    this.cancelPasswordRequest()
     const reply = Promise.withResolvers<string | null>()
     const id = randomUUID()
     this.#passwordReply = reply.resolve
@@ -199,18 +200,23 @@ export class BrowserPageSession {
     }
     finally {
       clearTimeout(expiry)
-      this.cancelPasswordRequest()
-      this.publish()
+      if (!this.state.passwordRequest || this.state.passwordRequest.id === id) {
+        this.cancelPasswordRequest()
+        this.publish()
+      }
     }
   }
 
   respondToPassword(id: string, password: string | null): boolean {
     if (this.state.passwordRequest?.id !== id || !this.#passwordReply)
       return false
-    this.#passwordReply(password)
+    const accepted = password === null || (this.state.status === 'ready' && !this.state.pendingUrl
+      && this.state.error?.code !== 'BROWSER_CERTIFICATE_ERROR'
+      && URL.parse(this.state.url)?.origin === this.state.passwordRequest.origin)
+    this.#passwordReply(accepted ? password : null)
     this.#passwordReply = undefined
     delete this.state.passwordRequest
-    return true
+    return accepted
   }
 
   cancelPasswordRequest(): void {
@@ -381,6 +387,7 @@ export class BrowserPageSession {
       onCertificateError: ({ error, url }) => {
         if (this.#connection?.disposed || this.page !== page)
           return
+        this.cancelPasswordRequest()
         this.state.error = {
           code: 'BROWSER_CERTIFICATE_ERROR',
           message: error,

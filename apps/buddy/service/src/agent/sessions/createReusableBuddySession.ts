@@ -394,7 +394,7 @@ export function createReusableBuddySession(
       applySessionSettings(options.runContext.current && !options.runContext.current.signal.aborted ? preferences.cacheWarming : 'off')
     },
     getModelUsage: () => session.model ? { providerId: session.model.provider, modelId: session.model.id } : null,
-    getInputContext: () => {
+    getInputContext: (target) => {
       const messages = [...session.messages]
       for (const message of messages) {
         const input = readBuddyInputReference(message)
@@ -402,6 +402,8 @@ export function createReusableBuddySession(
           pendingInputs.delete(input.messageId)
       }
       messages.push(...[...pendingInputs.values()].map(input => createBuddyInputReferenceMessage(input, Date.now())))
+      if (target && options.tree)
+        messages.push(...options.tree.previewPendingPublicInput(target.conversationId, target.branchId, messages))
       return { messages }
     },
     steer: (prepare, skills) => enqueueInput('steer', prepare, skills),

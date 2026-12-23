@@ -153,14 +153,8 @@ export class ChatQueueService {
       this.#options.availability?.assertConversationWritable(prepared.conversationId)
       stagedAttachments.validate()
       const target = this.#options.queue.validateDelivery(prepared)
-      if (prepared.delivery?.mode === 'current' && target) {
-        if (!this.#canFollowUp(target.run, prepared))
-          throw new BuddyServiceError('INPUT_DELIVERY_INCOMPATIBLE')
-        await this.#options.turns.validatePreparedInput(prepared, false)
-        const current = this.#options.queue.validateDelivery(prepared)!
-        if (!this.#canFollowUp(current.run, prepared))
-          throw new BuddyServiceError('INPUT_DELIVERY_INCOMPATIBLE')
-      }
+      if (prepared.delivery?.mode === 'current' && target && !this.#canFollowUp(target.run, prepared))
+        throw new BuddyServiceError('INPUT_DELIVERY_INCOMPATIBLE')
       result = this.#options.queue.enqueue({ ...prepared, requestFingerprint: fingerprint })
     }
     catch (error) {

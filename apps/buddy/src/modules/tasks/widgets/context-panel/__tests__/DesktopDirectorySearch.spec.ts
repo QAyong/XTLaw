@@ -28,15 +28,26 @@ it('opens directory search from a folded tree, navigates a text match and switch
     ? { path: '合同.docx' }
     : { path: '材料/b.md', line: 9, column: 4, length: 2, offset: 3, text: '甲乙方合同' }] }))
   const files = { searchDirectory, listDirectory: async () => ({ entries: [], nextCursor: null }), onFilesChanged: () => () => {} } as unknown as WorkspaceFilesApi
-  const onSelect = vi.fn()
+  const onBrowse = vi.fn()
+  const onKeep = vi.fn()
   const app = createApp({
     setup() {
       const filePreview = useWorkspaceFilePreview(tab, files, () => true)
-      return () => h(DesktopFilesContextSurface, { tab: tab.value, filePreview, files, language: 'zh-CN', onSelect })
+      return () => h(DesktopFilesContextSurface, { tab: tab.value, filePreview, files, language: 'zh-CN', onBrowse, onKeep })
     },
   })
   try {
     app.mount(root)
+    const bar = () => root.querySelector('[data-file-secondary-tabs]')
+    expect(bar()).toBeNull()
+    tab.value = { ...tab.value, documents: ['a.md', 'b.md'], previewPath: 'b.md' }
+    await nextTick()
+    expect(bar()?.querySelectorAll('[data-file-tab]')).toHaveLength(2)
+    tab.value = { ...tab.value, documents: ['a.md'], previewPath: 'a.md' }
+    await nextTick()
+    expect(bar()).toBeNull()
+    root.querySelector<HTMLButtonElement>('button[aria-label="保持打开"]')!.click()
+    expect(onKeep).toHaveBeenCalledWith('files:1', 'a.md')
     root.querySelector<HTMLButtonElement>('button[aria-label="搜索目录"]')!.click()
     await nextTick()
     const input = root.querySelector<HTMLInputElement>('input[aria-label="搜索文件内容"]')!
@@ -45,11 +56,13 @@ it('opens directory search from a folded tree, navigates a text match and switch
     input.dispatchEvent(new Event('input'))
     await vi.waitFor(() => expect(root.querySelector('mark')?.textContent).toBe('合同'))
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
-    expect(onSelect).toHaveBeenCalledWith('files:1', '材料/b.md', { lineNumber: 9, column: 4, length: 2 })
+    expect(onBrowse).toHaveBeenCalledWith('files:1', '材料/b.md', { lineNumber: 9, column: 4, length: 2 })
     root.querySelector<HTMLButtonElement>('button[aria-label="搜索文件名"]')!.click()
     await vi.waitFor(() => expect(root.querySelector('[data-result-path="合同.docx"]')).not.toBeNull())
     root.querySelector<HTMLButtonElement>('[data-result-path="合同.docx"]')!.click()
-    expect(onSelect).toHaveBeenLastCalledWith('files:1', '合同.docx', undefined)
+    root.querySelector<HTMLButtonElement>('[data-result-path="合同.docx"]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect(onKeep).toHaveBeenCalledWith('files:1', '合同.docx')
+    expect(onBrowse).toHaveBeenLastCalledWith('files:1', '合同.docx', undefined)
     expect(searchDirectory).toHaveBeenLastCalledWith(expect.objectContaining({ root: '/docs', conversationId: 'original', path: '', names: true }))
   }
   finally {

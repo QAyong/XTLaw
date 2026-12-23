@@ -37,7 +37,7 @@ import { filePreviewRenderer } from './filePreviewRenderers'
 import '@/shared/ui/files/documentFind.css'
 
 const props = withDefaults(defineProps<{ view: WorkbenchView, linkPosition?: DocumentMatchPosition, models: TextModelPool, editors: TextEditorPool, language: 'zh-CN' | 'en-US', writeClipboardText: (text: string) => Promise<void>, toolbarTarget?: HTMLElement | null, visible?: boolean }>(), { visible: true })
-const emit = defineEmits<{ positioned: [], openLink: [document: FileTarget, href: string] }>()
+const emit = defineEmits<{ keep: [path: string], positioned: [], openLink: [document: FileTarget, href: string] }>()
 const { toolbarHost } = useContentWindowScope(() => props.toolbarTarget)
 const { copies, controller, labels, autoSave } = useWorkbench()
 const autoSaveLabelId = useId()
@@ -103,7 +103,11 @@ const previewRenderer = computed(() => filePreviewRenderer({ provider: provider.
 const modes = computed(() => fileDocumentModes({ preview: handler.value?.input === 'text' && !!handler.value.preview, source: !!copy.value?.etag, edit: !!copy.value?.etag }))
 const mode = computed({
   get: () => resolveFileDocumentMode(props.view.state.mode ?? (props.view.state.preview === false ? 'edit' : undefined), modes.value),
-  set: value => controller.updateView(props.view.id, { state: { ...props.view.state, mode: value } }),
+  set: (value) => {
+    if (value === 'edit')
+      emit('keep', target.value.path)
+    controller.updateView(props.view.id, { state: { ...props.view.state, mode: value } })
+  },
 })
 const searchable = computed(() => {
   if (!copy.value?.etag)

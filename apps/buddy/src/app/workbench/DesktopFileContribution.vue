@@ -49,6 +49,6 @@ function openLink(document: FileTarget, href: string) {
 <template>
   <ContentWindowScope v-if="visible || retainsPreview" :entry="entry">
     <DesktopFilePreview v-if="view.type === 'files.preview'" :key="documentKey" :view="view" :files="workbench.api.localChat.spaces" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" :quote-snapshot="quoteSnapshot" :link-position="linkPosition" @positioned="tabId && resources.clearLinkPosition(tabId)" @open-link="openLink" />
-    <DesktopFileEditor v-else :key="documentKey" :link-position="linkPosition" :view="view" :models="workbench.models" :editors="workbench.editors" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" @positioned="tabId && resources.clearLinkPosition(tabId)" @open-link="openLink" />
+    <DesktopFileEditor v-else :key="documentKey" :link-position="linkPosition" :view="view" :models="workbench.models" :editors="workbench.editors" :language="workbench.language.value" :write-clipboard-text="clipboard.writeText" :toolbar-target="toolbarTarget" :visible="visible" @keep="tabId && resources.keepDocument(tabId, $event)" @positioned="tabId && resources.clearLinkPosition(tabId)" @open-link="openLink" />
   </ContentWindowScope>
 </template>

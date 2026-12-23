@@ -10,7 +10,7 @@ import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
 import { isGrantFileTarget, sameFileDirectory, sameFileTarget, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, readonly, watch } from 'vue'
 import { useContextPanelControl } from '@/platform/desktop/useContextPanelControl'
-import { documentPaths, mapDocuments, openDocument } from '../../model/context-panel/fileDocuments'
+import { documentPaths, mapDocuments, openDocument, previewDocument } from '../../model/context-panel/fileDocuments'
 import { readContextSelection, readContextTab } from '../../model/context-panel/readContextTab'
 import { agentBrowserTab, browserTabId, contextTabSource, spaceTaskBrowserTab, taskContextPanelScope } from '../../model/context-panel/taskContextPanel'
 import { resolveChatToolDirectoryTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
@@ -258,6 +258,14 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     store.update(tab => tab.id === tabId && tab.kind === 'files' ? openDocument(tab, path, linkPosition) : tab)
   }
 
+  function keepDocument(tabId: string, path: string) {
+    store.update(tab => tab.id === tabId && tab.kind === 'files' && tab.previewPath === path ? { ...tab, previewPath: undefined } : tab)
+  }
+
+  function previewDocumentInTab(tabId: string, path: string, position?: TaskFilesContextTab['linkPosition']) {
+    store.update(tab => tab.id === tabId && tab.kind === 'files' ? previewDocument(tab, path, position) : tab)
+  }
+
   function mapFileDocuments(tabId: string, map: (path: string) => string) {
     store.update(tab => tab.id === tabId && tab.kind === 'files' ? mapDocuments(tab, map) : tab)
   }
@@ -266,6 +274,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     const owner = store.resources.value.find(tab => tab.id === tabId)
     if (owner?.kind !== 'files' || !documentPaths(owner).includes(path))
       return
+    keepDocument(tabId, path)
     const target = { ...owner.target, path }
     const existing = store.resources.value.find((tab): tab is TaskFilesContextTab => tab.kind === 'files'
       && tab.id !== tabId && tab.scope === owner.scope && sameFileTarget(tab.target, target))
@@ -324,7 +333,8 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
         && item.scope === link.scope && sameFileTarget(item.target, target))
       : findFilesTab(target, source, true)
     if (existing) {
-      const selected = existing.target.path === target.path ? existing : openDocument(existing, target.path)
+      const opened = existing.target.path === target.path ? existing : openDocument(existing, target.path)
+      const selected = opened.previewPath === target.path ? { ...opened, previewPath: undefined } : opened
       if (link)
         openTab({ ...selected, linkPosition: link.position, source: source ?? selected.source }, link.group)
       else
@@ -563,6 +573,8 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     openGrantedSourceFile,
     resolveSpaceFile: (target: FileTarget) => resolveSpaceFile(target)?.target ?? null,
     selectFile,
+    keepDocument,
+    previewDocumentInTab,
     mapFileDocuments,
     openFileInTab,
     clearLinkPosition: (id: string) => store.update(tab => tab.kind === 'files' && tab.id === id && tab.linkPosition ? { ...tab, linkPosition: undefined } : tab),

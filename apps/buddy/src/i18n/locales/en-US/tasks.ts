@@ -356,6 +356,7 @@ export default {
   'desktop.files.none': 'No matching results',
   'desktop.files.closeAll': 'Close All',
   'desktop.files.openInTab': 'Open in New Resource Tab',
+  'desktop.files.keepOpen': 'Keep Open',
   'desktop.context.directoryPrimary': 'Primary',
   'desktop.context.directoryAdditional': 'Additional',
   'desktop.context.noFileDirectories': 'No directories available',

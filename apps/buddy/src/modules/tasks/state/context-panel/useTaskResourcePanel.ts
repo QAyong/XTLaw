@@ -8,7 +8,7 @@ import type { FileOpeningProvider } from '@buddy-shared/files/fileOpening'
 import type { TaskFile, TaskFileLink } from '@buddy-shared/files/taskFileApi'
 import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { Ref } from 'vue'
-import type { TaskContextTab } from '../../model/context-panel/taskContextPanel'
+import type { TaskContextTab, TaskFilesContextTab } from '../../model/context-panel/taskContextPanel'
 import type { UseTaskContextPanelOptions } from './typing'
 import type { PrepareContextMove } from './useContextPanelWindows'
 import type { TerminalPanelPort } from './useTaskTerminalSessions'
@@ -24,7 +24,7 @@ import { documentLinkPath, documentLinkPosition, fileOpeningHandler, pathInsideG
 import { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
 import { artifactFileTarget } from '../../model/artifacts/artifactFileTarget'
 import { browserTaskId, snapshotBrowserTab } from '../../model/context-panel/browserTabRestore'
-import { documentPaths } from '../../model/context-panel/fileDocuments'
+import { documentPaths, validDocumentPath } from '../../model/context-panel/fileDocuments'
 import { browserTabId, contextTabSource } from '../../model/context-panel/taskContextPanel'
 import { resolveChatArtifactTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
 import { useContextPanelWindows } from './useContextPanelWindows'
@@ -62,7 +62,8 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   linkOpening: Readonly<Ref<BrowserPreferences['linkOpening']>>
   closeView?: (id: string) => Promise<boolean>
   closeFiles?: (tabId: string) => Promise<boolean>
-  closeFileViews?: (tabId: string, paths: readonly string[], windowId: string) => Promise<boolean>
+  closeFileViews?: (tabId: string, paths: readonly string[], windowId: string, signal?: AbortSignal) => Promise<boolean>
+  isFileDirty?: (target: FileTarget) => boolean
   revealOpenOfficeDocument?: (target: FileTarget, source?: ContextPanelSource) => boolean
   closeContextViews?: (tabIds: readonly string[], signal?: AbortSignal, windowId?: string) => Promise<boolean>
   // Confirms a cross-window move of file and view tabs, including the child views they own, before it commits (a moved iframe reloads).
@@ -205,6 +206,64 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   }
 
   const closingDocuments = new Set<string>()
+  // A slow view close must never replace a newer selection or a document edited in the meantime.
+  const previews = new Map<string, { path: string, controller: AbortController, keep: boolean }>()
+  onScopeDispose(() => {
+    for (const request of previews.values()) request.controller.abort()
+    previews.clear()
+  })
+  function keepDocument(tabId: string, path: string) {
+    const pending = previews.get(tabId)
+    if (pending?.path === path)
+      pending.keep = true
+    taskContext.keepDocument(tabId, path)
+  }
+
+  async function browseFile(tabId: string, path: string, position?: TaskFilesContextTab['linkPosition']) {
+    const group = taskContext.groupOf(tabId)
+    const tab = taskContext.groupActiveTab(group)
+    if (disposed || tab?.id !== tabId || tab.kind !== 'files' || closingTabs.has(tabId) || closingDocuments.has(tabId) || !validDocumentPath(path))
+      return
+    const pending = previews.get(tabId)
+    if (pending?.path === path && !pending.controller.signal.aborted && !position)
+      return
+    pending?.controller.abort()
+    const previous = tab.previewPath
+    const dirty = (item: string) => options.isFileDirty?.({ ...tab.target, path: item })
+    if (documentPaths(tab).includes(path)) {
+      taskContext.selectFile(tabId, path, position)
+      return
+    }
+    const request = { path, controller: new AbortController(), keep: false }
+    if (previous && !dirty(previous)) {
+      previews.set(tabId, request)
+      const stop = watch(() => taskContext.groupActiveTab(group), (current) => {
+        if (current !== tab)
+          request.controller.abort()
+      }, { flush: 'sync' })
+      try {
+        const closed = await options.closeFileViews?.(tabId, [previous], group, request.controller.signal)
+        if (closed === false || request.controller.signal.aborted || disposed || taskContext.groupActiveTab(group) !== tab)
+          return
+      }
+      catch (error) {
+        if (!request.controller.signal.aborted)
+          options.onError(error)
+        return
+      }
+      finally {
+        stop()
+        if (previews.get(tabId) === request)
+          previews.delete(tabId)
+      }
+    }
+    if (previous && dirty(previous))
+      taskContext.keepDocument(tabId, previous)
+    taskContext.previewDocumentInTab(tabId, path, position)
+    if (request.keep || dirty(path))
+      taskContext.keepDocument(tabId, path)
+  }
+
   async function closeDocuments(tabId: string, paths: readonly string[]): Promise<boolean> {
     const tab = taskContext.allTabs.value.find(item => item.id === tabId)
     if (disposed || closingTabs.has(tabId) || closingDocuments.has(tabId) || tab?.kind !== 'files')
@@ -213,6 +272,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     const removed = new Set(documentPaths(tab).filter(path => requested.has(path)))
     if (!removed.size)
       return false
+    previews.get(tabId)?.controller.abort()
     closingDocuments.add(tabId)
     try {
       if (options.closeFileViews && !await options.closeFileViews(tabId, [...removed], taskContext.groupOf(tabId)))
@@ -235,6 +295,7 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   function closeTab(tabId: string): Promise<boolean> {
     if (closingDocuments.has(tabId))
       return Promise.resolve(false)
+    previews.get(tabId)?.controller.abort()
     const pending = closingTabs.get(tabId)
     if (pending)
       return pending
@@ -734,6 +795,9 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     const root = documentRoot(target)
     if (!root)
       return options.onInvalidFileLink()
+    if (tab.kind === 'files')
+      keepDocument(tabId, document.path)
+    const owner = taskContext.groupActiveTab(group)
     const source = contextTabSource(tab) ?? undefined
     const file = target
     const name = file.path.split('/').at(-1)!
@@ -741,13 +805,16 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       if (options.revealOpenOfficeDocument?.(file, source))
         return
       const position = documentLinkPosition(href)
-      if (tab.kind === 'files' && sameFileRoot(tab.target, file) && !isOfficePath(file.path))
+      if (tab.kind === 'files' && sameFileRoot(tab.target, file) && !isOfficePath(file.path)) {
+        keepDocument(tab.id, file.path)
         taskContext.selectFile(tab.id, file.path, position)
-      else
+      }
+      else {
         taskContext.openLinkedFile(file, root, tab, isOfficePath(file.path), position)
+      }
     }, undefined, {
       group,
-      current: () => !closingTabs.has(tabId) && taskContext.groupActiveTab(group) === tab && documentRoot(file) === root,
+      current: () => !closingTabs.has(tabId) && taskContext.groupActiveTab(group) === owner && documentRoot(file) === root,
       browser: () => openLinkedHtml(tab, file, root),
     })
   }
@@ -798,6 +865,8 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   return {
     ...taskContext,
     ...groupWindows,
+    browseFile,
+    keepDocument,
     snapshot: () => taskContext.snapshot(tab => snapshotBrowserTab(tab, browserStates.value[tab.id])),
     openBrowserAddressFile,
     activeBrowserState,

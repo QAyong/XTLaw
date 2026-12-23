@@ -14,6 +14,7 @@ const props = defineProps<{
   documents: readonly string[]
   active: string
   dirty?: ReadonlySet<string>
+  previewPath?: string
   language: BuddyLocale
 }>()
 const emit = defineEmits<{
@@ -21,6 +22,7 @@ const emit = defineEmits<{
   close: [paths: string[]]
   openInTab: [path: string]
   copy: [path: string]
+  keep: [path: string]
 }>()
 const { t } = useBuddyI18n(() => props.language)
 const list = useTemplateRef<HTMLElement>('list')
@@ -40,6 +42,7 @@ const tabs = computed(() => {
   }))
 })
 const options = computed<DropdownOption[]>(() => [
+  { key: 'keep', label: t('desktop.files.keepOpen'), show: isPreview(menuPath.value) },
   { key: 'close', label: t('desktop.context.closeCurrent') },
   { key: 'others', label: t('desktop.context.closeOthers'), show: props.documents.length > 1 },
   { key: 'all', label: t('desktop.files.closeAll'), show: props.documents.length > 1 },
@@ -74,6 +77,15 @@ function menuAction(key: string) {
     emit('copy', path)
   else if (key === 'openInTab')
     emit('openInTab', path)
+  else if (key === 'keep' && isPreview(path))
+    emit('keep', path)
+}
+function isPreview(path?: string) {
+  return Boolean(path) && path === props.previewPath
+}
+function keepPreview(path: string) {
+  if (isPreview(path))
+    emit('keep', path)
 }
 function close(path: string) {
   emit('close', [path])
@@ -114,9 +126,10 @@ defineExpose({ cycle })
         v-for="({ path, label, parent }, index) in tabs"
         :key="path"
         class="file-tab"
-        :class="{ 'is-active': path === active }"
+        :class="{ 'is-active': path === active, 'is-preview': isPreview(path) }"
         :data-file-tab="path"
         @click="emit('select', path)"
+        @dblclick="keepPreview(path)"
         @mousedown.middle.prevent
         @mousedown.right.prevent
         @auxclick.middle.prevent="close(path)"
@@ -266,6 +279,10 @@ defineExpose({ cycle })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.file-tab.is-preview .file-tab__label {
+  font-style: italic;
 }
 
 .file-tab__parent {

@@ -55,13 +55,10 @@ const visibleModules = computed(() => visibleGroups.value.flatMap(group => group
 
 <template>
   <nav class="desktop-settings-sidebar">
-    <header class="desktop-settings-sidebar__header">
-      <DesktopWorkspaceSidebarIdentity
-        :label="t('desktop.navigation.settings')"
-      />
-    </header>
-
     <SettingsSearch :language="language" :modules="visibleModules">
+      <template #title>
+        <DesktopWorkspaceSidebarIdentity :label="t('desktop.navigation.settings')" />
+      </template>
       <div class="desktop-settings-sidebar__content">
         <section v-for="group in visibleGroups" :key="group.id" class="desktop-settings-sidebar__group">
           <h2 class="desktop-settings-sidebar__group-title">
@@ -98,16 +95,6 @@ const visibleModules = computed(() => visibleGroups.value.flatMap(group => group
   flex-direction: column;
   border-right: 1px solid var(--buddy-border-subtle);
   background: var(--buddy-surface-workspace-sidebar);
-}
-
-.desktop-settings-sidebar__header {
-  display: flex;
-  height: var(--buddy-region-header-height);
-  flex: none;
-  align-items: center;
-  gap: 0.35rem;
-  border-bottom: 1px solid var(--buddy-border-subtle);
-  padding: 0 0.75rem;
 }
 
 .desktop-settings-sidebar__content {

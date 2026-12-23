@@ -308,6 +308,7 @@ export default {
   'desktop.settings.search.cloudBackup': '启用云备份',
   'desktop.settings.search.placeholder': '搜索设置',
   'desktop.settings.search.clear': '清空搜索',
+  'desktop.settings.search.close': '关闭搜索',
   'desktop.settings.search.count': '{count} 个搜索结果',
   'desktop.settings.search.empty': '未找到相关设置',
   'desktop.settings.search.hint': '试试更短的关键词',

@@ -12,14 +12,19 @@ import { useSettingsSearchNavigation } from '../../state/useSettingsSearchNaviga
 const props = defineProps<{ language: BuddyLocale, modules: readonly SettingsModuleNode[] }>()
 const { t } = useBuddyI18n(() => props.language)
 const navigate = useSettingsSearchNavigation()
+const open = ref(false)
+const trigger = ref<HTMLButtonElement>()
 const input = ref<HTMLInputElement>()
 const list = ref<HTMLElement>()
 const listId = useId()
 const query = ref('')
+const composing = ref(false)
 const trimmed = computed(() => query.value.trim())
 const results = computed(() => trimmed.value ? searchSettings(props.modules, props.language, trimmed.value) : [])
 const active = ref(0)
 const mac = /mac/i.test(navigator.platform || navigator.userAgent)
+const searchLabel = computed(() => t('desktop.settings.search.placeholder'))
+const searchTooltip = computed(() => `${searchLabel.value} (${mac ? '⌘F' : 'Ctrl+F'})`)
 const highlight = computed(() => {
   const words = trimmed.value.split(/\s+/).sort((a, b) => b.length - a.length)
   return new RegExp(`(${words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'iu')
@@ -30,6 +35,30 @@ watch(results, () => {
   if (list.value)
     list.value.scrollTop = 0
 })
+
+async function openSearch() {
+  open.value = true
+  await nextTick()
+  input.value?.focus()
+}
+
+async function closeSearch() {
+  composing.value = false
+  open.value = false
+  query.value = ''
+  await nextTick()
+  trigger.value?.focus()
+  trigger.value?.closest('nav')?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' })
+}
+
+function onBlur(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).closest('header')?.contains(event.relatedTarget))
+    return
+  if (composing.value || trimmed.value)
+    return
+  open.value = false
+  query.value = ''
+}
 
 function clear() {
   query.value = ''
@@ -46,15 +75,12 @@ function choose(index: number) {
 }
 
 async function onKey(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229)
+  if (composing.value || event.isComposing || event.keyCode === 229)
     return
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    if (query.value)
-      clear()
-    else
-      input.value?.blur()
+    await closeSearch()
     return
   }
   if (!results.value.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key))
@@ -71,31 +97,48 @@ async function onKey(event: KeyboardEvent) {
   list.value?.children[active.value]?.scrollIntoView?.({ block: 'nearest' })
 }
 
-useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f')
+useEventListener(window, 'keydown', async (event: KeyboardEvent) => {
+  if (event.defaultPrevented || composing.value || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f')
     return
-  if (!(mac ? event.metaKey : event.ctrlKey) || !input.value?.isConnected || document.querySelector('dialog[open], [aria-modal="true"]'))
+  if (!(mac ? event.metaKey : event.ctrlKey) || (!trigger.value?.isConnected && !input.value?.isConnected) || document.querySelector('dialog[open], [aria-modal="true"]'))
     return
   event.preventDefault()
-  input.value.focus()
-  input.value.select()
+  await openSearch()
+  input.value?.select()
 })
 </script>
 
 <template>
-  <div class="search-field">
-    <DesktopIcon :component="Search16Regular" />
-    <input
-      ref="input" v-model="query" role="combobox" autocomplete="off" :spellcheck="false"
-      :aria-label="t('desktop.settings.search.placeholder')" :placeholder="t('desktop.settings.search.placeholder')"
-      aria-autocomplete="list" :aria-expanded="!!trimmed" :aria-controls="trimmed ? listId : undefined"
-      :aria-activedescendant="results.length ? `${listId}-${active}` : undefined" @keydown="onKey"
-    >
-    <button v-if="query" type="button" :aria-label="t('desktop.settings.search.clear')" @click="clear">
-      <DesktopIcon :component="Dismiss16Regular" />
-    </button>
-    <kbd v-else>{{ mac ? '⌘ F' : 'Ctrl F' }}</kbd>
-  </div>
+  <header class="settings-search-header">
+    <div v-if="open" class="settings-search-bar settings-search-fade" @focusout="onBlur">
+      <DesktopIcon :component="Search16Regular" :size="16" />
+      <input
+        ref="input" v-model="query" role="combobox" autocomplete="off" :spellcheck="false"
+        :aria-label="searchLabel" :placeholder="searchLabel"
+        aria-autocomplete="list" :aria-expanded="!!trimmed" :aria-controls="trimmed ? listId : undefined"
+        :aria-activedescendant="results.length ? `${listId}-${active}` : undefined"
+        @keydown="onKey"
+        @compositionstart="composing = true" @compositionend="composing = false"
+      >
+      <button
+        type="button" class="settings-search-icon-button settings-search-close"
+        :aria-label="t('desktop.settings.search.close')" :title="t('desktop.settings.search.close')"
+        @mousedown.prevent @click="closeSearch"
+      >
+        <DesktopIcon :component="Dismiss16Regular" :size="16" />
+      </button>
+    </div>
+    <div v-else class="settings-search-bar settings-search-fade">
+      <slot name="title" />
+      <button
+        ref="trigger" type="button" class="settings-search-icon-button settings-search-trigger"
+        :aria-label="searchLabel" :title="searchTooltip" :aria-expanded="false"
+        @click="openSearch"
+      >
+        <DesktopIcon :component="Search16Regular" :size="18" />
+      </button>
+    </div>
+  </header>
   <slot v-if="!trimmed" />
   <template v-else>
     <div class="summary" role="status">
@@ -107,7 +150,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
         {{ t('desktop.settings.search.clear') }}
       </button>
     </div>
-    <div :id="listId" ref="list" class="matches" role="listbox" :aria-label="t('desktop.settings.search.placeholder')">
+    <div :id="listId" ref="list" class="matches" role="listbox" :aria-label="searchLabel">
       <div
         v-for="(result, index) in results" :id="`${listId}-${index}`" :key="result.id"
         role="option" :aria-selected="active === index" @mousedown.prevent @click="choose(index)"
@@ -124,54 +167,92 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 </template>
 
 <style scoped>
-.search-field {
+.settings-search-header {
   display: flex;
-  align-items: center;
+  box-sizing: border-box;
+  height: var(--buddy-region-header-height);
   flex: none;
-  gap: 0.35rem;
-  min-height: 2rem;
-  margin: 0.75rem 0.75rem 0;
-  padding: 0 0.45rem;
-  border: 1px solid var(--buddy-border-subtle);
-  border-radius: 0.45rem;
-  background: var(--buddy-nav-hover);
+  align-items: center;
+  padding-left: 0.75rem;
   color: var(--buddy-text-secondary);
+  border-bottom: 1px solid var(--buddy-border-subtle);
 }
-.search-field:focus-within {
-  border-color: var(--buddy-focus-ring);
-}
-input {
+.settings-search-bar {
+  display: flex;
+  height: 100%;
   min-width: 0;
   flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+.settings-search-fade {
+  animation: settings-search-fade-in 140ms ease-out;
+}
+@keyframes settings-search-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-search-fade { animation: none; }
+}
+.settings-search-icon-button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  min-width: 28px;
+  flex: none;
+  place-items: center;
+  margin-right: 12px;
   padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--buddy-text-secondary);
+  cursor: pointer;
+}
+.settings-search-trigger {
+  margin-left: auto;
+}
+.settings-search-icon-button:hover {
+  background: var(--buddy-nav-hover);
+  color: var(--buddy-text-primary);
+}
+.settings-search-icon-button:focus-visible {
+  outline: 2px solid var(--buddy-focus-ring);
+  outline-offset: -2px;
+}
+.settings-search-bar input {
+  min-width: 0;
+  flex: 1;
+  padding: 0 2px;
   border: none;
   outline: none;
   background: transparent;
+  box-shadow: none;
   color: var(--buddy-text-primary);
   font-size: var(--buddy-sidebar-item-font-size);
 }
-input::placeholder, kbd, .summary, small {
+input::placeholder, small, .summary {
   color: var(--buddy-text-secondary);
 }
-kbd, small, .summary, .empty {
+small, .summary, .empty {
   font: inherit;
   font-size: var(--buddy-sidebar-section-font-size);
 }
-kbd { white-space: nowrap; }
-button {
-  display: grid;
-  place-items: center;
-  min-height: 1.5rem;
-  min-width: 1.5rem;
+.summary { padding: 0.9rem 1.35rem 0.35rem; }
+.empty { padding: 0 1.35rem; color: var(--buddy-text-secondary); }
+.empty button {
+  display: inline-flex;
+  margin-top: 0.5rem;
+  padding: 0.25rem 0.5rem;
   border: none;
   border-radius: 0.3rem;
   background: transparent;
-  color: inherit;
+  color: var(--buddy-text-primary);
   cursor: pointer;
 }
-.summary { padding: 0.9rem 1.35rem 0.35rem; }
-.empty { padding: 0 1.35rem; color: var(--buddy-text-secondary); }
-.empty button { margin-top: 0.5rem; color: var(--buddy-text-primary); }
+.empty button:hover { background: var(--buddy-nav-hover); }
 .matches {
   overflow-y: auto;
   flex: 1;
@@ -188,7 +269,7 @@ button {
   font-size: var(--buddy-sidebar-item-font-size);
   line-height: 1.45;
 }
-button:hover, [role='option']:hover { background: var(--buddy-nav-hover); }
+[role='option']:hover { background: var(--buddy-nav-hover); }
 [aria-selected='true'] {
   background: var(--buddy-nav-selected);
   color: var(--buddy-nav-foreground);

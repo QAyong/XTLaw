@@ -310,6 +310,7 @@ export default {
   'desktop.settings.search.cloudBackup': 'Enable cloud backup',
   'desktop.settings.search.placeholder': 'Search settings',
   'desktop.settings.search.clear': 'Clear search',
+  'desktop.settings.search.close': 'Close search',
   'desktop.settings.search.count': 'Results · {count}',
   'desktop.settings.search.empty': 'No settings found',
   'desktop.settings.search.hint': 'Try a shorter keyword',

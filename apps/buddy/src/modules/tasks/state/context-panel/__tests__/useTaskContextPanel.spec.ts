@@ -36,6 +36,21 @@ describe('useTaskContextPanel', () => {
     expect(restored.allTabs.value.find(tab => tab.id === id)).toMatchObject({ documents: ['other/a.md'], target: { path: 'other/a.md' } })
   })
 
+  it('opens an unselected tree file separately without changing the manager or duplicating tabs', () => {
+    const space = fileSpace()
+    const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space) })
+    panel.openFiles(space.id)
+    const id = panel.activeTab.value!.id
+    panel.selectFile(id, 'a.md')
+    panel.openFileInTab(id, '../outside.md')
+    expect(panel.allTabs.value).toHaveLength(1)
+    panel.openFileInTab(id, 'folder/b.md')
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'folder/b.md' }, tree: { visible: false } })
+    expect(panel.allTabs.value.find(tab => tab.id === id)).toMatchObject({ documents: ['a.md'], target: { path: 'a.md' } })
+    panel.openFileInTab(id, 'folder/b.md')
+    expect(panel.allTabs.value).toHaveLength(2)
+  })
+
   it('activates a background document when a card opens it without duplicating the manager', () => {
     const space = fileSpace()
     const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space), activeConversationId: shallowRef('a') })

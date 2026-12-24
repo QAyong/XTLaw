@@ -167,8 +167,6 @@ async function detachTabLive(tabId: string, placement: ContentWindowPlacement): 
       :close-documents="panel.closeDocuments"
       :open-file-in-tab="panel.openFileInTab"
       @select="panel.selectFile"
-      @browse="panel.browseFile"
-      @keep="panel.keepDocument"
       @copy="copyDocumentPath"
     >
       <template #file-toolbar="bindings">

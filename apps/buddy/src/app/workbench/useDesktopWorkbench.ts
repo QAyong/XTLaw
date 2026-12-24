@@ -377,12 +377,12 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       await Promise.all(opening.map(entry => entry.result))
     return (await controller.closeMany(contextViews(tabIds), signal, windowId)).committed
   }
-  async function closeFileViews(tabId: string, paths: readonly string[], windowId: string, signal?: AbortSignal): Promise<boolean> {
+  async function closeFileViews(tabId: string, paths: readonly string[], windowId: string): Promise<boolean> {
     const opening = [...openingFiles.values()].filter(entry => entry.tabId === tabId)
     if (opening.length)
       await Promise.all(opening.map(entry => entry.result))
     const tab = options.resources().allTabs.value.find(item => item.id === tabId)
-    if (signal?.aborted || tab?.kind !== 'files')
+    if (tab?.kind !== 'files')
       return false
     const wanted = new Set(paths.map(path => fileTargetKey({ ...tab.target, path })))
     const ids = Object.values(controller.layout.views)
@@ -390,7 +390,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       .map(view => view.id)
     if (!ids.length)
       return true
-    return (await controller.closeMany(ids, signal, windowId)).committed
+    return (await controller.closeMany(ids, undefined, windowId)).committed
   }
 
   async function discardUnavailableTaskViews(): Promise<void> {

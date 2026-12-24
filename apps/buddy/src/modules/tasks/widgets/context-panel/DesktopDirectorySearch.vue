@@ -12,7 +12,7 @@ import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { useDirectorySearch } from './useDirectorySearch'
 
 const props = defineProps<DirectorySearchProps & { language: BuddyLocale }>()
-const emit = defineEmits<{ open: [path: string, selection?: { line: number, column: number, length?: number }], keep: [path: string] }>()
+const emit = defineEmits<{ open: [path: string, selection?: { line: number, column: number, length?: number }] }>()
 const { t } = useBuddyI18n(() => props.language)
 const { hits, result, loading, failed, refresh } = useDirectorySearch(props)
 const s = props.search
@@ -100,10 +100,6 @@ function select(hit?: SearchHit) {
     : undefined
   emit('open', hit.path, selection)
 }
-function keep(row: Row) {
-  if (row.hit)
-    emit('keep', row.hit.path)
-}
 function openSelected(event: KeyboardEvent) {
   if (event.isComposing)
     return
@@ -185,7 +181,7 @@ onMounted(focus)
     <NVirtualList v-if="rows.length" ref="results" class="flex-1 min-h-0" :items="rows" :item-size="26">
       <template #default="{ item }">
         <div class="match-row flex items-center hover:bg-hover" :class="{ 'bg-selected': item.hit && selected === item.hit }">
-          <button type="button" class="flex flex-1 overflow-hidden items-center min-w-0 gap-[5px] border-0 bg-transparent text-fg text-left cursor-pointer px-[7px]" :aria-expanded="item.group ? !folded.has(item.path) : undefined" :data-result-path="item.hit ? item.path : undefined" @click="item.group ? toggle(item.path) : select(item.hit)" @dblclick="keep(item)">
+          <button type="button" class="flex flex-1 overflow-hidden items-center min-w-0 gap-[5px] border-0 bg-transparent text-fg text-left cursor-pointer px-[7px]" :aria-expanded="item.group ? !folded.has(item.path) : undefined" :data-result-path="item.hit ? item.path : undefined" @click="item.group ? toggle(item.path) : select(item.hit)">
             <template v-if="item.group || s.names">
               <DesktopIcon v-if="item.group" :component="ChevronRight16Regular" :size="13" class="flex-none" :class="{ 'rotate-90': !folded.has(item.path) }" />
               <FileIcon :name="item.path" />

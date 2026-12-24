@@ -27,7 +27,7 @@ const props = defineProps<{
   load: (node: ExplorerNode) => Promise<void>
   refresh: () => Promise<void>
 }>()
-const emit = defineEmits<{ select: [key: string], keep: [path: string] }>()
+const emit = defineEmits<{ select: [key: string], openInTab: [path: string] }>()
 const ERROR_NOTICE_DURATION = 6000
 const { t } = useBuddyI18n(() => props.language)
 const expandedKeys = defineModel<string[]>('expandedKeys', { required: true })
@@ -61,17 +61,21 @@ onMounted(async () => {
   }
   catch { error.value = labels.value.failure }
 })
-const menuOptions = computed(() => [
-  { key: 'newFile', label: labels.value.newFile },
-  { key: 'newFolder', label: labels.value.newFolder },
-  { key: 'rename', label: labels.value.rename, disabled: !menu.value?.node },
-  { key: 'copy', label: labels.value.copy, disabled: !menu.value?.node },
-  { key: 'cut', label: labels.value.cut, disabled: !menu.value?.node },
-  { key: 'paste', label: labels.value.paste, disabled: !clipboard.value || !commands.canPaste(clipboard.value.target) },
-  { key: 'trash', label: labels.value.trash, disabled: !menu.value?.node },
-  { key: 'reveal', label: labels.value.reveal },
-  { key: 'refresh', label: labels.value.refresh },
-])
+const menuOptions = computed(() => {
+  const file = menu.value?.node?.kind === 'file'
+  return [
+    { key: 'preview', label: t('desktop.files.openInTab'), show: file },
+    { key: 'newFile', label: labels.value.newFile },
+    { key: 'newFolder', label: labels.value.newFolder },
+    { key: 'rename', label: labels.value.rename, disabled: !menu.value?.node },
+    { key: 'copy', label: labels.value.copy, disabled: !menu.value?.node },
+    { key: 'cut', label: labels.value.cut, disabled: !menu.value?.node },
+    { key: 'paste', label: labels.value.paste, disabled: !clipboard.value || !commands.canPaste(clipboard.value.target) },
+    { key: 'trash', label: labels.value.trash, disabled: !menu.value?.node },
+    { key: 'reveal', label: labels.value.reveal },
+    { key: 'refresh', label: labels.value.refresh },
+  ]
+})
 async function refreshRecovery() {
   const target = { ...props.target }
   try {
@@ -102,7 +106,10 @@ function contextmenu(node: ExplorerNode | null, event: MouseEvent) {
 function selectCommand(command: string) {
   const node = menu.value?.node ?? null
   menu.value = null
-  void commands.command(command, node)
+  if (command === 'preview' && node?.kind === 'file')
+    emit('openInTab', node.key)
+  else
+    void commands.command(command, node)
 }
 async function acknowledge(operation: SpaceFileOperation) {
   await props.api.acknowledgeFileOperation({ ...props.target, operationId: operation.operationId }).catch(() => error.value = labels.value.recoveryFailure)
@@ -139,7 +146,7 @@ async function acknowledge(operation: SpaceFileOperation) {
           </div>
         </Transition>
       </div>
-      <ExplorerTree v-model:expanded-keys="expandedKeys" :loading-keys="loadingKeys" :aria-busy="loadingKeys.has('')" :nodes="nodes" :selected-key="target.path || null" :reveal="reveal" :language="language" :load="load" @select="emit('select', $event)" @keep="emit('keep', $event)" @contextmenu="contextmenu" @command="commands.command" />
+      <ExplorerTree v-model:expanded-keys="expandedKeys" :loading-keys="loadingKeys" :aria-busy="loadingKeys.has('')" :nodes="nodes" :selected-key="target.path || null" :reveal="reveal" :language="language" :load="load" @select="emit('select', $event)" @contextmenu="contextmenu" @command="commands.command" />
     </div>
     <ExplorerRecovery v-if="recoveryOperations.length" :operations="recoveryOperations" :language="language" :busy="!!busy" @acknowledge="acknowledge" />
     <NDropdown :show="!!menu" :x="menuPosition.x" :y="menuPosition.y" :options="menuOptions" trigger="manual" placement="bottom-start" @select="selectCommand" @clickoutside="menu = null" />

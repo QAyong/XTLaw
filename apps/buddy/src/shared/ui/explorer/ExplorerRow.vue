@@ -12,13 +12,8 @@ const props = defineProps<{
   loading: boolean
   statusLabel?: string
 }>()
-const emit = defineEmits<{ activate: [], toggle: [], keep: [], contextmenu: [event: MouseEvent] }>()
+const emit = defineEmits<{ activate: [], toggle: [], contextmenu: [event: MouseEvent] }>()
 const showLoading = useDelayedLoading(() => props.loading)
-function keep() {
-  if (props.row.node.disabled || props.row.node.kind === 'directory')
-    return
-  emit('keep')
-}
 </script>
 
 <template>
@@ -28,7 +23,7 @@ function keep() {
     :aria-disabled="row.node.disabled || undefined" :aria-busy="loading || undefined"
     class="explorer-row" :class="{ 'is-selected': selected, 'is-focused': focused, 'is-disabled': row.node.disabled }"
     :style="{ paddingInlineStart: `${4 + (row.level - 1) * 12}px` }"
-    :data-path="row.key" @click="emit('activate')" @dblclick="keep" @contextmenu.prevent.stop="emit('contextmenu', $event)"
+    :data-path="row.key" @click="emit('activate')" @contextmenu.prevent.stop="emit('contextmenu', $event)"
   >
     <span v-for="level in row.level - 1" :key="level" aria-hidden="true" class="explorer-guide" :style="{ insetInlineStart: `${11 + (level - 1) * 12}px` }" />
     <span v-if="!desktopFileIconSnapshot.active?.document.hidesExplorerArrows" class="explorer-disclosure" aria-hidden="true" @click.stop="emit('toggle')">

@@ -184,7 +184,8 @@ test('markdown links open second-level tabs in one file manager and reuse docume
 
   await tree.locator('[data-path="specs/browse.md"]').click()
   await expect(preview.getByRole('heading', { name: 'Temporary' })).toBeVisible()
-  await expect(page.locator('[data-file-secondary-tabs]')).toHaveCount(0)
+  await expect.poll(openDocuments).toEqual(['specs/template.md', 'specs/browse.md'])
+  await expectSelectedDocument('specs/browse.md')
   await tree.locator('[data-path="specs/template.md"]').dblclick()
   await expect(preview.getByRole('heading', { name: 'Template' })).toBeVisible()
   await tree.locator('[data-path="specs/browse.md"]').click()
@@ -226,7 +227,16 @@ test('markdown links open second-level tabs in one file manager and reuse docume
   await expect(page.getByTestId('workbench-text-editor').locator('.view-lines')).toContainText('export const picker')
   await expectSelectedDocument('picker.ts')
   await expectSingleManager()
-  await expect.poll(openDocuments).toEqual(['specs/template.md', 'specs/0001-jobnet-picker/spec.md', 'specs/计划 A.md', 'picker.ts'])
+  const managerDocuments = ['specs/template.md', 'specs/0001-jobnet-picker/spec.md', 'specs/计划 A.md', 'picker.ts']
+  await expect.poll(openDocuments).toEqual(managerDocuments)
+
+  await tree.locator('[data-path="specs/browse.md"]').click({ button: 'right' })
+  await page.locator('.n-dropdown-menu:visible').getByText('在新标签页中预览', { exact: true }).click()
+  await expect(files).toHaveCount(2)
+  await expect(preview.getByRole('heading', { name: 'Temporary' })).toBeVisible()
+  await page.locator(`[data-resource-tab="${original}"]`).getByRole('tab').click()
+  await expectSelectedDocument('picker.ts')
+  await expect.poll(openDocuments).toEqual(managerDocuments)
   expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
 })
 

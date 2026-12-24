@@ -4,7 +4,6 @@ import type { DesktopShellBindings } from '../shell/desktopShellBindings'
 import type { DesktopBrowserGuestSurfaceHost } from '@/platform/browser/browserGuestSurface'
 import { DEFAULT_DESKTOP_CHAT_PREFERENCES } from '@buddy-electron/shared/desktopApi'
 import { executionTargetSchema } from '@buddy-shared/executions/executionPresentationApi'
-import { fileTargetKey } from '@buddy-shared/spaces/spaceFileApi'
 import { useMessage } from 'naive-ui'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -242,7 +241,6 @@ const resources = useTaskResourcePanel({
   revealOpenOfficeDocument: workbench.revealOpenOfficeDocument,
   closeContextViews: workbench.closeContextViews,
   closeFileViews: workbench.closeFileViews,
-  isFileDirty: target => workbench.copies.dirty({ scheme: 'file', id: fileTargetKey(target), data: {} }),
   prepareContextMove: createContextMovePreparation(
     () => Object.values(workbench.controller.layout.views),
     extensionViews,
@@ -262,14 +260,6 @@ const resources = useTaskResourcePanel({
   onError: error => message.error(error ? resolveLocalChatErrorMessage(error, stores.applicationSettings.language.value) : translateBuddy(stores.applicationSettings.language.value, 'desktop.context.controlFailed')),
   onInvalidFileLink: () => message.error(translateBuddy(stores.applicationSettings.language.value, 'desktop.fileLink.unavailable')),
 })
-onScopeDispose(workbench.copies.onDidChangeDirty(({ copy }) => {
-  if (!copy.dirty || copy.resource.scheme !== 'file')
-    return
-  for (const tab of resources.allTabs.value) {
-    if (tab.kind === 'files' && tab.previewPath && fileTargetKey({ ...tab.target, path: tab.previewPath }) === copy.resource.id)
-      resources.keepDocument(tab.id, tab.previewPath)
-  }
-}).dispose)
 onScopeDispose(registerResourceContributions(workbench.controller.registry, () => resources, () => stores.applicationSettings.language.value))
 provideExecutionEnvironment({
   api: api.localChat.executions,

@@ -67,21 +67,18 @@ it('cycles files, distinguishes duplicate names and targets the right-clicked do
   }
 })
 
-it('marks the preview tab italic, pins it on double-click or keep-open, and keeps single-click selection only', async () => {
+it('selects on single or double click without preview styling or keep action', async () => {
   const root = document.createElement('div')
   document.body.append(root)
   const documents = ['a.md', 'b.md']
-  const previewPath = shallowRef<string | undefined>('b.md')
-  const language = shallowRef<'zh-CN' | 'en-US'>('zh-CN')
   const onSelect = vi.fn()
-  const onKeep = vi.fn()
+  const onClose = vi.fn()
   const app = createApp({ render: () => h(DesktopFileTabs, {
     documents,
     active: 'a.md',
-    previewPath: previewPath.value,
-    language: language.value,
+    language: 'zh-CN',
     onSelect,
-    onKeep,
+    onClose,
   }) })
   const openMenu = async (index: number) => {
     root.querySelectorAll<HTMLElement>('[data-file-tab]')[index]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
@@ -91,50 +88,30 @@ it('marks the preview tab italic, pins it on double-click or keep-open, and keep
     app.mount(root)
     const tabs = () => root.querySelectorAll<HTMLElement>('[data-file-tab]')
     expect(tabs()[0]!.classList.contains('is-preview')).toBe(false)
-    expect(tabs()[1]!.classList.contains('is-preview')).toBe(true)
+    expect(tabs()[1]!.classList.contains('is-preview')).toBe(false)
 
     await openMenu(0)
     expect(root.querySelector('[data-action="keep"]')).toBeNull()
-
-    await openMenu(1)
-    const keepItem = root.querySelector<HTMLButtonElement>('[data-action="keep"]')
-    expect(keepItem?.textContent).toBe('保持打开')
-    keepItem!.click()
-    await nextTick()
-    expect(onKeep).toHaveBeenLastCalledWith('b.md')
-    expect(onKeep).toHaveBeenCalledTimes(1)
-    expect(root.querySelector('[data-menu="false"]')).not.toBeNull()
-
-    language.value = 'en-US'
-    await openMenu(1)
-    expect(root.querySelector('[data-action="keep"]')?.textContent).toBe('Keep Open')
+    expect(root.querySelector('[data-action="openInTab"]')).not.toBeNull()
     root.querySelector<HTMLButtonElement>('[data-action="close"]')!.click()
     await nextTick()
+    expect(onClose).toHaveBeenCalledWith(['a.md'])
 
     tabs()[1]!.querySelector<HTMLButtonElement>('[role="tab"]')!.click()
     await nextTick()
     expect(onSelect).toHaveBeenLastCalledWith('b.md')
     expect(onSelect).toHaveBeenCalledTimes(1)
-    expect(onKeep).toHaveBeenCalledTimes(1)
-
-    tabs()[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    expect(onKeep).toHaveBeenCalledTimes(1)
 
     onSelect.mockClear()
+    const secondTabButton = tabs()[1]!.querySelector<HTMLButtonElement>('[role="tab"]')!
+    secondTabButton.click()
+    secondTabButton.click()
     tabs()[1]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    expect(onKeep).toHaveBeenLastCalledWith('b.md')
-    expect(onKeep).toHaveBeenCalledTimes(2)
-    expect(onSelect).not.toHaveBeenCalled()
-
-    previewPath.value = 'a.md'
     await nextTick()
-    expect(tabs()[0]!.classList.contains('is-preview')).toBe(true)
-    expect(tabs()[1]!.classList.contains('is-preview')).toBe(false)
-
-    previewPath.value = undefined
-    await nextTick()
-    expect(tabs()[0]!.classList.contains('is-preview')).toBe(false)
-    await openMenu(0)
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect).toHaveBeenLastCalledWith('b.md')
+    expect(Array.from(tabs()).every(tab => !tab.classList.contains('is-preview'))).toBe(true)
+    await openMenu(1)
     expect(root.querySelector('[data-action="keep"]')).toBeNull()
   }
   finally {

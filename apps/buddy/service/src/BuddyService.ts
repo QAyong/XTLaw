@@ -246,7 +246,9 @@ import { createWorkspaceRepository } from './storage/workspaceRepository'
 import { resolveTaskTerminalDirectory } from './terminal/resolveTaskTerminalDirectory'
 import { registerUsageRpc } from './usage/registerUsageRpc'
 import { UsageService } from './usage/UsageService'
+import { nativeSearchFamily } from './web/NativeWebSearch'
 import { observeWebDiagnostics, observeWebHostDiagnostics } from './web/observeWebDiagnostics'
+import { resolveWebSearchModel } from './web/resolveWebSearchModel'
 import { WebCapabilityService } from './web/WebCapabilityService'
 import { WebHostClient } from './web/WebHostClient'
 import { registerWebSettingsRpc, WebSettingsService } from './web/WebSettingsService'
@@ -837,7 +839,7 @@ export async function startBuddyService(
     }, ['runtime.buddies', 'runtime.connectors'])
     const browserHost = new BrowserHostClient(options.rpc)
     const webSettings = await host.start('runtime.web_settings', ({ defer }) => {
-      const service = new WebSettingsService(workspace, options.rpc)
+      const service = new WebSettingsService(workspace, options.rpc, async selection => nativeSearchFamily(await resolveWebSearchModel(executionModels, selection)) !== null)
       const notifications = service.onDidChange(change => options.rpc.notify(webSettingsChanged.method, { operationId: change.operationId, revision: change.revision }))
       const diagnostics = service.onDidChange(change => record({ event: `web.settings.${change.kind.replaceAll('-', '_')}`, level: change.kind === 'credential-failed' ? 'warn' : 'info', operationId: change.operationId, revision: change.revision }))
       defer(async () => {
@@ -859,6 +861,7 @@ export async function startBuddyService(
     const webService = await host.start('runtime.web', ({ defer }) => {
       const service = new WebCapabilityService({
         host: webHost,
+        resolveSearchModel: selection => resolveWebSearchModel(executionModels, selection),
         models: executionModels.getRuntime(),
         paths,
         settings: webSettings,

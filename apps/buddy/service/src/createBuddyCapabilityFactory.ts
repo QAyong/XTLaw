@@ -124,7 +124,14 @@ export function createBuddyCapabilityFactory(
           ? (owner, lookupOnly) => services.presentBrowser({ conversationId: context.conversationId, ...owner, lookupOnly })
           : undefined,
       }),
-      createWebCapability({ authorizeNetwork: context.authorizeNetwork, service: services.webService, conversationId: context.conversationId }),
+      createWebCapability({
+        authorizeNetwork: context.authorizeNetwork,
+        service: services.webService,
+        conversationId: context.conversationId,
+        getRunId: context.getRunId,
+        canUseTools: context.canUseTools,
+        toolResults: context.webResults,
+      }),
       createImageCapability(context, services, imageReferences),
       createImageReferenceCapability(imageReferences),
       createImageTransformCapability({ ...context, service: services.imageTransformService }),

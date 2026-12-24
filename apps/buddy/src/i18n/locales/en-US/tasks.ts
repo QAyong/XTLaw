@@ -354,7 +354,6 @@ export default {
   'desktop.files.contentHint': 'Search saved UTF-8 text files up to 1 MiB each. Use file names for Word and PDF documents.',
   'desktop.files.limited': 'Showing partial results. Narrow your search.',
   'desktop.files.none': 'No matching results',
-  'desktop.files.closeAll': 'Close All',
   'desktop.files.openInTab': 'Preview in New Tab',
   'desktop.context.directoryPrimary': 'Primary',
   'desktop.context.directoryAdditional': 'Additional',

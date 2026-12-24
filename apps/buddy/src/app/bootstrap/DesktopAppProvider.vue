@@ -240,7 +240,6 @@ const resources = useTaskResourcePanel({
   },
   revealOpenOfficeDocument: workbench.revealOpenOfficeDocument,
   closeContextViews: workbench.closeContextViews,
-  closeFileViews: workbench.closeFileViews,
   prepareContextMove: createContextMovePreparation(
     () => Object.values(workbench.controller.layout.views),
     extensionViews,

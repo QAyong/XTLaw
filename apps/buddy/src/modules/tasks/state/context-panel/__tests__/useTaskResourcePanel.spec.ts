@@ -260,7 +260,7 @@ describe('resource panel operations', () => {
     await nextTick()
     await f.panel.openDocumentLink(tab.id, tab.target, 'notes/说明%20%231.md')
     const linked = f.panel.activeTab.value
-    expect(linked).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' }, documents: ['report.md', 'notes/说明 #1.md'] })
+    expect(linked).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/说明 #1.md' } })
     expect(f.panel.allTabs.value).toHaveLength(1)
   })
 
@@ -275,7 +275,7 @@ describe('resource panel operations', () => {
     f.activeConversationId.value = 'other'
     await nextTick()
     await f.panel.openDocumentLink(tab.id, tab.target, 'notes/next.md#L4')
-    expect(f.panel.activeTab.value).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/next.md' }, documents: ['report.md', 'notes/next.md'], source, linkPosition: { lineNumber: 4, column: 1 } })
+    expect(f.panel.activeTab.value).toMatchObject({ id: tab.id, kind: 'files', target: { conversationId: 'conversation', root: '/workspace', path: 'notes/next.md' }, source, linkPosition: { lineNumber: 4, column: 1 } })
     expect(f.panel.allTabs.value).toHaveLength(1)
   })
 

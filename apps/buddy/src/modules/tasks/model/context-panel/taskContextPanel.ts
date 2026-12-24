@@ -48,9 +48,10 @@ export interface TaskBrowserContextTab extends ContextTabSource {
 export interface TaskFilesContextTab extends ContextTabSource {
   id: string
   kind: 'files'
+  // The single current file relative to this tab's binding, or '' when only the tree is shown.
   target: FileTarget
-  // Relative to this tab's binding; older snapshots only have target.path.
-  documents?: readonly string[]
+  // A separate file tab opened from a file manager; ordinary opens never reuse it as a manager.
+  standalone?: boolean
   linkPosition?: { lineNumber: number, column: number, length?: number }
   rootName: string
   // Where "locate" points in the tree; selecting a file clears it.

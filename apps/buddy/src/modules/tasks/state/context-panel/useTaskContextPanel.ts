@@ -10,7 +10,7 @@ import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
 import { isGrantFileTarget, sameFileDirectory, sameFileTarget, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
 import { computed, readonly, watch } from 'vue'
 import { useContextPanelControl } from '@/platform/desktop/useContextPanelControl'
-import { documentPaths, mapDocuments, openDocument, validDocumentPath } from '../../model/context-panel/fileDocuments'
+import { mapDocuments, openDocument, validDocumentPath } from '../../model/context-panel/fileDocuments'
 import { readContextSelection, readContextTab } from '../../model/context-panel/readContextTab'
 import { agentBrowserTab, browserTabId, contextTabSource, spaceTaskBrowserTab, taskContextPanelScope } from '../../model/context-panel/taskContextPanel'
 import { resolveChatToolDirectoryTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
@@ -225,7 +225,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     }, targetGroup)
   }
 
-  // Locating a folder clears the preview, not the other documents in this root.
+  // Locating a folder clears the current preview and shows the folder in the tree.
   function locateFile(target: FileTarget, kind: 'file' | 'directory', source?: ContextPanelSource, linkPosition?: TaskFilesContextTab['linkPosition']) {
     let root: string
     if (isGrantFileTarget(target)) {
@@ -246,7 +246,6 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
       kind: 'files',
       rootName: rootNameOf(root),
       target: opened,
-      documents: existing ? openDocument(existing, opened.path).documents : undefined,
       linkPosition,
       treeTarget: { path: target.path, kind },
       tree: { visible: true, token: crypto.randomUUID() },
@@ -268,8 +267,8 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
       return
     const target = { ...owner.target, path }
     const existing = store.resources.value.find((tab): tab is TaskFilesContextTab => tab.kind === 'files'
-      && tab.id !== tabId && tab.scope === owner.scope && sameFileTarget(tab.target, target))
-    const tab = existing ?? { ...newFilesTab(owner.rootName, target), scope: owner.scope, source: owner.source, tree: { visible: false, token: crypto.randomUUID() } }
+      && tab.standalone === true && tab.id !== tabId && tab.scope === owner.scope && sameFileTarget(tab.target, target))
+    const tab = existing ?? { ...newFilesTab(owner.rootName, target), scope: owner.scope, source: owner.source, standalone: true, tree: { visible: false, token: crypto.randomUUID() } }
     openTab(tab, store.groupOf(tabId))
   }
 
@@ -321,7 +320,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     const tree = treeVisible === undefined ? undefined : { visible: treeVisible, token: crypto.randomUUID() }
     const existing = link
       ? store.resources.value.find((item): item is TaskFilesContextTab => item.kind === 'files'
-        && item.scope === link.scope && sameFileTarget(item.target, target))
+        && !item.standalone && item.scope === link.scope && sameFileTarget(item.target, target))
       : findFilesTab(target, source, true)
     if (existing) {
       const selected = existing.target.path === target.path ? existing : openDocument(existing, target.path)
@@ -368,15 +367,14 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     const scopes = fileTabScopes(target, source, exact)
     const found = store.tabs.value.filter((tab): tab is TaskFilesContextTab =>
       tab.kind === 'files'
+      && !tab.standalone
       && scopes.has(tab.scope)
       && sameFileDirectory(tab.target, target)
-      && (!exact || documentPaths(tab).includes(target.path)))
+      && (!exact || tab.target.path === target.path))
     const empty = preferEmpty ? found.filter(tab => tab.target.path === '') : []
     const candidates = empty.length ? empty : found
     const activeId = store.activeTab.value?.id
-    const visible = exact ? candidates.filter(tab => tab.target.path === target.path) : []
-    const matches = visible.length ? visible : candidates
-    return matches.find(tab => tab.id === activeId) ?? matches.find(tab => tab.scope !== 'independent') ?? matches[0]
+    return candidates.find(tab => tab.id === activeId) ?? candidates.find(tab => tab.scope !== 'independent') ?? candidates[0]
   }
 
   function newFilesTab(rootName: string, target: FileTarget, source?: ContextPanelSource): TaskFilesContextTab {

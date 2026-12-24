@@ -377,21 +377,6 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       await Promise.all(opening.map(entry => entry.result))
     return (await controller.closeMany(contextViews(tabIds), signal, windowId)).committed
   }
-  async function closeFileViews(tabId: string, paths: readonly string[], windowId: string): Promise<boolean> {
-    const opening = [...openingFiles.values()].filter(entry => entry.tabId === tabId)
-    if (opening.length)
-      await Promise.all(opening.map(entry => entry.result))
-    const tab = options.resources().allTabs.value.find(item => item.id === tabId)
-    if (tab?.kind !== 'files')
-      return false
-    const wanted = new Set(paths.map(path => fileTargetKey({ ...tab.target, path })))
-    const ids = Object.values(controller.layout.views)
-      .filter(view => view.state.contextTabId === tabId && ['file', 'file-preview'].includes(view.resource.scheme) && wanted.has(view.resource.id))
-      .map(view => view.id)
-    if (!ids.length)
-      return true
-    return (await controller.closeMany(ids, undefined, windowId)).committed
-  }
 
   async function discardUnavailableTaskViews(): Promise<void> {
     const taskIds = new Set(Object.values(controller.layout.views)
@@ -525,8 +510,6 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       const tab = options.resources().focusedTab.value
       if (!tab)
         return
-      if (tab.kind === 'files' && tab.target.path)
-        return options.resources().closeDocuments(tab.id, [tab.target.path])
       return options.resources().closeTab(tab.id)
     } })
   })
@@ -723,7 +706,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     const provider = options.fileOpening?.resolve(target.path, 'standalone').provider
     return revealOpenOfficeDocument(controller, options.resources(), target, { provider, source })
   }
-  return { taskWindows, revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextViews, closeFileViews, readingPositions, discardTask, prepareTaskDeletion, activeViewId: activity.viewId, activeTask, readableTask: activity.readable, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, revealTask, openRecoveredDraft, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
+  return { taskWindows, revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextViews, readingPositions, discardTask, prepareTaskDeletion, activeViewId: activity.viewId, activeTask, readableTask: activity.readable, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, revealTask, openRecoveredDraft, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
     return initialized.value
   }, get navigationVersion() {
     return navigation.version

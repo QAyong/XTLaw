@@ -6,37 +6,59 @@ import type { SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 
 import { describe, expect, it } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
+import { mapDocuments, openDocument } from '@/modules/tasks/model/context-panel/fileDocuments'
 import { readContextTab } from '@/modules/tasks/model/context-panel/readContextTab'
 import { useTaskContextPanel } from '../useTaskContextPanel'
 import { contextPanelFixture, createTaskPanel } from './contextPanelFixture'
 
 describe('useTaskContextPanel', () => {
-  it('keeps ordered documents across search, folder moves, independent opens and restore', () => {
+  it('keeps only the current file across selection, moves, snapshot restore and path mapping', () => {
     const space = fileSpace()
     const options = { spaces: shallowRef([space]), activeSpace: shallowRef(space) }
     const panel = createTaskPanel(options)
     panel.openFiles(space.id)
     const id = panel.activeTab.value!.id
     panel.selectFile(id, 'src/a.md')
-    panel.selectFile(id, 'other/a.md')
     panel.selectFile(id, 'src/b.ts', { lineNumber: 4, column: 3, length: 5 })
-    expect(panel.activeTab.value).toMatchObject({ documents: ['src/a.md', 'other/a.md', 'src/b.ts'], linkPosition: { lineNumber: 4, column: 3, length: 5 } })
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'src/b.ts' }, linkPosition: { lineNumber: 4, column: 3, length: 5 } })
+    expect(panel.activeTab.value).not.toHaveProperty('documents')
     panel.mapFileDocuments(id, path => path.replace(/^src\//, 'lib/'))
-    panel.selectFile(id, 'lib/a.md')
+    expect(panel.activeTab.value).toMatchObject({ target: { path: 'lib/b.ts' }, linkPosition: undefined })
     const restored = createTaskPanel(options)
-    restored.restoreSnapshot(JSON.parse(JSON.stringify(panel.snapshot())))
-    expect(restored.activeTab.value).toMatchObject({ id, documents: ['lib/a.md', 'other/a.md', 'lib/b.ts'], target: { path: 'lib/a.md' } })
-    restored.openFileInTab(id, 'lib/b.ts')
-    const separate = restored.activeTab.value!.id
-    expect(separate).not.toBe(id)
-    restored.openFileInTab(id, 'lib/b.ts')
-    expect(restored.activeTab.value?.id).toBe(separate)
-    expect(restored.allTabs.value).toHaveLength(2)
+    restored.restoreSnapshot(JSON.parse(JSON.stringify({
+      ...panel.snapshot(),
+      tabs: [{ ...panel.activeTab.value, documents: ['lib/a.md', 'lib/b.ts'] }],
+    })))
+    expect(restored.activeTab.value).toMatchObject({ id, target: { path: 'lib/b.ts' } })
+    expect(restored.activeTab.value).not.toHaveProperty('documents')
     restored.mapFileDocuments(id, path => path.startsWith('lib/') ? '' : path)
-    expect(restored.allTabs.value.find(tab => tab.id === id)).toMatchObject({ documents: ['other/a.md'], target: { path: 'other/a.md' } })
+    expect(restored.allTabs.value.find(tab => tab.id === id)).toMatchObject({ target: { path: '' }, tree: { visible: true } })
   })
 
-  it('opens an unselected tree file separately without changing the manager or duplicating tabs', () => {
+  it('maps only the current file, tree target and expanded folder', () => {
+    const tab = {
+      id: 'files:map',
+      kind: 'files' as const,
+      scope: 'workspace' as const,
+      rootName: 'root',
+      target: { spaceId: 'space', directoryId: 'dir', revision: 1, path: 'src/a.md' },
+      treeTarget: { path: 'src', kind: 'directory' as const },
+      expand: { path: 'src/nested', token: 't' },
+      linkPosition: { lineNumber: 2, column: 1 },
+    }
+    const mapped = mapDocuments(tab, path => path.replace(/^src$/, 'lib').replace(/^src\//, 'lib/'))
+    expect(mapped).toMatchObject({
+      target: { path: 'lib/a.md' },
+      treeTarget: { path: 'lib', kind: 'directory' },
+      expand: { path: 'lib/nested', token: 't' },
+      linkPosition: undefined,
+    })
+    expect(mapDocuments(tab, path => path)).toBe(tab)
+    expect(openDocument(tab, '../bad')).toBe(tab)
+    expect(openDocument(tab, '')).toMatchObject({ target: { path: '' }, treeTarget: undefined })
+  })
+
+  it('opens an unselected tree file separately without changing the manager or duplicating standalone tabs', () => {
     const space = fileSpace()
     const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space) })
     panel.openFiles(space.id)
@@ -45,28 +67,77 @@ describe('useTaskContextPanel', () => {
     panel.openFileInTab(id, '../outside.md')
     expect(panel.allTabs.value).toHaveLength(1)
     panel.openFileInTab(id, 'folder/b.md')
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'folder/b.md' }, tree: { visible: false } })
-    expect(panel.allTabs.value.find(tab => tab.id === id)).toMatchObject({ documents: ['a.md'], target: { path: 'a.md' } })
+    const standalone = panel.activeTab.value!
+    expect(standalone).toMatchObject({ target: { path: 'folder/b.md' }, standalone: true, tree: { visible: false } })
+    expect(standalone.id).not.toBe(id)
+    expect(panel.allTabs.value.find(tab => tab.id === id)).toMatchObject({ target: { path: 'a.md' } })
+    expect(panel.allTabs.value.find(tab => tab.id === id)).not.toHaveProperty('standalone')
     panel.openFileInTab(id, 'folder/b.md')
+    expect(panel.activeTab.value?.id).toBe(standalone.id)
     expect(panel.allTabs.value).toHaveLength(2)
   })
 
-  it('activates a background document when a card opens it without duplicating the manager', () => {
+  it('only reuses standalone tabs for openFileInTab and never treats them as managers', () => {
+    const space = fileSpace()
+    const options = { spaces: shallowRef([space]), activeSpace: shallowRef(space), activeConversationId: shallowRef('a') }
+    const panel = createTaskPanel(options)
+    const source = { conversationId: 'a', runId: 'run' }
+    panel.openFiles(space.id)
+    const managerId = panel.activeTab.value!.id
+    panel.selectFile(managerId, 'a.md')
+    panel.openFileInTab(managerId, 'folder/b.md')
+    const standalone = panel.activeTab.value!
+
+    // A normal card preview of the same file opens its own non-standalone tab instead of taking over the standalone tab.
+    panel.previewFile('/workspace/folder/b.md', source, true)
+    const cardTab = panel.activeTab.value!
+    expect(cardTab.id).not.toBe(standalone.id)
+    expect(cardTab).toMatchObject({ target: { path: 'folder/b.md' } })
+    expect(cardTab).not.toHaveProperty('standalone')
+
+    // openFileInTab only reuses the standalone tab, not the ordinary card tab showing the same path.
+    panel.openFileInTab(managerId, 'folder/b.md')
+    expect(panel.activeTab.value?.id).toBe(standalone.id)
+    expect(panel.allTabs.value).toHaveLength(3)
+
+    // Directory and locate operations leave standalone tabs untouched.
+    panel.openDirectory('/workspace/folder', source)
+    panel.locateFile({ spaceId: space.id, directoryId: space.primaryDirectory!.id, revision: 1, path: 'folder/b.md' }, 'file', source)
+    expect(panel.allTabs.value.find(tab => tab.id === standalone.id)).toMatchObject({
+      standalone: true,
+      target: { path: 'folder/b.md' },
+      tree: { visible: false },
+    })
+
+    const restored = createTaskPanel(options)
+    restored.restoreSnapshot(JSON.parse(JSON.stringify(panel.snapshot())))
+    expect(restored.allTabs.value.find(tab => tab.id === standalone.id)).toMatchObject({ standalone: true, target: { path: 'folder/b.md' } })
+    restored.openFileInTab(managerId, 'folder/b.md')
+    expect(restored.activeTab.value?.id).toBe(standalone.id)
+    expect(restored.allTabs.value).toHaveLength(3)
+  })
+
+  it('reuses a manager showing the same file without changing its current file for another card file', () => {
     const space = fileSpace()
     const panel = createTaskPanel({ spaces: shallowRef([space]), activeSpace: shallowRef(space), activeConversationId: shallowRef('a') })
     panel.openFiles(space.id)
     const id = panel.activeTab.value!.id
     panel.selectFile(id, 'a.md')
-    panel.selectFile(id, 'b.md')
     panel.previewFile('/workspace/a.md', { conversationId: 'a', runId: 'run' }, false)
     expect(panel.allTabs.value).toHaveLength(1)
-    expect(panel.activeTab.value).toMatchObject({ id, documents: ['a.md', 'b.md'], target: { path: 'a.md' } })
+    expect(panel.activeTab.value).toMatchObject({ id, target: { path: 'a.md' } })
+    panel.selectFile(id, 'b.md')
+    panel.previewFile('/workspace/a.md', { conversationId: 'a', runId: 'run' }, false)
+    expect(panel.allTabs.value).toHaveLength(2)
+    expect(panel.allTabs.value.find(tab => tab.id === id)).toMatchObject({ target: { path: 'b.md' } })
   })
 
-  it('restores old grant tabs and filters invalid or duplicate child paths', () => {
+  it('restores old grant tabs keeping the current path and drops documents while preserving standalone', () => {
     const tab = { id: 'files:g', kind: 'files', scope: 'independent', rootName: 'out', target: { root: '/out', path: 'source.md', conversationId: 'owner' } }
     expect(readContextTab(tab)).toEqual(tab)
-    expect(readContextTab({ ...tab, documents: ['a.md', '../x', '/private', 'a.md', 'C:/x', ''] })).toMatchObject({ documents: ['a.md', 'source.md'] })
+    expect(readContextTab({ ...tab, documents: ['a.md', '../x', '/private', 'a.md', 'C:/x', ''] })).toEqual(tab)
+    const standalone = { ...tab, standalone: true }
+    expect(readContextTab({ ...standalone, documents: ['a.md', 'source.md'] })).toEqual(standalone)
   })
 
   it('reuses a bound file tab for explicit file and directory locations without opening directories as files', () => {

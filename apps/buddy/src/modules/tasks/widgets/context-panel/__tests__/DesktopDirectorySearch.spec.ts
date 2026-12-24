@@ -31,7 +31,7 @@ vi.mock('naive-ui', async (original) => {
   }) }
 })
 
-it('opens directory search from a folded tree, navigates a text match and switches to file names', async () => {
+it('opens directory search from a folded tree, replaces the current file and keeps tree open-in-tab', async () => {
   const root = document.createElement('div')
   document.body.append(root)
   const tab = shallowRef<TaskFilesContextTab>({ id: 'files:1', kind: 'files', scope: 'independent', rootName: 'docs', tree: { visible: false, token: 't' }, target: { root: '/docs', conversationId: 'original', path: 'a.md' } })
@@ -39,34 +39,38 @@ it('opens directory search from a folded tree, navigates a text match and switch
     ? { path: '合同.docx' }
     : { path: '材料/b.md', line: 9, column: 4, length: 2, offset: 3, text: '甲乙方合同' }] }))
   const files = { searchDirectory, listDirectory: async () => ({ entries: [], nextCursor: null }), onFilesChanged: () => () => {} } as unknown as WorkspaceFilesApi
-  const onSelect = vi.fn()
+  const selectFile = vi.fn()
   const openFileInTab = vi.fn()
   const app = createApp({
     setup() {
       const filePreview = useWorkspaceFilePreview(tab, files, () => true)
-      return () => h(DesktopFilesContextSurface, { tab: tab.value, filePreview, files, language: 'zh-CN', onSelect, openFileInTab })
+      return () => h(DesktopFilesContextSurface, {
+        tab: tab.value,
+        filePreview,
+        files,
+        language: 'zh-CN',
+        onSelect: (id: string, path: string, position?: TaskFilesContextTab['linkPosition']) => {
+          selectFile(id, path, position)
+          tab.value = { ...tab.value, target: { ...tab.value.target, path }, linkPosition: position }
+        },
+        openFileInTab,
+      })
     },
   })
   try {
     app.mount(root)
-    const bar = () => root.querySelector('[data-file-secondary-tabs]')
-    expect(bar()).toBeNull()
+    expect(root.querySelector('[data-file-secondary-tabs]')).toBeNull()
     expect(root.querySelector('button[aria-label="保持打开"]')).toBeNull()
-    tab.value = { ...tab.value, documents: ['a.md', 'b.md'] }
-    await nextTick()
-    expect(bar()?.querySelectorAll('[data-file-tab]')).toHaveLength(2)
-    expect(root.querySelector('.is-preview')).toBeNull()
-    tab.value = { ...tab.value, documents: ['a.md'] }
-    await nextTick()
-    expect(bar()).toBeNull()
 
     tab.value = { ...tab.value, tree: { visible: true, token: 'tree-1' } }
     await nextTick()
     root.querySelector<HTMLButtonElement>('[data-explorer-open]')!.click()
-    expect(onSelect).toHaveBeenCalledWith('files:1', 'readme.md')
+    expect(selectFile).toHaveBeenCalledWith('files:1', 'readme.md', undefined)
+    expect(tab.value.target.path).toBe('readme.md')
     root.querySelector<HTMLButtonElement>('[data-explorer-tab]')!.click()
     expect(openFileInTab).toHaveBeenCalledWith('files:1', 'assets/logo.png')
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(selectFile).toHaveBeenCalledTimes(1)
+    expect(tab.value.target.path).toBe('readme.md')
 
     root.querySelector<HTMLButtonElement>('button[aria-label="搜索目录"]')!.click()
     await nextTick()
@@ -76,16 +80,19 @@ it('opens directory search from a folded tree, navigates a text match and switch
     input.dispatchEvent(new Event('input'))
     await vi.waitFor(() => expect(root.querySelector('mark')?.textContent).toBe('合同'))
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
-    expect(onSelect).toHaveBeenCalledWith('files:1', '材料/b.md', { lineNumber: 9, column: 4, length: 2 })
+    expect(selectFile).toHaveBeenLastCalledWith('files:1', '材料/b.md', { lineNumber: 9, column: 4, length: 2 })
+    expect(tab.value.target.path).toBe('材料/b.md')
     root.querySelector<HTMLButtonElement>('button[aria-label="搜索文件名"]')!.click()
     await vi.waitFor(() => expect(root.querySelector('[data-result-path="合同.docx"]')).not.toBeNull())
-    onSelect.mockClear()
+    selectFile.mockClear()
     const resultButton = root.querySelector<HTMLButtonElement>('[data-result-path="合同.docx"]')!
     resultButton.click()
     resultButton.click()
     resultButton.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    expect(onSelect).toHaveBeenCalledTimes(2)
-    expect(onSelect).toHaveBeenLastCalledWith('files:1', '合同.docx', undefined)
+    expect(selectFile).toHaveBeenCalledTimes(2)
+    expect(selectFile).toHaveBeenLastCalledWith('files:1', '合同.docx', undefined)
+    expect(tab.value.target.path).toBe('合同.docx')
+    expect(root.querySelector('[data-file-secondary-tabs]')).toBeNull()
     expect(searchDirectory).toHaveBeenLastCalledWith(expect.objectContaining({ root: '/docs', conversationId: 'original', path: '', names: true }))
   }
   finally {

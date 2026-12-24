@@ -49,39 +49,26 @@ function manualBrowser(panel: ReturnType<typeof useTaskResourcePanel>) {
   return tab
 }
 
-describe('closing file documents', () => {
-  it('waits for unsaved changes and never closes sibling files on cancel or overlapping requests', async () => {
-    const gate = deferred<boolean>()
-    const calls: unknown[] = []
-    const { panel } = fixture({ closeFileViews: async (id, paths, group) => {
-      calls.push([id, paths, group])
-      return gate.promise
-    } })
-    panel.openGrantedFile({ conversationId: 'task-a', root: '/out', path: 'a.md' }, undefined, true)
-    const id = panel.activeTab.value!.id
-    panel.selectFile(id, 'b.md')
-    const pending = panel.closeDocuments(id, ['a.md', 'a.md', 'missing.md'])
-    expect(await panel.closeDocuments(id, ['b.md'])).toBe(false)
-    expect(await panel.closeTab(id)).toBe(false)
-    gate.resolve(false)
-    expect(await pending).toBe(false)
-    expect(calls).toEqual([[id, ['a.md'], 'main']])
-    expect(panel.activeTab.value).toMatchObject({ documents: ['a.md', 'b.md'], target: { path: 'b.md' } })
-  })
-
-  it('selects the next document, falls back to the left and keeps the empty manager open', async () => {
-    const { panel } = fixture({ closeFileViews: async () => true })
+describe('switching the file manager document', () => {
+  it('keeps the current file if the unsaved changes prompt is cancelled', async () => {
+    const { panel } = fixture({ closeContextViews: async () => false })
     panel.openGrantedFile({ conversationId: 'task-a', root: '/out', path: 'a.md' }, undefined, false)
     const id = panel.activeTab.value!.id
-    panel.selectFile(id, 'b.md')
-    panel.selectFile(id, 'c.md')
-    panel.selectFile(id, 'b.md', { lineNumber: 8, column: 2 })
-    expect(await panel.closeDocuments(id, ['b.md'])).toBe(true)
-    expect(panel.activeTab.value).toMatchObject({ documents: ['a.md', 'c.md'], target: { path: 'c.md' }, linkPosition: undefined })
-    await panel.closeDocuments(id, ['c.md'])
-    expect(panel.activeTab.value).toMatchObject({ target: { path: 'a.md' } })
-    await panel.closeDocuments(id, ['a.md'])
-    expect(panel.activeTab.value).toMatchObject({ id, documents: [], target: { path: '' }, tree: { visible: true } })
+    await panel.selectFile(id, 'b.md')
+    expect(panel.activeTab.value).toMatchObject({ id, target: { path: 'a.md' } })
+  })
+
+  it('uses the latest selection after a pending close', async () => {
+    const gate = deferred<boolean>()
+    const { panel } = fixture({ closeContextViews: () => gate.promise })
+    panel.openGrantedFile({ conversationId: 'task-a', root: '/out', path: 'a.md' }, undefined, false)
+    const id = panel.activeTab.value!.id
+    const pending = panel.selectFile(id, 'b.md')
+    void panel.selectFile(id, 'c.md')
+    expect(await panel.closeTab(id)).toBe(false)
+    gate.resolve(true)
+    await pending
+    expect(panel.activeTab.value).toMatchObject({ id, target: { path: 'c.md' } })
     expect(panel.allTabs.value).toHaveLength(1)
   })
 })

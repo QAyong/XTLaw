@@ -10,55 +10,25 @@ import { WorkspaceExplorer } from '@/modules/files/ui'
 import DesktopContextSplit from '@/shared/ui/files/DesktopContextSplit.vue'
 import DesktopFileToolbar from '@/shared/ui/files/DesktopFileToolbar.vue'
 import WorkbenchPanelContent from '@/workbench/browser/WorkbenchPanelContent.vue'
-import { documentPaths } from '../../model/context-panel/fileDocuments'
 import DesktopDirectorySearch from './DesktopDirectorySearch.vue'
-import DesktopFileTabs from './DesktopFileTabs.vue'
 
 const props = defineProps<{
   tab: TaskFilesContextTab | null
   files: WorkspaceFilesApi
   filePreview: ReturnType<typeof useWorkspaceFilePreview>
   language: BuddyLocale
-  dirtyPaths?: ReadonlySet<string>
-  closeDocuments?: (tabId: string, paths: readonly string[]) => Promise<boolean>
   openFileInTab?: (tabId: string, path: string) => void
 }>()
 const emit = defineEmits<{
   select: [id: string, path: string, position?: TaskFilesContextTab['linkPosition']]
-  copy: [tabId: string, path: string]
 }>()
 const { t } = useBuddyI18n(() => props.language)
 const fileTab = toRef(() => props.tab)
 const fileView = props.filePreview.current
 const searchRevision = shallowRef(0)
-const documents = computed(() => fileTab.value ? documentPaths(fileTab.value) : [])
-const closingDocuments = shallowRef(false)
-function selectDocument(path: string) {
-  if (fileTab.value)
-    emit('select', fileTab.value.id, path)
-}
-async function closeDocumentPaths(paths: readonly string[]) {
-  const tab = fileTab.value
-  if (!tab || closingDocuments.value || !paths.length)
-    return
-  closingDocuments.value = true
-  try {
-    await props.closeDocuments?.(tab.id, paths)
-  }
-  catch {
-    // closeDocuments reports failures through the resource panel's error handling.
-  }
-  finally {
-    closingDocuments.value = false
-  }
-}
 function openDocumentInTab(path: string) {
   if (fileTab.value)
     props.openFileInTab?.(fileTab.value.id, path)
-}
-function copyDocumentPath(path: string) {
-  if (fileTab.value)
-    emit('copy', fileTab.value.id, path)
 }
 function toggleSearch() {
   const view = fileView.value
@@ -96,17 +66,6 @@ const rootName = computed(() => {
     </template>
     <DesktopContextSplit v-model:width="fileView.treeWidth" :tree-visible="fileView.treeVisible">
       <div class="context-files-body">
-        <DesktopFileTabs
-          v-if="documents.length > 1 || (documents.length && !fileTab.target.path)"
-          :dirty="dirtyPaths"
-          :documents="documents"
-          :active="fileTab.target.path"
-          :language="language"
-          @select="selectDocument"
-          @close="closeDocumentPaths"
-          @open-in-tab="openDocumentInTab"
-          @copy="copyDocumentPath"
-        />
         <slot v-if="fileTab.target.path" name="file" :tab="fileTab" :wrap="fileView.wrap" :set-wrap="(value: boolean) => fileView!.wrap = value" />
         <div v-else class="context-resource-state grid flex-1 min-w-0 min-h-0 p-[20px] text-[12px] text-muted">
           {{ t('desktop.context.selectFile') }}

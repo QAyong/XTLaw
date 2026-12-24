@@ -166,7 +166,7 @@ function onKeydown(event: KeyboardEvent) {
       </div>
     </header>
 
-    <div class="relative min-h-0 min-w-0">
+    <div class="buddy-image-viewer__canvas relative min-h-0 min-w-0">
       <div
         ref="stage" class="buddy-image-viewer__stage absolute inset-0 overflow-hidden"
         :class="{ 'is-inspectable': view.clickToInspect, 'is-original-size': Math.abs(ratio - 1) < 0.001 }"
@@ -204,7 +204,7 @@ function onKeydown(event: KeyboardEvent) {
       </template>
     </div>
 
-    <footer class="relative flex items-center justify-center pt-1 pb-[17px]">
+    <footer class="buddy-image-viewer__canvas relative flex items-center justify-center pt-1 pb-[17px]">
       <div class="absolute bottom-full mb-1 text-xs" role="status" aria-live="polite">
         <span v-if="feedback" class="buddy-image-viewer__surface inline-block px-3 py-1 rounded-control">{{ t(feedback) }}</span>
       </div>
@@ -256,8 +256,12 @@ function onKeydown(event: KeyboardEvent) {
 <style scoped lang="scss">
 .buddy-image-viewer {
   color: var(--buddy-media-overlay-text);
-  background: var(--buddy-media-overlay-background);
+  background: var(--buddy-media-overlay-header);
   -webkit-app-region: no-drag;
+}
+
+.buddy-image-viewer__canvas {
+  background: var(--buddy-media-overlay-background);
 }
 
 /* Keep preview actions below the host window's native controls. */
@@ -268,7 +272,6 @@ function onKeydown(event: KeyboardEvent) {
 .buddy-image-viewer__header {
   -webkit-app-region: drag;
   padding-left: calc(20px + env(titlebar-area-x, 0px));
-  background: var(--buddy-media-overlay-header);
   box-shadow: inset 0 -1px var(--buddy-media-overlay-border);
 }
 
@@ -283,7 +286,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .buddy-image-viewer__surface {
   background: var(--buddy-media-overlay-toolbar);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--buddy-media-overlay-muted) 22%, transparent), var(--buddy-media-overlay-shadow);
+  box-shadow: inset 0 0 0 1px var(--buddy-media-overlay-border), var(--buddy-media-overlay-shadow);
 }
 
 .buddy-image-viewer__stage {

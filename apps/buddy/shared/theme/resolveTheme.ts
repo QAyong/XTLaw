@@ -139,11 +139,18 @@ export function resolveTheme(descriptor: ThemeDescriptor, input: ThemeDocumentIn
   }
   variables['--buddy-text-muted'] = colors.muted
   variables['--buddy-terminal-selection'] = colors['text-selection']
-  variables['--buddy-media-overlay-hover'] = `color-mix(in srgb, ${colors['accent-text']} 18%, transparent)`
+  variables['--buddy-media-overlay-header'] = colors.canvas
+  variables['--buddy-media-overlay-toolbar'] = colors.raised
+  variables['--buddy-media-overlay-text'] = colors.strong
+  variables['--buddy-media-overlay-action'] = colors.fg
+  variables['--buddy-media-overlay-muted'] = colors.muted
+  variables['--buddy-media-overlay-border'] = colors.border
+  variables['--buddy-media-overlay-hover'] = colors.hover
   variables['--buddy-media-overlay-focus'] = colors.focus
   variables['--buddy-media-overlay-danger-hover'] = alpha(colors['danger-solid'], 0.72)
   for (const [name, shadows] of Object.entries(document.shadows))
     variables[`--buddy-shadow-${name}`] = shadows.map(shadow => `${shadow.x}px ${shadow.y}px ${shadow.blur}px ${shadow.spread}px ${shadow.color}`).join(', ') || 'none'
+  variables['--buddy-media-overlay-shadow'] = variables['--buddy-shadow-raised']!
   Object.assign(variables, themeFormVariables(document))
   const preview = { canvas: colors.canvas, surface: colors.surface, accent: colors.accent, fg: colors.fg }
   return { descriptor: { ...descriptor, swatch: colors.accent, preview }, colors, variables, document, assets }

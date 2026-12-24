@@ -37,6 +37,23 @@ describe('resolved theme colors', () => {
       expect(themeColorSchema.safeParse(theme.colors[name]).success, name).toBe(true)
   })
 
+  it.each(['light', 'dark'] as const)('uses the active %s theme for image preview controls', (appearance) => {
+    const { descriptor } = fallbackTheme(appearance)
+    const { colors, variables } = resolveTheme(descriptor, {
+      schemaVersion: 1,
+      colors: { canvas: '#282034', raised: '#373247', strong: '#f9f0ff', fg: '#eeeaff', muted: '#ccc2da' },
+    })
+    expect(variables).toMatchObject({
+      '--buddy-media-overlay-header': colors.canvas,
+      '--buddy-media-overlay-toolbar': colors.raised,
+      '--buddy-media-overlay-text': colors.strong,
+      '--buddy-media-overlay-action': colors.fg,
+      '--buddy-media-overlay-muted': colors.muted,
+      '--buddy-media-overlay-border': colors.border,
+      '--buddy-media-overlay-focus': colors.focus,
+    })
+  })
+
   it('preserves explicit role colors when their base colors change', () => {
     const theme = resolveTheme(fallbackTheme('light').descriptor, {
       schemaVersion: 1,

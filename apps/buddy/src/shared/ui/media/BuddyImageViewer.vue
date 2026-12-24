@@ -260,7 +260,8 @@ function onKeydown(event: KeyboardEvent) {
   -webkit-app-region: no-drag;
 }
 
-:root:has(.is-mac-native-controls) .buddy-image-viewer {
+/* Keep preview actions below the host window's native controls. */
+:root:has(.is-win-native-controls, .is-mac-native-controls) .buddy-image-viewer {
   padding-top: max(var(--buddy-titlebar-height), env(titlebar-area-height, 0px));
 }
 

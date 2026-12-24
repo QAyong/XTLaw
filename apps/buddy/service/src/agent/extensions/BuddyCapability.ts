@@ -41,6 +41,7 @@ export interface BuddyCapabilityContext {
   getImagePreferences?: () => ImagePreferencesSnapshot | undefined
   isCodemodeEnabled?: () => boolean
   grants: readonly DirectoryGrant[]
+  getExecutionInputFiles?: (toolCallId: string, toolName: string, input: unknown) => readonly string[]
   getExecutionGrants?: (toolCallId: string) => readonly DirectoryGrant[]
   sessionMode: BuddySessionMode
   signal: AbortSignal

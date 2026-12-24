@@ -79,7 +79,7 @@ export class BrowserIntegration {
     this.#options = options
     this.adapter = new BrowserAdapterServer({ getHost: () => this.host, endpoint: options.endpoint })
     if (options.vault)
-      this.passwords = new BrowserPasswords(options.vault)
+      this.passwords = new BrowserPasswords(options.vault, () => this.#send(DESKTOP_IPC_CHANNELS.browserAutofillChanged))
     this.data = new BrowserDataService(() => this.host, this.#operations)
     this.screenshots = new BrowserScreenshotService()
   }
@@ -238,6 +238,7 @@ export class BrowserIntegration {
     if (this.host)
       return
     this.#host = new BrowserHost({
+      passwords: this.passwords,
       onChildTabOpened: child => this.#send(DESKTOP_IPC_CHANNELS.browserChildTabOpened, child),
       onChildTabClosed: page => this.#send(DESKTOP_IPC_CHANNELS.browserDetachedPageClosed, page),
       downloads: new BrowserDownloads({

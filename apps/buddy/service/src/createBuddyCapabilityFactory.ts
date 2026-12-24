@@ -113,6 +113,8 @@ export function createBuddyCapabilityFactory(
       createMcpCapability(mcp, context.isCodemodeEnabled ?? (() => false)),
       createBrowserCapability({
         authorizeNetwork: context.authorizeNetwork,
+        getExecutionProfile: () => context.executionProfile,
+        getExecutionInputFiles: context.getExecutionInputFiles,
         report: services.record,
         conversationId: context.conversationId,
         getGrants: () => context.grants,

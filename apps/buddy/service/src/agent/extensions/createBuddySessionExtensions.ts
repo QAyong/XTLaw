@@ -292,6 +292,13 @@ export async function createBuddySessionExtensions(
         return { allowUserTabs, branchId, generation: run.generation, signal: run.signal, onRelease: run.onRelease }
       },
       getImagePreferences: () => runContext.current?.imagePreferences,
+      getExecutionInputFiles: (toolCallId, toolName, input) => {
+        const run = runContext.current
+        const permit = run && authorization.getExecutionPermit({ toolCallId, toolName, input }, run)
+        if (!run || !permit || !authorization.isPermitCurrent(permit, run))
+          return []
+        return permit.classification.paths?.map(item => item.path) ?? []
+      },
       getExecutionGrants: toolCallId => [...grants.snapshot, ...executionPermissions.get(runContext.current, toolCallId)],
       get grants() { return grants.snapshot },
       sessionMode: options.sessionMode,

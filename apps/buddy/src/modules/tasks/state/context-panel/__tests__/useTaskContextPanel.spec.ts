@@ -1,10 +1,11 @@
 import type { LocalArtifact } from '@buddy-shared/artifacts/artifactApi'
 import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
+import type { ContextPanelCommand } from '@buddy-shared/context-panel/contextPanel'
 import type { LocalRunOutput } from '@buddy-shared/runs/runApi'
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 import type { SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
 import { mapDocuments, openDocument } from '@/modules/tasks/model/context-panel/fileDocuments'
 import { readContextTab } from '@/modules/tasks/model/context-panel/readContextTab'
@@ -115,6 +116,77 @@ describe('useTaskContextPanel', () => {
     restored.openFileInTab(managerId, 'folder/b.md')
     expect(restored.activeTab.value?.id).toBe(standalone.id)
     expect(restored.allTabs.value).toHaveLength(3)
+  })
+
+  it('sends cloneable commands with the manager source when opening and reactivating a standalone file tab', async () => {
+    const space = fileSpace()
+    const source = { conversationId: 'conversation-1', runId: 'run-1' }
+    const onError = vi.fn()
+    const f = contextPanelFixture({
+      activeConversationId: shallowRef(source.conversationId),
+      activeRunId: shallowRef(source.runId),
+      activeSpace: shallowRef(space),
+      spaces: shallowRef([space]),
+      onError,
+    })
+    const baseExecute = f.options.control.execute
+    const commands: ContextPanelCommand[] = []
+    const pending: Promise<unknown>[] = []
+    f.options.control = {
+      ...f.options.control,
+      execute: (command) => {
+        const cloned = structuredClone(command)
+        commands.push(cloned)
+        const request = baseExecute(cloned)
+        pending.push(request.catch(() => {}))
+        return request
+      },
+    }
+    const settle = async () => {
+      await Promise.all(pending.splice(0))
+      await nextTick()
+    }
+    const panel = f.scope.run(() => useTaskContextPanel(f.options))!
+    await settle()
+
+    panel.openFiles(space.id)
+    await settle()
+    const manager = panel.activeTab.value!
+    expect(manager).toMatchObject({ kind: 'files', source })
+    expect(onError).not.toHaveBeenCalled()
+    commands.length = 0
+
+    panel.openFileInTab(manager.id, 'folder/b.md')
+    await settle()
+    const standalone = panel.activeTab.value!
+    expect(standalone).toMatchObject({ standalone: true, target: { path: 'folder/b.md' } })
+    expect(standalone.id).not.toBe(manager.id)
+    expect(onError).not.toHaveBeenCalled()
+
+    panel.selectTab(manager.id)
+    panel.openFileInTab(manager.id, 'folder/b.md')
+    await settle()
+    expect(panel.activeTab.value?.id).toBe(standalone.id)
+    expect(panel.allTabs.value).toHaveLength(2)
+    expect(panel.isOpen.value).toBe(true)
+    expect(commands).toEqual([
+      { action: 'open', source },
+      { action: 'open', source },
+    ])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('passes the original control.execute error to onError', async () => {
+    const failure = new Error('CONTEXT_PANEL_EXECUTE_FAILED')
+    const onError = vi.fn()
+    const f = contextPanelFixture({ activeConversationId: shallowRef('conversation-1'), activeRunId: shallowRef('run-1'), onError })
+    f.options.control = { ...f.options.control, execute: () => Promise.reject(failure) }
+    const panel = f.scope.run(() => useTaskContextPanel(f.options))!
+
+    await panel.openPanel()
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onError).toHaveBeenCalledWith(failure)
+    expect(onError.mock.calls[0]?.[0]).toBe(failure)
   })
 
   it('reuses a manager showing the same file without changing its current file for another card file', () => {

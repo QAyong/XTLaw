@@ -6,7 +6,7 @@ export function useContextPanelControl(options: {
   api: ContextPanelApi
   getSource: () => ContextPanelSource | null
   onTarget: (target: NonNullable<ContextPanelState['target']>) => void
-  onError: () => void
+  onError: (error?: unknown) => void
 }) {
   const state = shallowRef<ContextPanelState>({ revision: -1, open: false, target: null })
   const initialized = shallowRef(false)
@@ -29,11 +29,15 @@ export function useContextPanelControl(options: {
 
   async function execute(command: ContextPanelCommand) {
     try {
-      apply(await options.api.execute(command))
+      // Electron's contextBridge cannot clone a Vue readonly proxy from a tab.
+      const nextCommand: ContextPanelCommand = command.source
+        ? { ...command, source: { ...command.source } }
+        : command
+      apply(await options.api.execute(nextCommand))
     }
-    catch {
+    catch (error) {
       if (!disposed)
-        options.onError()
+        options.onError(error)
     }
   }
 

@@ -10,7 +10,7 @@ export interface UseTaskContextPanelOptions {
   scopeSpaceIds: Readonly<Ref<ReadonlyMap<string, string | null>>>
   control: ContextPanelApi
   focusContextGroup?: (id: string) => void
-  onError: () => void
+  onError: (error?: unknown) => void
   activeBranchId: Readonly<Ref<string | null>>
   activeRunId: Readonly<Ref<string | null>>
   taskVisible: Readonly<Ref<boolean>>

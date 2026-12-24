@@ -1,0 +1,94 @@
+version: 2.1
+
+executors:
+  apple:
+    parameters:
+      xcode:
+        type: string
+    macos:
+      xcode: << parameters.xcode >>
+    resource_class: m4pro.medium
+    working_directory: ~/project
+    environment:
+      LEXORA_MACOS_SIGNING: ad-hoc
+      NODE_OPTIONS: --max-old-space-size=4096
+
+commands:
+  prepare:
+    steps:
+      - checkout
+      - run:
+          name: Install project toolchain and dependencies
+          command: |
+            set -eo pipefail
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            test "$(uname -m)" = arm64
+            source ~/.nvm/nvm.sh
+            nvm install "$(cat .node-version)"
+            npm install -g "$(node -p 'require("./package.json").packageManager')"
+            echo "export PATH=$(dirname "$(command -v node)"):\$HOME/.cargo/bin:\$PATH" >> "$BASH_ENV"
+            pnpm --filter @uselexora/lexora --filter '@uselexora/lexora-buddy...' install --frozen-lockfile
+
+jobs:
+  build-macos:
+    executor:
+      name: apple
+      xcode: '16.4.0'
+    steps:
+      - prepare
+      - run:
+          name: Test native components and shell isolation on macOS 15
+          command: |
+            set -eo pipefail
+            test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+            if ! command -v rustup >/dev/null; then brew install rustup && export PATH="$(brew --prefix rustup)/bin:$PATH"; fi
+            rustup toolchain install 1.98.0 --profile minimal
+            rustup override set 1.98.0
+            echo "export PATH=$PATH" >> "$BASH_ENV"
+            node packaging/buddy/release/targets.mjs --target darwin-arm64 --github-output /tmp/target-info
+            export MACOSX_DEPLOYMENT_TARGET=$(sed -n 's/^minimum-system-version=//p' /tmp/target-info)
+            cargo test --locked --manifest-path apps/buddy/native/Cargo.toml --target-dir apps/buddy/.output/build/native --workspace $(sed -n 's/^cargo-args=//p' /tmp/target-info)
+            node packaging/buddy/release/search-tools.mjs
+            pnpm --filter @uselexora/lexora-buddy test:runtime service/src/sandbox/__tests__/macosSandbox.spec.ts
+      - run:
+          name: Build and verify macOS 15 installation
+          no_output_timeout: 25m
+          command: |
+            set -eo pipefail
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            pnpm --filter @uselexora/lexora-buddy package:macos
+            pnpm --filter @uselexora/lexora-buddy test:platform
+            node packaging/buddy/ci/verify-macos-install.mjs
+            cd apps/buddy/.output/artifacts/macos
+            shasum -a 256 *.dmg > verified.sha256
+      - persist_to_workspace:
+          root: apps/buddy/.output/artifacts/macos
+          paths: ['*.dmg', SHA256SUMS.txt, verified.sha256]
+  verify-macos-26:
+    executor:
+      name: apple
+      xcode: '26.4.1'
+    steps:
+      - prepare
+      - attach_workspace:
+          at: apps/buddy/.output/artifacts/macos
+      - run:
+          name: Verify the same DMG on macOS 26
+          command: |
+            set -eo pipefail
+            test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+            (cd apps/buddy/.output/artifacts/macos && shasum -a 256 -c verified.sha256)
+            node packaging/buddy/ci/verify-macos-install.mjs
+      - store_artifacts:
+          path: apps/buddy/.output/artifacts/macos
+          destination: macos
+
+workflows:
+  macos-release:
+    jobs:
+      - build-macos:
+          filters:
+            branches:
+              only: [master, codex/task-circleci-macos]
+      - verify-macos-26:
+          requires: [build-macos]

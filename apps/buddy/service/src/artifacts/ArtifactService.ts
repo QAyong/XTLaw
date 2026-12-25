@@ -425,18 +425,11 @@ export class ArtifactService {
     const artifact = this.#requireVisibleArtifact(id)
     if (!this.#fileAccess)
       throw new ArtifactError('DIRECTORY_NOT_AUTHORIZED')
-    const access = this.#fileAccess
-    // Outputs written under a one-run grant keep no stored grant; they open at the directory they recorded.
-    const resolveRoot = (record: ArtifactRecord) => access.resolve(record).catch((error: unknown) => {
-      if (record.directoryGrantId.startsWith('run:') && error instanceof BuddyServiceError && error.code === 'DIRECTORY_NOT_AUTHORIZED')
-        return access.resolveRecordedRoot(record)
-      throw error
-    })
-    const target = await resolveRoot(artifact)
+    const target = await this.#resolveFileAccessTarget(artifact)
     const metadata = await stat(target.path)
     if ((artifact.kind === 'file' && !metadata.isFile()) || (artifact.kind === 'directory' && !metadata.isDirectory()))
       throw new ArtifactError('VALIDATION_FAILED')
-    const current = await resolveRoot(this.#requireVisibleArtifact(id))
+    const current = await this.#resolveFileAccessTarget(this.#requireVisibleArtifact(id))
     if (current.root !== target.root || current.path !== target.path)
       throw new ArtifactError('DIRECTORY_NOT_AUTHORIZED')
     const offset = relative(target.root, target.path)
@@ -459,12 +452,24 @@ export class ArtifactService {
     const artifact = this.#requireVisibleArtifact(id)
     if (artifact.kind !== 'file' || !this.#fileAccess)
       throw new ArtifactError('DIRECTORY_NOT_AUTHORIZED')
-    const target = await this.#fileAccess.resolve(artifact)
+    const target = await this.#resolveFileAccessTarget(artifact)
     const preview = await resolveMediaPreview(target.root, target.path, isImageMimeType(artifact.mimeType) ? { mimeType: artifact.mimeType } : {})
-    const current = await this.#fileAccess.resolve(this.#requireVisibleArtifact(id))
+    const current = await this.#resolveFileAccessTarget(this.#requireVisibleArtifact(id))
     if (current.root !== preview.root || current.path !== preview.path)
       throw new ArtifactError('DIRECTORY_NOT_AUTHORIZED')
     return preview
+  }
+
+  async #resolveFileAccessTarget(record: ArtifactRecord): Promise<{ root: string, path: string }> {
+    const access = this.#fileAccess
+    if (!access)
+      throw new ArtifactError('DIRECTORY_NOT_AUTHORIZED')
+    // Outputs written under a one-run grant keep no stored grant; they open at the directory they recorded.
+    return access.resolve(record).catch((error: unknown) => {
+      if (record.directoryGrantId.startsWith('run:') && error instanceof BuddyServiceError && error.code === 'DIRECTORY_NOT_AUTHORIZED')
+        return access.resolveRecordedRoot(record)
+      throw error
+    })
   }
 
   async readText(id: string): Promise<{

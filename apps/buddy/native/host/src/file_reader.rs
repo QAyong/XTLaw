@@ -33,6 +33,8 @@ pub struct ReadRequest {
     pub root: String,
     pub path: String,
     pub max_bytes: u64,
+    #[serde(default)]
+    pub strict: bool,
     pub range: Option<ReadRange>,
 }
 
@@ -119,10 +121,31 @@ pub fn read_bounded_file(request: &ReadRequest) -> Result<Vec<u8>, ReadError> {
     {
         return Err(ReadError::OutputLimit);
     }
-    with_file(&request.root, &request.path, false, |file| {
+    with_file(&request.root, &request.path, request.strict, |file| {
+        verify_strict_handle(file, request)?;
         let metadata = file.metadata().map_err(|_| ReadError::ReadFailed)?;
-        read_contents(file, metadata, request)
+        let bytes = read_contents(&mut *file, metadata, request)?;
+        verify_strict_handle(file, request)?;
+        Ok(bytes)
     })
+}
+
+fn verify_strict_handle(file: &File, request: &ReadRequest) -> Result<(), ReadError> {
+    if !request.strict {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if file.metadata().map_err(|_| ReadError::ReadFailed)?.nlink() != 1 {
+            return Err(ReadError::ReadFailed);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    linux::verify_path(file, std::path::Path::new(&request.path))?;
+    #[cfg(windows)]
+    windows::verify_strict_handle(file, &request.path)?;
+    Ok(())
 }
 
 fn read_contents(

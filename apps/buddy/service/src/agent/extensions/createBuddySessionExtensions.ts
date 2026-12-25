@@ -47,6 +47,7 @@ import { SandboxDirectoryPermissions } from '../../sandbox/SandboxDirectoryPermi
 import { createShellCapability } from '../../sandbox/shellCapability'
 import { resolveShellExecution } from '../../sandbox/shellExecution'
 import { createWslShellCapability } from '../../sandbox/wslShellCapability'
+import { SessionToolResults } from '../../toolResults/SessionToolResults'
 import { createAskUserCapability } from './askUserCapability'
 import { createMutationToolWrapper } from './changeCaptureExtension'
 import { createChatQueueExtension } from './chatQueueExtension'
@@ -249,6 +250,20 @@ export async function createBuddySessionExtensions(
     })
     capabilities.push(codemode, codemodeClassifier, codemodeText, ...await services.createCapabilities({
       writeGeneratedImageMaterial: options.writeGeneratedImageMaterial,
+      webResults: new SessionToolResults({
+        signal: lifetime.signal,
+        getOwner: () => {
+          const run = runContext.current
+          return run && { runId: run.runId, actorId: run.actorIdentity?.id, branchId: run.branchId, signal: run.signal }
+        },
+      }),
+      canUseTools: (names) => {
+        const current = toolCapabilities
+        if (!current || current.snapshot.status === 'disposed')
+          return false
+        const active = new Set(current.snapshot.active)
+        return names.every(name => toolScope?.denial(name) === null && active.has(name))
+      },
       createFileWriter: (event) => {
         const run = runContext.current
         if (!run)
@@ -292,6 +307,13 @@ export async function createBuddySessionExtensions(
         return { allowUserTabs, branchId, generation: run.generation, signal: run.signal, onRelease: run.onRelease }
       },
       getImagePreferences: () => runContext.current?.imagePreferences,
+      getExecutionInputFiles: (toolCallId, toolName, input) => {
+        const run = runContext.current
+        const permit = run && authorization.getExecutionPermit({ toolCallId, toolName, input }, run)
+        if (!run || !permit || !authorization.isPermitCurrent(permit, run))
+          return []
+        return permit.classification.paths?.map(item => item.path) ?? []
+      },
       getExecutionGrants: toolCallId => [...grants.snapshot, ...executionPermissions.get(runContext.current, toolCallId)],
       get grants() { return grants.snapshot },
       sessionMode: options.sessionMode,

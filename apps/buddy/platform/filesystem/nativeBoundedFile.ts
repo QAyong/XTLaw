@@ -5,7 +5,11 @@ import { OPERATING_SYSTEM } from '../../shared/platform/identifiers'
 import { BoundedFileReadError } from './boundedFileError'
 import { filePaths } from './filePaths'
 
-export async function readNativeBoundedFile(root: string, path: string, maxBytes: number, signal?: AbortSignal, executable = process.env.LEXORA_BUDDY_FILE_READER, range?: { offset: number, length: number }): Promise<Buffer> {
+export function readStrictNativeBoundedFile(root: string, path: string, maxBytes: number, signal?: AbortSignal) {
+  return readNativeBoundedFile(root, path, maxBytes, signal, undefined, undefined, true)
+}
+
+export async function readNativeBoundedFile(root: string, path: string, maxBytes: number, signal?: AbortSignal, executable = process.env.LEXORA_BUDDY_FILE_READER, range?: { offset: number, length: number }, strict = false): Promise<Buffer> {
   if (!executable)
     throw new BoundedFileReadError('BOUNDED_FILE_READER_UNAVAILABLE')
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > 64 * 1024 * 1024)
@@ -18,6 +22,7 @@ export async function readNativeBoundedFile(root: string, path: string, maxBytes
     path: filePaths.resolveInput(path),
     maxBytes,
     ...(range ? { range } : {}),
+    ...(strict ? { strict: true } : {}),
   })
   return executeReader(request, [], outputLimit, signal, executable)
 }

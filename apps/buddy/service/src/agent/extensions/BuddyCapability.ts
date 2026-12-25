@@ -7,6 +7,7 @@ import type { BuddyToolClassification, BuddyToolClassificationResult } from '../
 import type { CapturedFileWriterFactory } from '../../changes/CapturedFileWriter'
 import type { DirectoryGrant } from '../../directories/resolveGrantedPath'
 import type { ImageGenerationMaterialWriter } from '../../images/ImageGenerationMaterialStore'
+import type { SessionToolResults } from '../../toolResults/SessionToolResults'
 import type { BuddyInProcessExtension } from './BuddyInProcessExtension'
 import type { BuddyMutationEffect } from './changeCaptureExtension'
 import type { BuddyToolDisclosurePolicy } from './discovery/toolDiscoveryContract'
@@ -29,6 +30,8 @@ export interface BuddyCapability {
 }
 
 export interface BuddyCapabilityContext {
+  webResults?: SessionToolResults
+  canUseTools?: (names: readonly string[], context?: unknown) => boolean
   writeGeneratedImageMaterial?: ImageGenerationMaterialWriter
   createFileWriter?: CapturedFileWriterFactory
   authorizeNetwork?: (input: { toolCallId: string, transient?: boolean, toolName: string, url: string, operation?: NetworkOperation, signal?: AbortSignal }) => Promise<void>
@@ -41,6 +44,7 @@ export interface BuddyCapabilityContext {
   getImagePreferences?: () => ImagePreferencesSnapshot | undefined
   isCodemodeEnabled?: () => boolean
   grants: readonly DirectoryGrant[]
+  getExecutionInputFiles?: (toolCallId: string, toolName: string, input: unknown) => readonly string[]
   getExecutionGrants?: (toolCallId: string) => readonly DirectoryGrant[]
   sessionMode: BuddySessionMode
   signal: AbortSignal

@@ -25,6 +25,7 @@ import DesktopBrowserToolbar from './DesktopBrowserToolbar.vue'
 import { useBrowserAddress } from './useBrowserAddress'
 import { useBrowserContextSurface } from './useBrowserContextSurface'
 import { browserElementPickMenuPosition, useBrowserElementReference } from './useBrowserElementReference'
+import { browserPasswordTitle } from './useBrowserPasswordPanels'
 
 const props = defineProps<{
   tab: TaskBrowserContextTab | null
@@ -169,7 +170,8 @@ const passwordRequest = computed(() => {
   const state = browserState.value
   if (!interactive.value || controlState.value !== 'working' || browserView.isTakingControl.value
     || !state?.visible || state.controller !== 'agent' || state.status !== 'ready' || state.pendingUrl
-    || state.security.kind === 'certificate-error' || state.security.origin !== state.passwordRequest?.origin) {
+    || state.security.kind === 'certificate-error' || state.error?.code === 'BROWSER_CERTIFICATE_ERROR'
+    || state.security.origin !== state.passwordRequest?.origin) {
     return
   }
   return state.passwordRequest
@@ -184,7 +186,7 @@ const controlLabel = computed(() => {
   switch (controlMode.value) {
     case 'working': return t('desktop.context.browserAgentControlling')
     case 'user_controlled': return t('desktop.context.browserManualMode')
-    case 'password': return t('desktop.context.browserPasswordRequired')
+    case 'password': return t(browserPasswordTitle(passwordRequest.value?.mode))
     case 'allowed': return t('desktop.context.browserControlAllowed')
     default: return ''
   }

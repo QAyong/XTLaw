@@ -1,5 +1,5 @@
 import type { EventSnapshot } from '../../../shared/events/eventTypes'
-import type { WebSettings, WebSettingsSnapshot } from '../../../shared/network/webProtocol'
+import type { WebSearchModelSelection, WebSettings, WebSettingsSnapshot } from '../../../shared/network/webProtocol'
 import type { RuntimeRpcPeerContract } from '../../../shared/runtime/rpcPeer'
 import type { WorkspaceRepository } from '../storage/workspaceRepository'
 import { randomUUID } from 'node:crypto'
@@ -10,12 +10,13 @@ import { webRpc } from '../../../shared/network/webApi'
 import { DEFAULT_WEB_SETTINGS, webCredentialInputSchema, webSearchSourceSchema, webSettingsSchema } from '../../../shared/network/webProtocol'
 import { credentialMutationResultSchema, credentialReadResultSchema } from '../../../shared/runtime/credentialProtocol'
 import { HostCredentialStoreError } from '../providers/HostCredentialStore'
+import { ProviderUnavailableError } from '../providers/ProviderFailure'
 import { BuddyServiceError, parse, registerRuntimeRequest } from '../rpc/runtimeRequest'
 
 const SETTINGS_KEY = 'buddy.web'
-const retiredSogouSourceSchema = webSearchSourceSchema.extend({ provider: z.literal('sogou-weixin') })
-const storedSearchSources = z.union([webSearchSourceSchema, retiredSogouSourceSchema]).array()
-const activeSearchSources = storedSearchSources.transform(sources => sources.filter(source => source.provider !== 'sogou-weixin'))
+const retiredSourceSchema = webSearchSourceSchema.extend({ provider: z.enum(['sogou-weixin', 'official']) })
+const storedSearchSources = z.union([webSearchSourceSchema, retiredSourceSchema]).array()
+const activeSearchSources = storedSearchSources.transform(sources => sources.filter((source): source is WebSettings['search'][number] => source.provider !== 'sogou-weixin' && source.provider !== 'official'))
 const storedSettingsSchema = webSettingsSchema.extend({
   search: activeSearchSources.refine(sources => new Set(sources.map(source => source.provider)).size === sources.length),
 })
@@ -28,14 +29,17 @@ export class WebSettingsService {
   #disposing: Promise<void> | undefined
   readonly repository: Pick<WorkspaceRepository, 'get' | 'set'>
   readonly peer: Pick<RuntimeRpcPeerContract, 'request'>
+  readonly #canUseSearchModel: (selection: WebSearchModelSelection) => Promise<boolean>
   #mutation: Promise<unknown> = Promise.resolve()
 
   constructor(
     repository: Pick<WorkspaceRepository, 'get' | 'set'>,
     peer: Pick<RuntimeRpcPeerContract, 'request'>,
+    canUseSearchModel: (selection: WebSearchModelSelection) => Promise<boolean>,
   ) {
     this.repository = repository
     this.peer = peer
+    this.#canUseSearchModel = canUseSearchModel
   }
 
   get(): WebSettings {
@@ -73,6 +77,12 @@ export class WebSettingsService {
       const tavilyKeyConfigured = Boolean(await this.getTavilyKey())
       if (!tavilyKeyConfigured && (settings.fetch.remote || settings.search.some(source => source.provider === 'tavily' && source.enabled)))
         throw new BuddyServiceError('VALIDATION_FAILED')
+      if (settings.searchModel) {
+        const previous = this.get().searchModel
+        const changed = previous?.providerId !== settings.searchModel.providerId || previous.modelId !== settings.searchModel.modelId
+        if (changed && !await this.#canUseSearchModel(settings.searchModel))
+          throw new ProviderUnavailableError()
+      }
       this.#commitSettings(settings, randomUUID())
       return { settings, tavilyKeyConfigured }
     })

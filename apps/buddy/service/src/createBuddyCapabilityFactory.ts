@@ -113,6 +113,8 @@ export function createBuddyCapabilityFactory(
       createMcpCapability(mcp, context.isCodemodeEnabled ?? (() => false)),
       createBrowserCapability({
         authorizeNetwork: context.authorizeNetwork,
+        getExecutionProfile: () => context.executionProfile,
+        getExecutionInputFiles: context.getExecutionInputFiles,
         report: services.record,
         conversationId: context.conversationId,
         getGrants: () => context.grants,
@@ -124,7 +126,14 @@ export function createBuddyCapabilityFactory(
           ? (owner, lookupOnly) => services.presentBrowser({ conversationId: context.conversationId, ...owner, lookupOnly })
           : undefined,
       }),
-      createWebCapability({ authorizeNetwork: context.authorizeNetwork, service: services.webService, conversationId: context.conversationId }),
+      createWebCapability({
+        authorizeNetwork: context.authorizeNetwork,
+        service: services.webService,
+        conversationId: context.conversationId,
+        getRunId: context.getRunId,
+        canUseTools: context.canUseTools,
+        toolResults: context.webResults,
+      }),
       createImageCapability(context, services, imageReferences),
       createImageReferenceCapability(imageReferences),
       createImageTransformCapability({ ...context, service: services.imageTransformService }),

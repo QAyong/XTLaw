@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PrepareTurnRequestInput } from '../turnRequestRepository'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buddySettingsSchema } from '../../../../shared/buddies/buddySettings'
 import { createBuddyUserContent } from '../../../../shared/conversation/buddyUserContent'
 import { buddyExecutionDefinitionSchema } from '../../buddies/BuddyExecutionDefinition'
@@ -8,13 +8,17 @@ import { createAttachmentRepository } from '../attachmentRepository'
 import { createBuddyRepository } from '../buddyRepository'
 import { createChatQueueRepository } from '../chatQueueRepository'
 import { createComposerDraftRepository } from '../composerDraftRepository'
+import { createConversationIndexRepository } from '../conversationIndexRepository'
 import { createConversationRepository } from '../conversationRepository'
 import { openBuddyDatabase } from '../database'
 import { createRunInputRepository } from '../runInputRepository'
 import { createTurnRequestRepository } from '../turnRequestRepository'
 
 const databases: DatabaseSync[] = []
-afterEach(() => databases.splice(0).forEach(database => database.close()))
+afterEach(() => {
+  vi.useRealTimers()
+  databases.splice(0).forEach(database => database.close())
+})
 
 function fixture() {
   const database = openBuddyDatabase({ databasePath: ':memory:' })
@@ -50,6 +54,68 @@ function fixture() {
 }
 
 describe('chat queue ownership and delivery', () => {
+  it.each([
+    undefined,
+    null,
+    { providerId: 'provider', modelId: 'model', reasoning: null, serviceTier: null },
+  ])('updates history time and ordering when accepting current input with model override %j', (modelOverride) => {
+    const f = fixture()
+    const history = createConversationIndexRepository(f.database)
+    const createdAt = '2026-09-10T00:01:00.000Z'
+    f.drafts.open({ draftId: 'other-draft', scope: { kind: 'global' }, initialContent: createBuddyUserContent('other'), initialModelSelection: null, initialExecutionConfig: { approvalPolicy: 'policy', executionProfile: 'workspace_write' }, now: createdAt })
+    const draft = { draftId: 'other-draft', expectedRevision: f.drafts.findById('other-draft')!.revision }
+    f.turns.prepare({ ...f.input('other'), draft, conversationId: 'other', branchId: 'other-branch', createdAt })
+    const member = f.database.prepare('SELECT model_selection_json, model_selection_source FROM conversation_members WHERE conversation_id = ? AND actor_id = ?')
+    const originalModel = member.get('conversation', 'default')
+    const list = () => history.listHistory({ kind: 'search', query: 'queue' }).items.map(item => item.conversation)
+    expect(list().map(item => item.id)).toEqual(['other', 'conversation'])
+    const originalTime = list()[1]!.updatedAt
+    const delivery = { mode: 'current' as const, actorId: 'default', target: { rootRunId: 'run-initial', runId: 'run-initial' } }
+    // Local history counts queued input as activity before the run accepts it.
+    const queuedAt = '2026-09-10T00:02:00.000Z'
+    f.queue.enqueue({ ...f.input('current'), createdAt: queuedAt, delivery, modelOverride })
+    expect(list().map(item => item.id)).toEqual(['conversation', 'other'])
+    expect(list()[0]).toMatchObject({ lastActivityAt: queuedAt, updatedAt: originalTime })
+    const pending = f.queue.pending(f.target('current'))!
+    const acceptedAt = '2026-09-10T00:03:00.000Z'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(acceptedAt)
+    f.queue.commitInRun(pending, 'run-initial', undefined)
+    const selectedModel = {
+      model_selection_json: modelOverride ? JSON.stringify(modelOverride) : null,
+      model_selection_source: modelOverride ? 'explicit' : null,
+    }
+    expect(member.get('conversation', 'default')).toEqual(modelOverride === undefined ? originalModel : selectedModel)
+    expect(list().map(item => item.id)).toEqual(['conversation', 'other'])
+    expect(list()[0]).toMatchObject({ lastActivityAt: queuedAt, updatedAt: acceptedAt })
+    expect(f.database.prepare('SELECT created_at FROM messages WHERE id = ?').get('current')).toEqual({ created_at: acceptedAt })
+    vi.setSystemTime('2026-09-10T00:04:00.000Z')
+    expect(() => f.queue.commitInRun(pending, 'run-initial', undefined)).toThrow()
+    expect(list()[0]!.updatedAt).toBe(acceptedAt)
+  })
+
+  it('rolls back history time with the message when attachment delivery fails', () => {
+    const f = fixture()
+    const conversations = createConversationRepository(f.database)
+    const originalTime = conversations.findById('conversation')!.updatedAt
+    createAttachmentRepository(f.database).create({ id: 'image', conversationId: null, messageId: null, draftId: 'draft', storedPath: '/test/draft.png', name: 'image.png', mimeType: 'image/png', sizeBytes: 12, createdAt: f.input('current').createdAt })
+    const input = f.input('current')
+    input.attachmentBindings = [{ id: 'image', sourceAttachmentId: 'image', sourceDraftId: 'draft', messageId: input.userMessageId, storedPath: '/test/snapshot.png', createdAt: input.createdAt, mimeType: 'image/png' }]
+    input.runInput.attachmentIds = ['image']
+    const member = f.database.prepare('SELECT model_selection_json, model_selection_source FROM conversation_members WHERE conversation_id = ? AND actor_id = ?')
+    const originalModel = member.get('conversation', 'default')
+    f.queue.enqueue({ ...input, modelOverride: { providerId: 'provider', modelId: 'model', reasoning: null, serviceTier: null } })
+    const pending = f.queue.pending(f.target('current'))!
+    f.database.prepare('DELETE FROM attachments WHERE id = ?').run('image')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime('2026-09-10T00:03:00.000Z')
+    expect(() => f.queue.commitInRun(pending, 'run-initial', undefined)).toThrow()
+    expect(member.get('conversation', 'default')).toEqual(originalModel)
+    expect(conversations.findById('conversation')!.updatedAt).toBe(originalTime)
+    expect(f.database.prepare('SELECT id FROM messages').all()).toEqual([{ id: 'initial' }])
+    expect(f.database.prepare('SELECT state FROM chat_queue WHERE id = ?').get('current')).toEqual({ state: 'waiting' })
+  })
+
   it('never commits next input into a running product run, including a forged pending envelope', () => {
     const f = fixture()
     f.queue.enqueue({ ...f.input('next'), delivery: { mode: 'next', actorId: 'default', target: { rootRunId: 'run-initial', runId: 'run-initial' } } })

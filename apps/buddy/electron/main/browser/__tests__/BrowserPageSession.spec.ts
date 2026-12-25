@@ -40,6 +40,7 @@ class NetworkSession extends EventEmitter implements BrowserSecuritySession {
     return new Promise((resolve) => {
       if (this.headersReceived) {
         this.headersReceived({
+          id: 1,
           webContentsId,
           url: 'https://example.test/data',
           resourceType: 'xhr',
@@ -166,32 +167,49 @@ function fixture(guest = new Guest()) {
 }
 
 describe('browser page session cleanup', () => {
+  it('requires the requested private input mode and explicit submit consent on the local surface', async () => {
+    const { session, guest } = fixture()
+    const pending = session.requestPassword(new URL(guest.url).origin, undefined, { mode: 'otp', submit: true })
+    await vi.advanceTimersByTimeAsync(0)
+    const id = session.state.passwordRequest!.id
+    expect(await session.respondToPassword(id, '123456')).toBe(false)
+    expect(await session.respondToPassword(id, { kind: 'otp', code: '123456' })).toBe(false)
+    const reply = { kind: 'otp', code: '123456', submit: true } as const
+    expect(await session.respondToPassword(id, reply)).toBe(true)
+    await expect(pending).resolves.toEqual(reply)
+    expect(session.state.passwordRequest).toBeUndefined()
+    expect(await session.respondToPassword(id, reply)).toBe(false)
+  })
+
   it('rejects late replies after replacement, expiration or a certificate failure', async () => {
     const { session, guest } = fixture()
     const origin = new URL(guest.url).origin
     const first = session.requestPassword(origin)
+    await vi.advanceTimersByTimeAsync(0)
     const oldId = session.state.passwordRequest!.id
     const next = session.requestPassword(origin)
     await expect(first).resolves.toBeNull()
     const nextId = session.state.passwordRequest!.id
-    expect(session.respondToPassword(oldId, 'stale')).toBe(false)
-    expect(session.respondToPassword(nextId, 'once')).toBe(true)
+    expect(await session.respondToPassword(oldId, 'stale')).toBe(false)
+    expect(await session.respondToPassword(nextId, 'once')).toBe(true)
     await expect(next).resolves.toBe('once')
-    expect(session.respondToPassword(nextId, 'duplicate')).toBe(false)
+    expect(await session.respondToPassword(nextId, 'duplicate')).toBe(false)
 
     const expired = session.requestPassword(origin)
+    await vi.advanceTimersByTimeAsync(0)
     const expiredId = session.state.passwordRequest!.id
-    await vi.advanceTimersByTimeAsync(90_000)
+    await vi.advanceTimersByTimeAsync(300_000)
     await expect(expired).resolves.toBeNull()
-    expect(session.respondToPassword(expiredId, 'late')).toBe(false)
+    expect(await session.respondToPassword(expiredId, 'late')).toBe(false)
 
     const pending = session.requestPassword(origin)
+    await vi.advanceTimersByTimeAsync(0)
     const pendingId = session.state.passwordRequest!.id
     const trust = vi.fn()
     guest.emit('certificate-error', {}, guest.url, 'untrusted', {}, trust, true)
     expect(trust).toHaveBeenCalledWith(false)
     expect(session.state.passwordRequest).toBeUndefined()
-    expect(session.respondToPassword(pendingId, 'late')).toBe(false)
+    expect(await session.respondToPassword(pendingId, 'late')).toBe(false)
     await expect(pending).resolves.toBeNull()
   })
 

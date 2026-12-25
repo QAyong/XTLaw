@@ -1,6 +1,7 @@
 import type { TaskFileTarget } from '../files/taskFileApi'
 import type { BrowserClearDataInput, BrowserClearDataResult, BrowserClearSiteDataInput, BrowserDataSummary, BrowserSiteData, BrowserSiteDataQuery } from './browserData'
 import type { BrowserDownload, BrowserDownloadAction, BrowserDownloadAttachment, BrowserDownloadDirectoryAction } from './browserDownloads'
+import type { BrowserPasswordOptions } from './browserInteraction'
 import type { BrowserPasswordsApi } from './browserPasswords'
 import type { ScreenshotDestination } from './browserPreferences'
 import type { BrowserLocateElementInput, BrowserPickResult } from './browserSelection'
@@ -62,7 +63,7 @@ export type DesktopBrowserSecurityState = {
 export type BrowserNoticeKind = typeof BROWSER_NOTICE_KINDS[number]
 
 export interface DesktopBrowserState {
-  passwordRequest?: { id: string, origin: string }
+  passwordRequest?: { id: string, origin: string } & BrowserPasswordOptions
   favicon?: string
   notice?: { id: string, kind: BrowserNoticeKind }
   owner?: BrowserPageOwner

@@ -104,8 +104,17 @@ const grantNotice = computed(() => {
 const browserAction = computed(() => {
   if (review.value?.card !== 'browser-action')
     return ''
-  if (review.value.action === 'press')
-    return t('desktop.approval.browser.action.pressKey', { key: review.value.key ?? '' })
+  const { intent } = review.value
+  if (intent?.kind === 'dialog')
+    return t(intent.accept ? 'desktop.approval.browser.acceptDialog' : 'desktop.approval.browser.dismissDialog')
+  if (intent?.kind === 'authenticate' && intent.submit)
+    return t('desktop.approval.browser.privateSubmit')
+  if (intent?.kind === 'setChecked')
+    return t(intent.checked ? 'desktop.approval.browser.check' : 'desktop.approval.browser.uncheck')
+  if (review.value.action === 'press') {
+    const modifiers = intent?.kind === 'press' ? intent.modifiers : []
+    return t('desktop.approval.browser.action.pressKey', { key: [...modifiers, review.value.key ?? ''].join('+') })
+  }
   return t(`desktop.approval.browser.action.${review.value.action}`)
 })
 const approvalOperation = computed(() => (
@@ -173,6 +182,16 @@ const reuseOptions = computed<DropdownOption[]>(() => [
         children: reuseScopes.value.map(scope => ({ key: scope, label: scopeLabel(scope) })),
       }]
     : []),
+  ...(reuseScopes.value.includes('turn')
+    ? [{
+        type: 'render' as const,
+        key: 'turn-hint',
+        render: () => h('p', {
+          id: `${headingId.value}-turn-hint`,
+          class: 'm-0 box-border max-w-[19rem] px-3 py-1.5 text-muted text-[length:var(--buddy-chat-caption-font-size)] leading-normal whitespace-normal',
+        }, t('approvalAction.reuse.lifetime')),
+      }]
+    : []),
   ...(canPersist.value
     ? [{
         type: 'group' as const,
@@ -216,8 +235,8 @@ function renderScopeLabel(option: DropdownOption) {
   if (option.key !== 'turn')
     return option.label as string
   return h('span', {
-    class: 'desktop-approval-card__turn-option',
-    style: { color: 'var(--buddy-status-danger-text)', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' },
+    'class': 'desktop-approval-card__turn-option inline-flex items-center gap-[0.4rem] text-[color:var(--buddy-status-danger-text)]',
+    'aria-describedby': `${headingId.value}-turn-hint`,
   }, [
     h(DesktopIcon, { component: ShieldError20Regular }),
     option.label as string,
@@ -388,10 +407,16 @@ function renderScopeLabel(option: DropdownOption) {
         <NDescriptionsItem :label="t('desktop.approval.effect')">
           {{ browserEffect }}
         </NDescriptionsItem>
-        <NDescriptionsItem v-if="review.targetName" :label="t('desktop.approval.browser.pageTarget')">
+        <NDescriptionsItem v-if="review.intent?.kind === 'upload'" :label="t('desktop.approval.browser.uploadFiles')">
+          <pre>{{ review.intent.paths.join('\n') }}</pre>
+        </NDescriptionsItem>
+        <NDescriptionsItem v-if="review.intent?.kind === 'batch'" :label="t('desktop.approval.browser.batchFields')">
+          <pre>{{ review.intent.fields.join('\n') }}</pre>
+        </NDescriptionsItem>
+        <NDescriptionsItem v-else-if="review.targetName" :label="t('desktop.approval.browser.pageTarget')">
           {{ review.targetName }}
         </NDescriptionsItem>
-        <NDescriptionsItem v-if="review.targetRole" :label="t('desktop.approval.browser.role')">
+        <NDescriptionsItem v-if="review.targetRole && review.intent?.kind !== 'batch'" :label="t('desktop.approval.browser.role')">
           {{ review.targetRole }}
         </NDescriptionsItem>
         <NDescriptionsItem :label="t('desktop.approval.browser.action')">

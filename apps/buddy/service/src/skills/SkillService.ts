@@ -15,6 +15,7 @@ import { basename, dirname, join, relative } from 'node:path'
 import { Emitter, filterEvent } from '../../../shared/events/Emitter'
 import { copyEventSnapshot } from '../../../shared/events/eventSnapshot'
 import { extensionCommandNamespace } from '../../../shared/extensions/extensionCommands'
+import { BUDDY_BUILTIN_SKILLS, BUDDY_FEATURES } from '../../../shared/platform'
 import { isSkillAvailable, skillInvocationName, skillsRpc } from '../../../shared/skills/skillApi'
 import { registerRuntimeRequest } from '../rpc/runtimeRequest'
 import { pluginSkillReferenceRevision, PluginSkillSource } from './PluginSkillSource'
@@ -120,6 +121,11 @@ export class SkillService {
   }
 
   async initialize() {
+    // Keep preferences for skills whose feature is unavailable on this platform.
+    this.#options.repository.pruneApplicationSkills([
+      ...BUDDY_BUILTIN_SKILLS,
+      ...Object.values(BUDDY_FEATURES).flatMap(feature => feature.skills),
+    ])
     await this.#cleanup()
     const imports = join(this.#options.paths.root, 'skill-imports')
     try {

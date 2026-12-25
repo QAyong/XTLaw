@@ -168,6 +168,7 @@ export function registerBrowserHostRpc(
         },
         result => ({
           actionKind: result.actionKind,
+          receipt: result.receipt,
           ...(result.outcome && { outcome: result.outcome }),
           observation: projectBrowserObservation(result.observation),
           ok: true,
@@ -291,7 +292,12 @@ async function runBrowserHostOperation<T>(
     return schema.parse(success(await operation()))
   }
   catch (error) {
-    return schema.parse(browserFailure(error, fallbackRecovery))
+    const failure = browserFailure(error, fallbackRecovery)
+    if (schema === browserActResultSchema) {
+      const receipt = error instanceof Error && 'receipt' in error ? error.receipt : { effect: 'unknown' }
+      return browserActResultSchema.parse({ ...failure, receipt })
+    }
+    return schema.parse(failure)
   }
 }
 

@@ -42,6 +42,7 @@ import { sameBrowserExecution } from '../../../shared/browser/session'
 import { Emitter } from '../../../shared/events/Emitter'
 import { copyEventSnapshot } from '../../../shared/events/eventSnapshot'
 import { classifyBrowserAction } from '../approvals/browser/classifyBrowserAction'
+import { prepareBrowserFileTransfer } from './browserFileTransfer'
 
 export type BrowserCapabilityOpenTarget = {
   kind: 'url'
@@ -61,7 +62,7 @@ export type BrowserCapabilityActionClassificationResult
   = (BrowserActionClassification & {
     approvalReview?: BrowserApprovalReviewInput
   })
-  | { blocked: true, reason: 'BROWSER_TARGET_STALE' }
+  | { blocked: true, reason: 'BROWSER_TARGET_STALE' | 'BROWSER_DIALOG_PENDING' }
 
 export type BrowserActionApprovalValidationResult
   = { blocked: true, reason: BrowserErrorCode }
@@ -105,6 +106,7 @@ export interface BrowserCapabilityServiceOptions {
 type BrowserFailure = Extract<BrowserStateResult, { ok: false }>
 
 interface BrowserPolicyObservation {
+  dialog?: BrowserObservation['dialog']
   documentRevision: number
   elements: ReadonlyMap<string, BrowserObservedElement>
   observationContainsHumanInput: boolean
@@ -282,8 +284,34 @@ export class BrowserCapabilityService {
     const target = ref ? observation.elements.get(ref) ?? null : null
     if (ref && (!target || target.frameId !== resolved.frameId))
       return staleClassification()
+    const { action } = resolved
+    if (action.kind === 'dialog' && observation.dialog?.dialogId !== action.dialogId)
+      return staleClassification()
+    if (observation.dialog && action.kind !== 'dialog')
+      return { blocked: true, reason: 'BROWSER_DIALOG_PENDING' }
+    if (action.kind === 'batch') {
+      for (const item of action.actions) {
+        const control = observation.elements.get(item.ref)
+        if (control?.inputMode)
+          return { blocked: true, reason: 'BROWSER_HUMAN_INPUT_REQUIRED' }
+        if (!control || control.frameId !== resolved.frameId || !supportsBrowserTargetAction(control, item))
+          return staleClassification()
+      }
+    }
+    if (action.kind === 'authenticate' || action.kind === 'drag') {
+      const refs = action.kind === 'drag' ? [action.toRef] : [action.usernameRef, action.submitRef]
+      for (const ref of refs) {
+        if (!ref)
+          continue
+        const control = observation.elements.get(ref)
+        if (!control || control.frameId !== resolved.frameId)
+          return staleClassification()
+        if (control.inputMode || control.actions.includes('upload'))
+          return { blocked: true, reason: 'BROWSER_HUMAN_INPUT_REQUIRED' }
+      }
+    }
     const classification = classifyBrowserAction({
-      action: resolved.action,
+      action,
       observationContainsHumanInput: observation.observationContainsHumanInput,
       target,
     })
@@ -343,19 +371,22 @@ export class BrowserCapabilityService {
     return null
   }
 
-  act(input: BrowserCapabilityActInput, parent = new AbortController().signal): Promise<BrowserActResult> {
+  act(input: BrowserCapabilityActInput, parent = new AbortController().signal, grants?: readonly DirectoryGrant[]): Promise<BrowserActResult> {
     const captured = structuredClone(input)
+    const fileGrants = this.#getGrants && (input.action.kind === 'upload' || input.action.kind === 'download')
+      ? (grants ?? this.#getGrants()).map(cloneGrant)
+      : undefined
     const signal = AbortSignal.any([parent, this.#shutdown.signal])
     const operationId = randomUUID()
     return this.#queue(async () => {
       try {
-        return await this.#act(captured, signal, operationId)
+        return await this.#act(captured, signal, operationId, fileGrants)
       }
       finally { this.#publish({ kind: 'action', operationId, phase: 'caller-settled', cancelled: signal.aborted }) }
     }, signal)
   }
 
-  async #act(input: BrowserCapabilityActInput, signal: AbortSignal, operationId: string): Promise<BrowserActResult> {
+  async #act(input: BrowserCapabilityActInput, signal: AbortSignal, operationId: string, grants?: DirectoryGrant[]): Promise<BrowserActResult> {
     signal.throwIfAborted()
     const resolved = this.#resolveActInputForDispatch(input)
     const state = await this.#getState()
@@ -364,6 +395,8 @@ export class BrowserCapabilityService {
     if (!resolved || state.state.pageId !== resolved.pageId)
       return targetStale()
 
+    const prepared = await prepareBrowserFileTransfer(resolved.action, grants, signal)
+    signal.throwIfAborted()
     const acquired = await this.#host.acquireControl({
       owner: this.#owner!,
       pageId: resolved.pageId,
@@ -404,13 +437,18 @@ export class BrowserCapabilityService {
       this.#publish({ kind: 'action', operationId, phase: 'dispatched', cancelled: signal.aborted })
       const response = this.#track(async () => {
         try {
-          const result = await this.#host.act({ ...resolved, owner: this.#owner!, controlEpoch: lease.controlEpoch, sessionId: lease.sessionId })
+          const result = await this.#host.act({ ...resolved, ...prepared, owner: this.#owner!, controlEpoch: lease.controlEpoch, sessionId: lease.sessionId })
           this.#publish({ kind: 'action', operationId, phase: 'response-received', accepted: result.ok, cancelled: signal.aborted })
           return result
         }
-        catch (error) {
+        catch {
           this.#publish({ kind: 'action', operationId, phase: 'response-unknown', cancelled: signal.aborted })
-          throw error
+          signal.throwIfAborted()
+          return {
+            ok: false,
+            error: { code: 'BROWSER_PAGE_FAILED', recovery: 'read_again', reason: 'HOST_UNAVAILABLE' },
+            receipt: { effect: 'unknown' },
+          } as const
         }
       })
       const result = await waitForAbort(response, signal)
@@ -424,13 +462,13 @@ export class BrowserCapabilityService {
         || result.observation.sessionId !== lease.sessionId
       ) {
         this.#setBinding(null)
-        return sessionNotFound()
+        return { ...sessionNotFound(), receipt: { effect: 'unknown' } }
       }
       if (
         result.state.pageId !== lease.pageId
         || result.observation.pageId !== result.state.pageId
       ) {
-        return targetStale()
+        return { ...targetStale(), receipt: { effect: 'unknown' } }
       }
       this.#setPolicy(createPolicyObservation(result.observation))
       return result
@@ -729,6 +767,7 @@ function createPolicyObservation(
     },
   ]))
   return {
+    dialog: captured.dialog,
     documentRevision: captured.documentRevision,
     elements,
     observationContainsHumanInput: captured.elements.some(
@@ -741,6 +780,18 @@ function createPolicyObservation(
   }
 }
 
+function browserReviewIntent(action: BrowserCapabilityActParams['action'], observation: BrowserPolicyObservation): BrowserApprovalReviewInput['intent'] {
+  const { kind } = action
+  switch (kind) {
+    case 'upload': return { kind, paths: [...action.paths] }
+    case 'batch': return { kind, fields: action.actions.map(({ ref }) => observation.elements.get(ref)?.name?.slice(0, 1024) || ref) }
+    case 'dialog': return { kind, accept: action.accept }
+    case 'authenticate': return { kind, submit: !!action.submitRef }
+    case 'setChecked': return { kind, checked: action.checked }
+    case 'press': return action.modifiers && { kind, modifiers: [...action.modifiers] }
+  }
+}
+
 function createBrowserApprovalReview(
   input: BrowserCapabilityActParams,
   observation: BrowserPolicyObservation,
@@ -750,6 +801,7 @@ function createBrowserApprovalReview(
     action: browserActionDisplayKind(input.action),
     documentRevision: observation.documentRevision,
     effect: null,
+    intent: browserReviewIntent(input.action, observation),
     key: input.action.kind === 'press' ? input.action.key : null,
     observationId: observation.observationId,
     origin: observation.url === 'about:blank'
@@ -758,8 +810,8 @@ function createBrowserApprovalReview(
     pageId: observation.pageId,
     risk: 'interaction' as const,
     sessionId: observation.sessionId,
-    targetName: target?.name || null,
-    targetRole: target?.role ?? null,
+    targetName: observation.dialog?.message || target?.name || null,
+    targetRole: observation.dialog?.type ?? target?.role ?? null,
   }
   return {
     ...review,

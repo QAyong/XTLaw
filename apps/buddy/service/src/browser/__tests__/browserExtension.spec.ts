@@ -6,6 +6,7 @@ import type {
 } from '../../../../shared/browser'
 import type { ContextPanelOperationRecord } from '../../../../shared/context-panel/contextPanel'
 import type { RuntimeRpcPeerContract } from '../../../../shared/runtime/rpcPeer'
+import { resolve } from 'node:path'
 import { Check } from 'typebox/value'
 import { describe, expect, it, vi } from 'vitest'
 import { ContextPanelHost } from '../../../../electron/main/context-panel/ContextPanelHost'
@@ -568,6 +569,24 @@ describe('browserExtension', () => {
         url: READY_STATE.url,
       },
     })
+  })
+
+  it('rejects uploads when the current permit does not match the exact file list', async () => {
+    const approved = resolve('approved.txt')
+    const act = vi.fn().mockResolvedValue({ actionKind: 'upload', ok: true, observation: POST_ACTION_OBSERVATION, state: READY_STATE })
+    const extension = createBrowserExtension({
+      workspace: { resolve: async () => ({ service: { act } }) as never, list: async () => [], claim: vi.fn() },
+      getExecutionInputFiles: () => [approved],
+    })
+    const tool = requireTool(registerTools(extension), 'lexora_browser_act')
+    for (const paths of [[resolve('other.txt')], [approved, resolve('extra.txt')]]) {
+      const result = await execute(tool, { action: { kind: 'upload', ref: 'e1', paths } })
+      expect(result.details.code).toBe('PATH_OUTSIDE_GRANTED_DIRECTORY')
+    }
+    expect(act).not.toHaveBeenCalled()
+    const result = await execute(tool, { action: { kind: 'upload', ref: 'e1', paths: [approved] } })
+    expect(result.isError).toBe(false)
+    expect(act).toHaveBeenCalledOnce()
   })
 
   it('executes an action without copying its input into tool content or details', async () => {

@@ -253,6 +253,17 @@ describe('skill installation lifecycle', () => {
     expect((await restarted.loadForSpace(null)).skills).toMatchObject([{ id: global.id, name }])
   })
 
+  it('preserves disabled feature skills while their platform feature is unavailable', async () => {
+    const f = await fixture()
+    const name = 'lexora-buddy-animation'
+    await cp(await f.source(name), join(f.builtin, name), { recursive: true })
+    const app = (await f.service.list(null)).skills.find(skill => skill.name === name)!
+    await f.service.setEnabled({ spaceId: null, id: app.id, revision: app.managementRevision!, enabled: false })
+    await rm(f.builtin, { recursive: true })
+    await f.createService().initialize()
+    expect(f.repository.list()).toMatchObject([{ id: app.id, enabled: false }])
+  })
+
   it('keeps application packages immutable and allows same-name space installations', async () => {
     const f = await fixture()
     const source = await f.source('app-workflow')

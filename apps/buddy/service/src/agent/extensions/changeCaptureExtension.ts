@@ -10,8 +10,10 @@ import type { BuddyExtensionRunContext } from './BuddyExtensionRunContext'
 import { randomUUID } from 'node:crypto'
 import { resolveFilePath } from '../../../../platform/filesystem/resolveFilePath'
 import { isToolClassificationFailure } from '../../approvals/toolClassification'
+import { readToolCallBlockReason } from '../../permissions/permissionContract'
 import { ShellCommandDeadline } from '../../sandbox/ShellCommandDeadline'
 import { WSL_SHELL_TOOL_NAME } from '../../sandbox/wslShellCapability'
+import { webPolicyBlock } from '../../web/webGuidance'
 import { isShellToolName } from './piBuiltinTools'
 
 export type BuddyToolWrapper = <Parameters extends TSchema, Details>(tool: ToolDefinition<Parameters, Details>) => ToolDefinition<Parameters, Details>
@@ -67,6 +69,12 @@ export function createMutationToolWrapper(options: MutationToolOptions): BuddyTo
         }
         catch (error) {
           outcome = failureOutcome()
+          const denialCode = readToolCallBlockReason(error)
+          const hint = denialCode && webPolicyBlock(tool.name, denialCode)
+          if (hint && !executionSignal.aborted) {
+            await run.onToolExecutionDenied?.({ toolCallId, toolName: tool.name, denialCode })
+            throw Object.assign(new Error(hint, { cause: error }), { toolCallBlockReason: denialCode })
+          }
           throw error
         }
       }

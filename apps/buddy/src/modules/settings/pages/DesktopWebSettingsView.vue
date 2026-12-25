@@ -6,14 +6,15 @@ import { useLegalSettings } from '@/modules/settings/state/useLegalSettings'
 import DesktopLegalSettings from '@/modules/settings/widgets/web/DesktopLegalSettings.vue'
 import DesktopWebSettings from '@/modules/settings/widgets/web/DesktopWebSettings.vue'
 
-const { webSettings, mcpSettings, ready } = useSettingsContext()
+const { webSettings, mcpSettings, providerSettings, ready } = useSettingsContext()
 onMounted(() => {
   void ready.then(() => {
+    void providerSettings.loadModelCatalog()
     void webSettings.load()
     void mcpSettings.load()
   })
 })
-const { busy, error, language, snapshot, searchSources, load, setSearchEnabled, reorderSearch, setFetchEnabled, saveCredential, revealCredential } = webSettings
+const { busy, error, language, snapshot, searchSources, load, setSearchModel, setSearchEnabled, reorderSearch, setFetchEnabled, saveCredential, revealCredential } = webSettings
 const { busy: legalBusy, connector: legalConnector, saveToken: saveLegalToken } = useLegalSettings(mcpSettings)
 </script>
 
@@ -26,6 +27,7 @@ const { busy: legalBusy, connector: legalConnector, saveToken: saveLegalToken } 
       :snapshot="snapshot"
       :search-sources="searchSources"
       :load="load"
+      :set-search-model="setSearchModel"
       :set-search-enabled="setSearchEnabled"
       :reorder-search="reorderSearch"
       :set-fetch-enabled="setFetchEnabled"

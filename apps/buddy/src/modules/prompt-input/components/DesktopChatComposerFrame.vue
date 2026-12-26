@@ -63,14 +63,16 @@ withDefaults(defineProps<{
   position: relative;
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--buddy-border-strong);
+  border: 1px solid var(--buddy-border-subtle);
   border-radius: 6px;
   background: var(--buddy-surface-base);
   padding: 0.65rem;
-  transition: border-color 120ms ease;
+  transition: border-color 150ms ease, box-shadow 180ms ease;
 
+  // Keep the original :focus-within trigger (editor and toolbar), just swap the blue border for a neutral lift.
   &:focus-within {
-    border-color: var(--buddy-focus-ring);
+    border-color: color-mix(in srgb, var(--buddy-text-strong) 24%, transparent);
+    box-shadow: 0 2px 12px -2px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 45%)), 0 1px 3px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 30%));
   }
 }
 

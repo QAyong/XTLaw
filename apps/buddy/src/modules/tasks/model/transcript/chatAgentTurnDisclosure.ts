@@ -15,6 +15,7 @@ export interface ChatAgentTurnFailurePresentation {
 
 const SPECIFIC_FAILURE_MESSAGE_KEYS: Readonly<Record<string, BuddyI18nKey>> = {
   AUTHENTICATION_REQUIRED: 'desktop.error.authenticationRequired',
+  DIRECTORY_NOT_AUTHORIZED: 'desktop.error.directoryNotAuthorized',
   MODEL_NOT_SUPPORTED: 'desktop.chat.modelNotSupported',
   MODEL_RESOURCES_CHANGED: 'desktop.chat.modelResourcesChanged',
   MODEL_RESOURCES_UNAVAILABLE: 'desktop.chat.modelResourcesUnavailable',

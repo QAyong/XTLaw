@@ -4,7 +4,7 @@ import type { VirtualListInst } from 'naive-ui'
 
 import type { ChatOutlineItem } from '../../model/transcript/chatOutline'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
-import { Bot20Regular, Person20Regular, Wand20Regular } from '@vicons/fluent'
+import { Bot20Regular, Keyboard20Regular, Phone20Regular } from '@vicons/fluent'
 import { NVirtualList } from 'naive-ui'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 
@@ -27,8 +27,8 @@ const emit = defineEmits<{
 }>()
 
 const MAX_RAIL_ITEM_COUNT = 48
-const OUTLINE_ROW_HEIGHT = 32
-// Keep the custom scrollbar visible and flush against the panel's inner right border like the chat scrollport.
+const MAX_VISIBLE_ROWS = 20
+const OUTLINE_ROW_HEIGHT = 36
 const outlineScrollbarProps = {
   trigger: 'none',
   verticalRailStyle: {
@@ -46,28 +46,21 @@ const list = useTemplateRef<VirtualListInst>('list')
 const isExpanded = shallowRef(false)
 const scrollTop = shallowRef(0)
 const virtualItems = computed(() => [...props.items])
-const activeIndex = computed(() => props.items.findIndex(item => item.messageId === props.activeMessageId
-  || item.answers.some(answer => answer.id === props.activeMessageId)))
-const activeId = computed(() => props.items[activeIndex.value]?.messageId)
+const itemIndexes = computed(() => new Map(props.items.map((item, index) => [item.messageId, index])))
 const railItems = computed(() => {
   if (props.items.length <= MAX_RAIL_ITEM_COUNT)
     return props.items
 
+  const last = props.items.length - 1
   const indexes = Array.from({ length: MAX_RAIL_ITEM_COUNT }, (_, index) => (
-    Math.round(index * (props.items.length - 1) / (MAX_RAIL_ITEM_COUNT - 1))
+    Math.round(index * last / (MAX_RAIL_ITEM_COUNT - 1))
   ))
-  if (activeIndex.value >= 0 && !indexes.includes(activeIndex.value)) {
-    let nearestIndex = 0
-    for (let index = 1; index < indexes.length; index += 1) {
-      if (Math.abs(indexes[index] - activeIndex.value) < Math.abs(indexes[nearestIndex] - activeIndex.value))
-        nearestIndex = index
-    }
-    indexes[nearestIndex] = activeIndex.value
+  const active = itemIndexes.value.get(props.activeMessageId ?? '')
+  if (active !== undefined && !indexes.includes(active)) {
+    const nearest = Math.round(active * (MAX_RAIL_ITEM_COUNT - 1) / last)
+    indexes[Math.max(1, Math.min(MAX_RAIL_ITEM_COUNT - 2, nearest))] = active
   }
-
-  return [...new Set(indexes)]
-    .sort((left, right) => left - right)
-    .map(index => props.items[index])
+  return indexes.map(index => props.items[index])
 })
 
 watch(list, async (value) => {
@@ -107,9 +100,25 @@ async function handleListKeydown(event: KeyboardEvent, index: number) {
     root.value?.querySelector<HTMLButtonElement>(`[data-outline-index="${nextIndex}"]`)?.focus({ preventScroll: true })
 }
 
+let lastIndicator: { messageId: string, center: number } | null = null
+
 function expand() {
+  if (isExpanded.value)
+    return
   isExpanded.value = true
   emit('prepare')
+}
+
+function expandAt(messageId: string) {
+  const height = Math.min(root.value?.clientHeight ?? 0, MAX_VISIBLE_ROWS * OUTLINE_ROW_HEIGHT)
+  const center = Math.floor(height / (2 * OUTLINE_ROW_HEIGHT))
+  if (messageId !== lastIndicator?.messageId || center !== lastIndicator.center) {
+    lastIndicator = { messageId, center }
+    const index = itemIndexes.value.get(messageId) ?? 0
+    scrollTop.value = Math.max(0, index - center) * OUTLINE_ROW_HEIGHT
+    list.value?.scrollTo({ top: scrollTop.value })
+  }
+  expand()
 }
 
 function collapse() {
@@ -118,26 +127,32 @@ function collapse() {
 
 function handleFocusOut(event: FocusEvent) {
   if (!root.value?.contains(event.relatedTarget as Node | null))
-    isExpanded.value = false
+    collapse()
 }
 
-function roleLabel(item: ChatOutlineItem): string {
-  return t(item.kind === 'input' ? 'desktop.chat.outlineInput' : 'desktop.chat.outlineOutput')
+function handleMouseLeave() {
+  if (!root.value?.matches(':focus-within'))
+    collapse()
 }
 
 function itemText(item: ChatOutlineItem): string {
-  return item.attachmentOnly ? t('desktop.chat.outlineAttachment') : item.text
+  return item.text || t('desktop.chat.outlineAttachment')
 }
 
 function itemAriaLabel(item: ChatOutlineItem): string {
+  const role = item.sender.kind === 'user'
+    ? t('desktop.chat.outlineInput')
+    : item.sender.name || t('desktop.chat.outlineOutput')
   return t('desktop.chat.outlineNavigate', {
-    role: roleLabel(item),
+    role,
     text: itemText(item),
   })
 }
 
 function roleIcon(item: ChatOutlineItem) {
-  return item.kind === 'input' ? Person20Regular : Bot20Regular
+  if (item.sender.kind === 'assistant')
+    return Bot20Regular
+  return item.sender.source === 'mobile' ? Phone20Regular : Keyboard20Regular
 }
 
 function handleRailWheel(event: WheelEvent) {
@@ -165,20 +180,25 @@ function select(messageId: string) {
   <aside
     v-if="items.length"
     ref="root"
-    class="buddy-chat-outline"
-    :class="{ 'is-left': position.endsWith('left'), 'is-center': position.startsWith('center'), 'is-bottom': position.startsWith('bottom') }"
+    class="buddy-chat-outline absolute z-4 top-4 right-[0.875rem] max-w-[calc(100%_-_1.75rem)] h-[calc(100%_-_2rem)] pointer-events-none"
+    :class="[isExpanded ? 'w-[21rem]' : 'w-[14px]', { 'is-left': position.endsWith('left'), 'is-center': position.startsWith('center'), 'is-bottom': position.startsWith('bottom') }]"
     tabindex="-1"
     :aria-label="t('desktop.chat.outline')"
     @focusin="expand"
     @focusout="handleFocusOut"
-    @mouseleave="collapse"
+    @mouseleave="handleMouseLeave"
+    @keydown.esc.stop.prevent="collapse"
   >
     <section
       v-if="isExpanded"
-      class="buddy-chat-outline__panel"
-      :style="{ '--buddy-outline-content-height': `${items.length * OUTLINE_ROW_HEIGHT}px` }"
+      class="buddy-chat-outline__panel absolute top-0 left-0 right-[calc(14px_+_0.5rem)] box-border flex h-[calc(var(--buddy-outline-content-height)_+_1.25rem_+_2px)] max-h-full flex-col gap-1 border-1 border-solid border-border rounded-micro bg-raised shadow-overlay py-[0.625rem] px-0 pointer-events-auto"
+      :style="{
+        '--buddy-outline-content-height': `${Math.min(items.length, MAX_VISIBLE_ROWS) * OUTLINE_ROW_HEIGHT}px`,
+        '--buddy-outline-row-height': `${OUTLINE_ROW_HEIGHT}px`,
+        '--buddy-outline-digits': `${Math.max(3, String(items.length).length)}ch`,
+      }"
     >
-      <div v-if="isLoading" class="buddy-chat-outline__loading" role="status">
+      <div v-if="isLoading" class="text-muted text-[0.68rem] leading-[1.5] py-[0.125rem] px-1" role="status">
         {{ t('desktop.chat.outlineLoading') }}
       </div>
       <NVirtualList
@@ -196,60 +216,53 @@ function select(messageId: string) {
         <template #default="{ item, index }">
           <li
             :key="item.messageId"
-            class="buddy-chat-outline__item"
-            :class="[`is-${item.kind}`, { 'is-active': item.messageId === activeId }]"
+            class="buddy-chat-outline__item flex items-center box-border min-w-0 rounded-micro text-fg py-px"
+            :class="[item.sender.kind === 'user' ? 'is-input' : 'is-output', { 'is-active': item.messageId === activeMessageId }]"
             :aria-posinset="index + 1"
             :aria-setsize="items.length"
           >
             <button
               type="button"
-              class="buddy-chat-outline__item-button"
+              class="buddy-chat-outline__item-button box-border grid flex-1 h-full min-w-0 grid-cols-[auto_minmax(0,_1fr)] items-center gap-[7px] border-0 bg-transparent text-inherit cursor-pointer py-0 px-2 text-left ui-focus-ring"
               :data-outline-index="index"
               :aria-label="itemAriaLabel(item)"
-              :aria-current="item.messageId === activeId ? 'location' : undefined"
+              :aria-current="item.messageId === activeMessageId ? 'location' : undefined"
               @click="select(item.messageId)"
               @keydown="handleListKeydown($event, index)"
             >
-              <DesktopIcon
-                class="buddy-chat-outline__role-icon"
-                :component="roleIcon(item)"
-                :title="roleLabel(item)"
-                aria-hidden="true"
-              />
-              <span class="buddy-chat-outline__text">{{ itemText(item) }}</span>
-            </button>
-            <button
-              v-for="answer in item.answers"
-              :key="answer.id"
-              type="button"
-              class="flex h-full flex-none items-center rounded-micro border-0 bg-transparent px-1 text-muted hover:text-accent-text ui-focus-ring cursor-pointer"
-              :aria-label="t('desktop.chat.outlineNavigate', { role: answer.sender.kind === 'assistant' && answer.sender.name || t('desktop.chat.outlineOutput'), text: answer.text || t('desktop.chat.outlineAttachment') })"
-              :title="answer.text || t('desktop.chat.outlineAttachment')"
-              @click="select(answer.id)"
-            >
-              <DesktopIcon :component="Wand20Regular" :size="14" />
+              <span class="buddy-chat-outline__identity flex items-center gap-1 text-[11px] font-semibold tabular-nums" aria-hidden="true">
+                <DesktopIcon
+                  class="buddy-chat-outline__role-icon"
+                  :component="roleIcon(item)"
+                  :title="t(item.sender.kind === 'user' ? 'desktop.chat.outlineInput' : 'desktop.chat.outlineOutput')"
+                  :size="18"
+                />
+                <span class="buddy-chat-outline__number">{{ index + 1 }}</span>
+              </span>
+              <span class="buddy-chat-outline__summary overflow-hidden text-[13px] leading-[21px] text-ellipsis whitespace-nowrap">{{ itemText(item) }}</span>
             </button>
           </li>
         </template>
       </NVirtualList>
     </section>
 
-    <ol class="buddy-chat-outline__rail" @wheel.prevent="handleRailWheel">
+    <ol class="buddy-chat-outline__rail box-border flex w-[14px] h-full flex-col items-end m-0 overflow-hidden py-[0.125rem] px-0" @wheel.prevent="handleRailWheel">
       <li
         v-for="item in railItems"
         :key="item.messageId"
-        class="buddy-chat-outline__indicator"
-        :class="{ 'is-active': item.messageId === activeId }"
+        class="buddy-chat-outline__indicator flex w-full max-h-[7px] justify-end"
+        :class="{ 'is-active': item.messageId === activeMessageId }"
       >
         <button
           type="button"
-          class="buddy-chat-outline__indicator-button"
+          class="buddy-chat-outline__indicator-button flex w-full items-center justify-end border-0 bg-transparent cursor-pointer p-0 pointer-events-auto focus-visible:outline-0"
           :aria-label="itemAriaLabel(item)"
-          :aria-current="item.messageId === activeId ? 'location' : undefined"
+          :aria-current="item.messageId === activeMessageId ? 'location' : undefined"
           @click="select(item.messageId)"
-          @mouseenter="expand"
+          @mouseenter="expandAt(item.messageId)"
+          @focus="expandAt(item.messageId)"
         >
-          <span class="buddy-chat-outline__indicator-line" />
+          <span class="buddy-chat-outline__indicator-line block w-[10px] h-[min(2px,_100%)] rounded-[1px] bg-border-strong" />
         </button>
       </li>
     </ol>
@@ -258,25 +271,21 @@ function select(messageId: string) {
 
 <style scoped lang="scss">
 .buddy-chat-outline {
-  position: absolute;
-  z-index: 4;
-  top: 1rem;
-  right: 0.875rem;
-  width: 14px;
-  height: calc(100% - 2rem);
-  pointer-events: none;
-
   &.is-left {
     right: auto;
     left: 0.875rem;
 
+    .buddy-chat-outline__rail {
+      margin-left: 0;
+    }
+
     .buddy-chat-outline__panel {
-      right: auto;
-      left: calc(100% + 0.5rem);
+      right: 0;
+      left: calc(14px + 0.5rem);
 
       &::after {
         right: auto;
-        left: -0.5rem;
+        left: calc(-0.5rem - 1px);
       }
     }
 
@@ -309,39 +318,14 @@ function select(messageId: string) {
 }
 
 .buddy-chat-outline__panel {
-  position: absolute;
-  top: 0;
-  right: calc(100% + 0.5rem);
-  box-sizing: border-box;
-  display: flex;
-  width: 15rem;
-  height: calc(var(--buddy-outline-content-height) + 1.25rem + 2px);
-  max-height: 100%;
-  flex-direction: column;
-  gap: 0.25rem;
-  border: 1px solid var(--buddy-border-subtle);
-  border-radius: var(--buddy-radius-micro);
-  background: var(--buddy-surface-raised);
-  box-shadow: var(--buddy-shadow-overlay);
-  // Horizontal row spacing lives on the items so the scrollbar reaches the inner right edge.
-  padding: 0.625rem 0;
-  pointer-events: auto;
-
   &::after {
     position: absolute;
     top: 0;
-    right: -0.5rem;
-    width: 0.5rem;
+    right: calc(-0.5rem - 1px);
+    width: calc(0.5rem + 1px);
     height: 100%;
     content: '';
   }
-}
-
-.buddy-chat-outline__loading {
-  color: var(--buddy-text-secondary);
-  font-size: 0.68rem;
-  line-height: 1.5;
-  padding: 0.125rem 0.625rem;
 }
 
 .buddy-chat-outline__list {
@@ -363,21 +347,26 @@ function select(messageId: string) {
 }
 
 :deep(.buddy-chat-outline__visible-items) {
+  box-sizing: border-box;
   margin: 0;
-  padding: 0;
+  padding: 0 0.75rem 0 0.625rem;
   list-style: none;
 }
 
 .buddy-chat-outline__item {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  height: 32px;
-  min-width: 0;
-  margin-inline: 0.625rem 0.75rem;
-  border-radius: var(--buddy-radius-micro);
-  color: var(--buddy-text-primary);
-  padding-block: 2px;
+  height: var(--buddy-outline-row-height);
+
+  &.is-output:not(.is-active) {
+    color: var(--buddy-text-secondary);
+  }
+
+  &.is-output .buddy-chat-outline__summary {
+    font-size: 12.5px;
+  }
+
+  &.is-active .buddy-chat-outline__summary {
+    font-weight: 550;
+  }
 
   &.is-active .buddy-chat-outline__item-button {
     background: var(--buddy-accent-surface);
@@ -390,93 +379,29 @@ function select(messageId: string) {
 }
 
 .buddy-chat-outline__item-button {
-  box-sizing: border-box;
-  display: grid;
-  flex: 1;
-  width: auto;
-  height: 100%;
-  min-width: 0;
-  grid-template-columns: 1rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.375rem;
-  border: 0;
   border-radius: inherit;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 0 0.5rem;
-  text-align: left;
-
-  &:focus-visible {
-    outline: 2px solid var(--buddy-focus-ring);
-    outline-offset: -2px;
-  }
 }
 
-.buddy-chat-outline__role-icon {
-  font-size: 1rem;
-
-  .buddy-chat-outline__item.is-input & {
-    color: var(--buddy-text-primary);
-  }
-
-  .buddy-chat-outline__item.is-output & {
-    color: var(--buddy-accent-text);
-  }
+.buddy-chat-outline__number {
+  width: var(--buddy-outline-digits);
+  text-align: right;
 }
 
-.buddy-chat-outline__text {
-  overflow: hidden;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.buddy-chat-outline__item:not(.is-active) .buddy-chat-outline__identity {
+  color: var(--buddy-text-secondary);
+}
+
+.buddy-chat-outline__item.is-output:not(.is-active) .buddy-chat-outline__role-icon {
+  color: var(--buddy-accent-text);
 }
 
 .buddy-chat-outline__rail {
-  box-sizing: border-box;
-  display: flex;
-  width: 100%;
-  height: 100%;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  margin: 0;
-  overflow: hidden;
-  padding: 0.125rem 0;
+  margin-left: auto;
   list-style: none;
 }
 
 .buddy-chat-outline__indicator {
-  display: flex;
-  width: 100%;
-  max-height: 6px;
-  flex: 1 1 6px;
-  justify-content: flex-end;
-}
-
-.buddy-chat-outline__indicator-button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: flex-end;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-  pointer-events: auto;
-
-  &:focus-visible {
-    outline: 0;
-  }
-}
-
-.buddy-chat-outline__indicator-line {
-  display: block;
-  width: 10px;
-  height: min(2px, 100%);
-  border-radius: 1px;
-  background: var(--buddy-border-strong);
+  flex: 1 1 7px;
 }
 
 .buddy-chat-outline__indicator.is-active .buddy-chat-outline__indicator-line,

@@ -9,7 +9,7 @@ import { useOptionalDesktopUi } from '@/shared/ui/desktopUiContext'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { presentChatActivityLayout } from '../../model/transcript/chatActivityLayout'
 import { summarizeChatActivity, summarizeChatActivityCounts } from '../../model/transcript/chatActivitySummary'
-import { canExpandChatTool, isChatToolActive, isChatToolIssue } from '../../model/transcript/chatToolDisplay'
+import { canExpandChatTool, describeChatTool, isChatToolActive, isChatToolIssue } from '../../model/transcript/chatToolDisplay'
 import { useExecutionTree } from '../../state/runs/chatExecutionContext'
 import BuddyChatActivitySpinner from './BuddyChatActivitySpinner.vue'
 import BuddyChatDisclosure from './BuddyChatDisclosure.vue'
@@ -22,7 +22,6 @@ import { useChatContent } from './chatContentContext'
 import { useChatTranscriptValue } from './chatTranscriptPresentation'
 
 const props = defineProps<{
-  awaitingOutput?: boolean
   group: ChatAgentActivityGroup
   language: BuddyLocale
   openEntries: ReadonlyMap<string, boolean>
@@ -54,17 +53,27 @@ const nodes = computed(() => props.group.nodes)
 const singleTool = computed(() => nodes.value.length === 1 && nodes.value[0]?.kind === 'tool')
 const singleReasoning = computed(() => nodes.value.length > 0 && nodes.value.every(node => node.kind === 'reasoning'))
 const showAll = computed(() => open.value || singleTool.value || singleReasoning.value)
-const layout = computed(() => {
-  if (showAll.value)
-    return presentChatActivityLayout(nodes.value)
-  const entries = nodes.value.filter((node): node is ChatAgentToolNode =>
-    node.kind === 'tool' && !!node.toolCallId && isChatToolActive(node) && (props.awaitingOutput || node.progressPlacement === 'inline'))
-  return { entries, compact: null }
+const layout = computed(() => showAll.value
+  ? presentChatActivityLayout(nodes.value)
+  : { entries: [] as ReturnType<typeof presentChatActivityLayout>['entries'], compact: null })
+const liveDetail = computed(() => {
+  const node = showAll.value
+    ? undefined
+    : nodes.value.findLast((item): item is ChatAgentToolNode => item.kind === 'tool' && isChatToolActive(item))
+  if (!node)
+    return ''
+  const display = describeChatTool(node, props.language)
+  return [display.label, display.fullTarget].filter(Boolean).join(' · ')
 })
 const showBottomCollapse = computed(() => layout.value.entries.filter(entry => entry.kind !== 'tool-details').length > 8)
 const issues = computed(() => props.group.nodes.filter(node => node.kind === 'tool' && isChatToolIssue(node)))
 const fullSummary = computed(() => summarizeChatActivityCounts(props.group, props.language, Infinity))
 const summary = computed(() => summarizeChatActivity(props.group, props.language))
+const headerLabel = computed(() => {
+  if (open.value)
+    return fullSummary.value
+  return liveDetail.value ? `${summary.value.label} · ${liveDetail.value}` : summary.value.label
+})
 
 function isEntryOpen(id: string) {
   return showAll.value && props.openEntries?.get(id) === true
@@ -135,16 +144,15 @@ function collapseFromBottom() {
       'is-open': open,
       'is-active': active,
       'is-grouped': !singleTool && !singleReasoning,
-      'is-between-tools': awaitingOutput && !showAll && !layout.entries.length,
     }"
     :data-status="group.status"
   >
     <div v-if="!singleTool && !singleReasoning" class="buddy-chat-activity-group__heading">
-      <button ref="header" class="buddy-chat-activity-group__header buddy-chat-activity-row" type="button" :aria-expanded="open" :aria-controls="bodyId" :aria-label="[fullSummary, stateLabel].filter(Boolean).join(' · ')" @click="open = !open">
+      <button ref="header" class="buddy-chat-activity-group__header buddy-chat-activity-row" type="button" :aria-expanded="open" :aria-controls="bodyId" :aria-label="[headerLabel, stateLabel].filter(Boolean).join(' · ')" @click="open = !open">
         <BuddyChatToolIcon v-if="summary.icon !== 'reasoning'" :icon="summary.icon" class="buddy-chat-activity-row__icon" aria-hidden="true" />
         <DesktopIcon v-else :component="Thinking20Regular" class="buddy-chat-activity-row__icon" aria-hidden="true" />
         <BuddyChatShimmerText class="buddy-chat-activity-row__label" :mode="active ? 'continuous' : 'static'">
-          {{ open ? fullSummary : summary.label }}
+          {{ headerLabel }}
         </BuddyChatShimmerText>
         <span v-if="!group.pendingToolCount && (group.status === 'interrupted' || group.status === 'resource' || group.status === 'queued')" class="buddy-chat-activity-group__status">{{ stateLabel }}</span>
         <span class="buddy-chat-activity-group__toggle" :class="{ 'is-loading': active && !open }" aria-hidden="true">
@@ -158,7 +166,7 @@ function collapseFromBottom() {
       </button>
     </div>
     <BuddyChatDisclosure>
-      <div v-if="showAll || layout.entries.length" :id="bodyId" ref="content" class="buddy-chat-activity-group__content" :class="{ 'is-automatic': !open }">
+      <div v-if="showAll" :id="bodyId" ref="content" class="buddy-chat-activity-group__content">
         <template v-for="entry in layout.entries" :key="entry.id">
           <BuddyChatToolRow
             v-if="entry.kind === 'tool'"
@@ -275,10 +283,6 @@ function collapseFromBottom() {
   margin-top: 4px;
   color: var(--buddy-text-muted);
   font-size: var(--buddy-chat-caption-font-size);
-}
-
-.buddy-chat-activity-group__content.is-automatic[inert] {
-  display: none;
 }
 
 .is-grouped > .buddy-chat-activity-group__content {

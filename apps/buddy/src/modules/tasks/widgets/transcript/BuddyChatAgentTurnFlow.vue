@@ -15,7 +15,6 @@ import { useChatActivityNavigation } from './useChatActivityNavigation'
 
 const props = defineProps<{
   active?: boolean
-  awaitingOutput?: boolean
   collapsed?: boolean
   completed?: boolean
   disclosureId?: string
@@ -52,7 +51,7 @@ function toggleDisclosure() {
   else
     standaloneCollapsed.value = !standaloneCollapsed.value
 }
-const rows = computed(() => rowProjector.project(props.nodes))
+const rows = computed(() => rowProjector.project(props.nodes, props.completed === true || props.active === false))
 const summary = computed(() => props.active
   ? t('desktop.chat.processReasoningRunning')
   : props.completed && props.duration
@@ -87,7 +86,6 @@ defineExpose({ revealActivity })
           v-if="row.kind === 'activity-group'"
           :ref="view => navigation.register(row.id, view)"
           :group="row"
-          :awaiting-output="awaitingOutput && row === rows.at(-1)"
           :language="language"
           :open-entries="openEntries"
           @toggle-entry="toggleEntry"

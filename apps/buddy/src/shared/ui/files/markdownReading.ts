@@ -1,5 +1,6 @@
 import type { CrepeLocale } from '@milkdown/crepe'
 import type { MarkdownImageResolver } from '@/shared/ui/markdown/markdownImage'
+import { EditorView } from '@codemirror/view'
 import { Crepe, CrepeFeature } from '@milkdown/crepe'
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import { editorViewCtx } from '@milkdown/kit/core'
@@ -63,6 +64,16 @@ const chinese: Partial<CrepeLocale> = {
   'table.alignLeft': '左对齐',
   'table.alignCenter': '居中',
   'table.alignRight': '右对齐',
+}
+
+// Read document offsets rather than concatenating highlighted spans and line widgets.
+export function readCodeSelection(content: HTMLElement, range: Range): string | null {
+  const view = EditorView.findFromDOM(content)
+  if (!view || view.contentDOM !== content || !content.contains(range.commonAncestorContainer))
+    return null
+  const from = view.posAtDOM(range.startContainer, range.startOffset)
+  const to = view.posAtDOM(range.endContainer, range.endOffset)
+  return view.state.doc.sliceString(from, to)
 }
 
 type CodeMirrorTheme = Parameters<typeof setCodeMirrorTheme>[0]
@@ -149,6 +160,7 @@ export function createReadingEditor(root: HTMLElement, options: {
   })))
   return {
     crepe,
+    readCodeSelection,
     setLanguage(language: string) {
       crepe.setLocale(language === 'zh-CN' ? chinese : {})
     },

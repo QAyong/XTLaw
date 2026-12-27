@@ -10,8 +10,11 @@ const root = useTemplateRef<HTMLElement>('root')
 const isDark = computed(() => desktopThemeSnapshot.value.active.descriptor.appearance === 'dark')
 const failed = ref(false)
 const ready = ref(false)
-defineExpose({ ready })
 let editor: ReturnType<typeof createReadingEditor> | undefined
+defineExpose({
+  ready,
+  readCode: (content: HTMLElement, range: Range) => editor?.readCodeSelection(content, range) ?? null,
+})
 let disposed = false
 
 // The stock uploader inserts temporary blob URLs. Only persistent paths belong in a file.

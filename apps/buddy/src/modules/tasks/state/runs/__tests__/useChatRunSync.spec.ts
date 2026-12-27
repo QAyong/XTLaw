@@ -885,7 +885,7 @@ describe('useChatRunSync', () => {
         ],
       }),
     })
-    api.conversations.readEventPage = vi.fn(async ({ runId }) => {
+    api.conversations.readEventPage = vi.fn(async () => {
       await eventsReady.promise
       return { events: [toolEvent], nextSequence: null }
     })

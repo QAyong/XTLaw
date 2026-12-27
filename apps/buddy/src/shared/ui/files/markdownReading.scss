@@ -26,7 +26,7 @@
   --crepe-z-index-floating: 20;
   --crepe-shadow-1:
     0 0 0 1px var(--buddy-border-subtle),
-    0 4px 16px rgb(0 0 0 / 12%);
+    0 2px 8px rgb(0 0 0 / 10%);
   --crepe-shadow-2:
     0 0 0 1px var(--buddy-border-subtle),
     0 8px 24px rgb(0 0 0 / 16%);
@@ -307,7 +307,7 @@
       top: -34px;
       border-radius: 6px;
       background: var(--buddy-surface-raised);
-      box-shadow: 0 0 0 1px var(--buddy-border-subtle), 0 2px 8px rgb(0 0 0 / 10%);
+      box-shadow: var(--crepe-shadow-1);
 
       button {
         width: 24px;
@@ -402,8 +402,134 @@
     }
   }
 
+  // Keep the address flexible in split panes. The buttons retain their hit areas.
+  .milkdown :is(.milkdown-link-preview, .milkdown-link-edit) {
+    max-width: min(100%, calc(100vw - 16px));
+
+    .link-display {
+      flex: 0 1 auto;
+      min-width: 0;
+      width: auto;
+      max-width: 200px;
+      margin-inline: 3px;
+      color: var(--buddy-text-primary);
+      font-size: 12px;
+    }
+
+    .input-area {
+      flex: 1 1 auto;
+      width: 200px;
+      min-width: 0;
+      margin-inline: 6px;
+    }
+  }
+
+  .milkdown :is(.milkdown-link-preview, .milkdown-link-edit, .milkdown-image-block, .milkdown-image-inline) {
+    :is(.link-preview, .link-edit, .image-edit, .operation) {
+      align-items: center;
+      height: 28px;
+      padding: 2px;
+      gap: 2px;
+      background: var(--buddy-surface-raised);
+      border-radius: 6px;
+      box-shadow: var(--crepe-shadow-1);
+      font: 12px/1.4 var(--buddy-font-ui);
+    }
+
+    :is(.link-preview, .link-edit, .image-edit, .operation) :is(.button, .operation-item, .image-icon, .confirm) {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 4px;
+      color: var(--buddy-text-secondary);
+      line-height: 1;
+
+      svg {
+        width: 15px;
+        height: 15px;
+        fill: currentColor;
+      }
+
+      &:not(.image-icon):hover {
+        background: var(--buddy-state-hover);
+        color: var(--buddy-text-primary);
+      }
+    }
+
+    :is(.input-area, .link-input-area, .caption-input) {
+      height: 24px;
+      font: 12px/24px var(--buddy-font-ui);
+      color: var(--buddy-text-primary);
+      caret-color: var(--buddy-text-primary);
+    }
+
+    :is(.image-edit, .link-edit):focus-within {
+      outline: 1px solid var(--buddy-accent-text);
+    }
+  }
+
+  .milkdown .milkdown-image-inline {
+    max-width: 100%;
+
+    .empty-image-inline {
+      width: 240px;
+      max-width: 100%;
+    }
+  }
+
+  .milkdown :is(.milkdown-image-block, .milkdown-image-inline) .image-edit {
+    .link-importer {
+      min-width: 0;
+
+      .link-input-area { width: 100%; }
+
+      .placeholder {
+        max-width: 100%;
+        color: var(--buddy-text-secondary);
+
+        .text {
+          margin: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+    }
+
+    .image-preview img {
+      display: block;
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+    }
+  }
+
   .milkdown .milkdown-image-block {
     margin: 0.5rem 0;
+
+    .image-wrapper .operation {
+      top: 6px;
+      right: 6px;
+      transition: opacity 120ms ease;
+
+      > .operation-item {
+        background: transparent;
+        opacity: 1;
+      }
+    }
+
+    .image-edit .confirm {
+      min-width: 42px;
+      width: auto;
+      padding: 0 8px;
+      font-size: 12px;
+      color: var(--buddy-accent-text);
+      background: var(--buddy-accent-surface);
+    }
 
     > .image-wrapper img {
       min-height: 0;
@@ -411,9 +537,15 @@
       object-fit: contain;
     }
 
-    .caption-input {
+    .image-wrapper + .caption-input {
+      padding-inline: 6px;
+      border-radius: 4px;
       color: var(--buddy-text-secondary);
-      font-size: 0.875em;
+
+      &:focus {
+        background: var(--buddy-surface-subtle);
+        color: var(--buddy-text-primary);
+      }
     }
   }
 

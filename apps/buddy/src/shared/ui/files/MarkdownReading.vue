@@ -86,7 +86,10 @@ watch(() => props.text, (text) => {
     syncText(text)
 })
 watch(() => props.language, language => editor?.setLanguage(language))
-watch(isDark, dark => editor?.setTheme(dark))
+watch(isDark, (dark) => {
+  if (ready.value)
+    editor?.setTheme(dark)
+})
 onBeforeUnmount(() => {
   disposed = true
   if (ready.value)

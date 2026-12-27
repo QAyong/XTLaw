@@ -96,6 +96,11 @@ export function createReadingEditor(root: HTMLElement, options: {
     featureConfigs: {
       // A virtual caret prepends a DOM node, toggling the first block's :first-child margin on selection.
       [CrepeFeature.Cursor]: { virtual: false },
+      [CrepeFeature.ListItem]: {
+        orderedListMarkers: ['decimal'],
+        checkBoxCheckedIcon: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6" fill="none" stroke="var(--buddy-surface-base)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        checkBoxUncheckedIcon: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+      },
       [CrepeFeature.Table]: {
         selectCellOnClick: false,
         colDragHandleIcon: tableMenuIcon,
@@ -148,6 +153,8 @@ export function createReadingEditor(root: HTMLElement, options: {
       crepe.setLocale(language === 'zh-CN' ? chinese : {})
     },
     setTheme(isDark: boolean) {
+      if (dark === isDark)
+        return
       dark = isDark
       crepe.editor.action((ctx) => {
         if (ctx.isInjected('CodeMirrorThemeCtx'))

@@ -13,6 +13,12 @@
       list-style: none;
     }
 
+    @media (max-width: 1023px) {
+      ul {
+        margin-block: calc(4em / 3);
+      }
+    }
+
     .milkdown-list-item-block {
       & + .milkdown-list-item-block {
         margin-top: 0.1875rem;
@@ -35,7 +41,9 @@
         user-select: none;
 
         &:has(> .ordered) {
-          width: max(2.25em, 5ch);
+          min-width: max(2.25em, 5ch);
+          width: max-content;
+          padding-inline-end: 4px;
           justify-content: flex-end;
         }
 
@@ -63,6 +71,8 @@
           width: 20px;
           height: 20px;
         }
+
+        .bullet { transform: translateX(-3px); }
 
         .bullet,
         .unchecked {

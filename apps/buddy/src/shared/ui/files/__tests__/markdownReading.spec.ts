@@ -8,6 +8,7 @@ import { findQuoteTextRanges } from '@/shared/ui/selection/quoteText'
 import { readResourceTextSelection } from '@/shared/ui/selection/resourceQuoteSelection'
 import { createReadingEditor } from '../markdownReading'
 import MarkdownReading from '../MarkdownReading.vue'
+import sample from './markdownReadingSample.md?raw'
 
 beforeEach(() => {
   class Observer {
@@ -37,6 +38,25 @@ async function open(text: string) {
   const view = reader.crepe.editor.action(ctx => ctx.get(editorViewCtx))
   return { reader, view, edit, root }
 }
+
+it('keeps task controls editable in the reading comparison sample', async () => {
+  const { reader, root, edit } = await open(sample)
+  try {
+    expect(root.querySelectorAll('.label.checked')).toHaveLength(2)
+    expect(root.querySelectorAll('.label.unchecked')).toHaveLength(1)
+    expect(root.querySelectorAll('.children > .content-dom > p')).toHaveLength(9)
+    expect(reader.crepe.getMarkdown()).toBe(sample)
+    expect(edit).not.toHaveBeenCalled()
+    root.querySelector('.label.unchecked')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(root.querySelectorAll('.label.checked')).toHaveLength(3)
+    expect(reader.crepe.getMarkdown()).toContain('[x] 未完成丙')
+    expect(reader.crepe.getMarkdown()).toContain('![图片](demo.png)')
+  }
+  finally {
+    await reader.crepe.destroy()
+  }
+})
 
 it('preserves untouched Markdown and synchronously publishes only user edits', async () => {
   const original = '---\ntitle: 案件\n---\n\n# 标题\n\n正文\n\n|a|b|\n|-|-|\n|1|2|\n\n![证据](./a.png)\n\n```mermaid\ngraph LR\n```\n\n说明[^1]\n\n[^1]: 注释\n'

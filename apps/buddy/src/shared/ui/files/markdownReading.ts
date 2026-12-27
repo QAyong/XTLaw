@@ -1,6 +1,7 @@
 import type { CrepeLocale } from '@milkdown/crepe'
 import type { MarkdownImageResolver } from '@/shared/ui/markdown/markdownImage'
 import { Crepe, CrepeFeature } from '@milkdown/crepe'
+import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { Plugin } from '@milkdown/kit/prose/state'
 import { $prose } from '@milkdown/kit/utils'
@@ -64,15 +65,23 @@ const chinese: Partial<CrepeLocale> = {
   'table.alignRight': '右对齐',
 }
 
+type CodeMirrorTheme = Parameters<typeof setCodeMirrorTheme>[0]
+
 export function createReadingEditor(root: HTMLElement, options: {
   text: string
   name: string
   language: string
+  isDark?: boolean
   resolveImage?: MarkdownImageResolver
   edit: (text: string) => void
 }) {
   let source = options.text
   let applying = false
+  let dark = options.isDark ?? false
+  let darkCodeTheme: CodeMirrorTheme | undefined
+  // Crepe defaults CodeMirror to `oneDark`. Light mode drops that extension so
+  // `basicSetup`'s `defaultHighlightStyle` and Crepe's light base theme apply.
+  const codeTheme = (): CodeMirrorTheme => (dark && darkCodeTheme ? darkCodeTheme : [])
   const crepe = new Crepe({
     root,
     ariaLabel: options.name,
@@ -109,6 +118,14 @@ export function createReadingEditor(root: HTMLElement, options: {
       },
     },
   })
+  // Feature configs run first in registration order, so the default dark theme
+  // is already injected when this runs and can be reused across mode switches.
+  crepe.editor.config((ctx) => {
+    if (!ctx.isInjected('CodeMirrorThemeCtx'))
+      return
+    darkCodeTheme = ctx.get<CodeMirrorTheme, 'CodeMirrorThemeCtx'>('CodeMirrorThemeCtx')
+    setCodeMirrorTheme(codeTheme())(ctx)
+  })
   // The debounced markdownUpdated event can arrive after a save or mode switch.
   // Publish document transactions immediately, ignoring selection and host updates.
   crepe.editor.use($prose(() => new Plugin({
@@ -129,6 +146,13 @@ export function createReadingEditor(root: HTMLElement, options: {
     crepe,
     setLanguage(language: string) {
       crepe.setLocale(language === 'zh-CN' ? chinese : {})
+    },
+    setTheme(isDark: boolean) {
+      dark = isDark
+      crepe.editor.action((ctx) => {
+        if (ctx.isInjected('CodeMirrorThemeCtx'))
+          setCodeMirrorTheme(codeTheme())(ctx)
+      })
     },
     setText(text: string) {
       if (text === source)

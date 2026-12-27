@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { tableBlockConfig } from '@milkdown/kit/component/table-block'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
+import { findQuoteTextRanges } from '@/shared/ui/selection/quoteText'
+import { readResourceTextSelection } from '@/shared/ui/selection/resourceQuoteSelection'
 import { createReadingEditor } from '../markdownReading'
 import MarkdownReading from '../MarkdownReading.vue'
 
@@ -67,6 +70,19 @@ it('mounts the reading surface, follows external edits and does not persist temp
   app.mount(root)
   try {
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('文档'))
+    const heading = root.querySelector('h1')!
+    const selection = document.getSelection()!
+    selection.selectAllChildren(heading)
+    const quote = readResourceTextSelection(root, selection, {
+      kind: 'file',
+      title: '文档.md',
+      format: 'markdown',
+      file: { spaceId: 's', directoryId: 'd', revision: 1, path: '文档.md' },
+    })
+    expect(quote).toMatchObject({ text: '文档', textOffset: 0 })
+    expect(findQuoteTextRanges(root, quote!).map(range => range.toString())).toEqual(['文档'])
+    expect(root.querySelector('.milkdown-toolbar, .milkdown-block-handle, .milkdown-slash-menu')).toBeNull()
+    selection.removeAllRanges()
     text.value = '# 已更新\n'
     await nextTick()
     expect(root.querySelector('h1')?.textContent).toBe('已更新')
@@ -100,6 +116,7 @@ it('updates image paths and removes references without rewriting neighboring tex
 it('edits table cells without writing resolved image addresses to disk', async () => {
   const { reader, view, root, edit } = await open('|金额|\n|---|\n|100|\n\n![截图](img.png)\n')
   try {
+    expect(reader.crepe.editor.action(ctx => ctx.get(tableBlockConfig.key).selectCellOnClick)).toBe(false)
     expect(root.querySelector('td')?.textContent).toContain('100')
     let pos = -1
     view.state.doc.descendants((node, offset) => {

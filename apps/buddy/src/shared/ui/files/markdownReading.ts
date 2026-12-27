@@ -77,8 +77,13 @@ export function createReadingEditor(root: HTMLElement, options: {
     defaultValue: source,
     preserveSource: true,
     locale: options.language === 'zh-CN' ? chinese : {},
-    features: { [CrepeFeature.Placeholder]: false },
+    features: {
+      [CrepeFeature.Placeholder]: false,
+      [CrepeFeature.Toolbar]: false,
+      [CrepeFeature.BlockEdit]: false,
+    },
     featureConfigs: {
+      [CrepeFeature.Table]: { selectCellOnClick: false },
       [CrepeFeature.ImageBlock]: {
         resizable: false,
         blockUploadPlaceholderText: options.language === 'zh-CN' ? '图片路径或 HTTPS 链接' : 'Image path or HTTPS URL',
@@ -99,6 +104,7 @@ export function createReadingEditor(root: HTMLElement, options: {
   // The debounced markdownUpdated event can arrive after a save or mode switch.
   // Publish document transactions immediately, ignoring selection and host updates.
   crepe.editor.use($prose(() => new Plugin({
+    props: { attributes: { 'data-markdown-quote-root': '' } },
     view: () => ({
       update(view, previous) {
         if (applying || previous.doc === view.state.doc)

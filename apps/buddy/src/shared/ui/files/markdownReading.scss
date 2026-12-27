@@ -425,7 +425,7 @@
   }
 
   .milkdown :is(.milkdown-link-preview, .milkdown-link-edit, .milkdown-image-block, .milkdown-image-inline) {
-    :is(.link-preview, .link-edit, .image-edit, .operation) {
+    :is(.link-preview, .link-edit, .image-edit, .empty-image-inline, .operation) {
       align-items: center;
       height: 28px;
       padding: 2px;
@@ -436,7 +436,7 @@
       font: 12px/1.4 var(--buddy-font-ui);
     }
 
-    :is(.link-preview, .link-edit, .image-edit, .operation) :is(.button, .operation-item, .image-icon, .confirm) {
+    :is(.link-preview, .link-edit, .image-edit, .empty-image-inline, .operation) :is(.button, .operation-item, .image-icon, .confirm) {
       display: inline-flex;
       flex: none;
       align-items: center;
@@ -467,7 +467,7 @@
       caret-color: var(--buddy-text-primary);
     }
 
-    :is(.image-edit, .link-edit):focus-within {
+    :is(.image-edit, .empty-image-inline, .link-edit):focus-within {
       outline: 1px solid var(--buddy-accent-text);
     }
   }
@@ -481,7 +481,12 @@
     }
   }
 
-  .milkdown :is(.milkdown-image-block, .milkdown-image-inline) .image-edit {
+  .milkdown :is(.milkdown-image-block, .milkdown-image-inline) :is(.image-edit, .empty-image-inline) {
+    // Both Crepe uploaders use transient blob URLs. Only offer persistent paths.
+    .link-importer .placeholder :is(.uploader, input[type='file']) {
+      display: none;
+    }
+
     .link-importer {
       min-width: 0;
 
@@ -522,7 +527,7 @@
       }
     }
 
-    .image-edit .confirm {
+    .image-edit .confirm:not(.hidden) {
       min-width: 42px;
       width: auto;
       padding: 0 8px;

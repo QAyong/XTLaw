@@ -98,8 +98,3 @@ onBeforeUnmount(() => {
     <div ref="root" class="markdown-reading" @click.capture="openLink" @paste.capture="checkFiles" @dragstart.capture="preventTableReorder" @drop.capture="checkFiles" @input="imageHint = false" />
   </template>
 </template>
-
-<style scoped>
-.markdown-reading :deep(.image-edit .uploader),
-.markdown-reading :deep(.image-edit input[type="file"]) { display: none; }
-</style>

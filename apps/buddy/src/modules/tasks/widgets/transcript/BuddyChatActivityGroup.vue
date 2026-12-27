@@ -36,7 +36,7 @@ const highlightedIssue = shallowRef<string | null>(null)
 const content = useTemplateRef<HTMLDivElement>('content')
 const header = useTemplateRef<HTMLButtonElement>('header')
 const bodyId = useId()
-const active = computed(() => props.group.status === 'running' || props.group.status === 'preparing')
+const active = computed(() => !props.group.closed && (props.group.status === 'running' || props.group.status === 'preparing'))
 const stateLabel = computed(() => {
   switch (props.group.status) {
     case 'tool_input_generating': return t('desktop.chat.progressGeneratingInput')
@@ -57,7 +57,7 @@ const layout = computed(() => showAll.value
   ? presentChatActivityLayout(nodes.value)
   : { entries: [] as ReturnType<typeof presentChatActivityLayout>['entries'], compact: null })
 const liveDetail = computed(() => {
-  const node = showAll.value
+  const node = showAll.value || props.group.closed
     ? undefined
     : nodes.value.findLast((item): item is ChatAgentToolNode => item.kind === 'tool' && isChatToolActive(item))
   if (!node)
@@ -154,7 +154,7 @@ function collapseFromBottom() {
         <BuddyChatShimmerText class="buddy-chat-activity-row__label" :mode="active ? 'continuous' : 'static'">
           {{ headerLabel }}
         </BuddyChatShimmerText>
-        <span v-if="!group.pendingToolCount && (group.status === 'interrupted' || group.status === 'resource' || group.status === 'queued')" class="buddy-chat-activity-group__status">{{ stateLabel }}</span>
+        <span v-if="!group.pendingToolCount && (group.status === 'interrupted' || (!group.closed && (group.status === 'resource' || group.status === 'queued')))" class="buddy-chat-activity-group__status">{{ stateLabel }}</span>
         <span class="buddy-chat-activity-group__toggle" :class="{ 'is-loading': active && !open }" aria-hidden="true">
           <BuddyChatActivitySpinner v-if="active && !open" />
           <DesktopIcon :component="ChevronRight20Regular" class="buddy-chat-activity-row__chevron" :class="{ 'is-open': open }" />

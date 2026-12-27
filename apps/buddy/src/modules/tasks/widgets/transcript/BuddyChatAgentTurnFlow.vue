@@ -51,7 +51,7 @@ function toggleDisclosure() {
   else
     standaloneCollapsed.value = !standaloneCollapsed.value
 }
-const rows = computed(() => rowProjector.project(props.nodes))
+const rows = computed(() => rowProjector.project(props.nodes, props.completed === true || props.active === false))
 const summary = computed(() => props.active
   ? t('desktop.chat.processReasoningRunning')
   : props.completed && props.duration

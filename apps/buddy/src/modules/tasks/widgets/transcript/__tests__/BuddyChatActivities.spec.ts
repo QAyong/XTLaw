@@ -224,6 +224,49 @@ describe('activity disclosure', () => {
     expect(visibleTools()).toEqual(['prior', 'edit', 'test', 'lint'])
   })
 
+  it('stops a closed group header from spinning when newer text appears below while keeping member running state visible on expand', async () => {
+    const command = (id: string, status: ChatAgentToolNode['status']): ChatAgentToolNode => ({
+      ...readTool(id, status),
+      toolName: 'bash',
+      presentation: { card: 'terminal', command: `pnpm ${id}`, cwd: '.', description: null, output: null, exitCode: null, signal: null, truncated: false },
+    })
+    const { root, turn } = mountTurn([command('unit', 'running'), command('build', 'completed')])
+    const header = root.querySelector<HTMLButtonElement>('.buddy-chat-activity-group__header')!
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(header.querySelector('.buddy-chat-activity-spinner')).not.toBeNull()
+    expect(header.textContent).toContain('pnpm unit')
+
+    const narration: ChatAgentTurnNode = { id: 'narration', kind: 'text', messageId: 'progress', phase: 'commentary', text: '第一批命令核对完毕，下面继续处理剩余文件。' }
+    turn.value = { ...turn.value, nodes: [...turn.value.nodes, narration] }
+    await nextTick()
+
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(header.textContent?.trim()).toBe('运行 2 条命令')
+    expect(header.querySelector('.buddy-chat-activity-spinner')).toBeNull()
+    expect(header.querySelector('.buddy-shimmer-text--continuous')).toBeNull()
+    expect(header.closest('.buddy-chat-activity-group')?.classList.contains('is-active')).toBe(false)
+    expect(root.textContent).toContain('第一批命令核对完毕')
+
+    header.click()
+    await nextTick()
+    const runningRow = root.querySelector<HTMLElement>('[data-tool-call-id="unit"]')!
+    expect(runningRow.textContent).toContain('运行中')
+    expect(runningRow.querySelector('.buddy-chat-activity-spinner')).not.toBeNull()
+
+    header.click()
+    await vi.waitFor(() => expect(root.querySelector('[data-tool-call-id="unit"]')).toBeNull())
+    expect(header.querySelector('.buddy-chat-activity-spinner')).toBeNull()
+
+    turn.value = { ...turn.value, nodes: [...turn.value.nodes, command('lint', 'completed'), command('next', 'running')] }
+    await nextTick()
+    const headers = root.querySelectorAll<HTMLButtonElement>('.buddy-chat-activity-group__header')
+    expect(headers).toHaveLength(2)
+    expect(headers[0]!.textContent).not.toContain('pnpm next')
+    expect(headers[0]!.querySelector('.buddy-chat-activity-spinner')).toBeNull()
+    expect(headers[1]!.querySelector('.buddy-chat-activity-spinner')).not.toBeNull()
+    expect(headers[1]!.textContent).toContain('pnpm next')
+  })
+
   it('uses shared grouping, issue navigation and retained details for an independent action and built-in tool', async () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => {}, configurable: true, writable: true })
     cleanups.push(() => {
@@ -981,8 +1024,8 @@ describe('current status and historical activity', () => {
     expect(groups[0]?.getAttribute('data-status')).toBe('running')
     expect(groups[0]?.querySelector('.buddy-chat-activity-group__approval')?.textContent).toContain('1 项待批准')
     expect(groups[0]?.querySelector('.buddy-chat-activity-group__issues')).toBeNull()
-    expect(groups[0]?.querySelector('.buddy-shimmer-text--continuous')).not.toBeNull()
-    expect(groups[0]?.querySelector('.buddy-chat-activity-group__header .buddy-chat-activity-spinner')).not.toBeNull()
+    expect(groups[0]?.querySelector('.buddy-shimmer-text--continuous')).toBeNull()
+    expect(groups[0]?.querySelector('.buddy-chat-activity-group__header .buddy-chat-activity-spinner')).toBeNull()
     expect(groups[1]?.getAttribute('data-status')).toBe('awaiting_approval')
     expect(groups[1]?.querySelector('.buddy-shimmer-text--continuous')).toBeNull()
     expect(groups[1]?.querySelector('.buddy-chat-activity-spinner')).toBeNull()
@@ -995,6 +1038,8 @@ describe('current status and historical activity', () => {
     stopping.value = false
     turn.value = { ...turn.value, nodes: [running, { ...pending, status: 'completed' }] }
     await nextTick()
+    expect(root.querySelector('.buddy-chat-activity-group__header .buddy-chat-activity-spinner')).not.toBeNull()
+    expect(root.querySelector('.buddy-chat-activity-group__header .buddy-shimmer-text--continuous')).not.toBeNull()
     expect(status.textContent).toContain('正在执行')
     expect(status.textContent).not.toContain('待批准')
   })

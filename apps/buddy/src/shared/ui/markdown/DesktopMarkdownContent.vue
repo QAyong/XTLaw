@@ -210,11 +210,11 @@ const animateStreaming = computed(() => (
   margin-inline: 0;
 }
 
-/* 默认 <hr> 约 2px 粗，这里改为 1px 细线；--hr-border 已合成不透明色，改用语义边框 token 避免二次衰减 */
+/* 默认 <hr> 约 2px 粗，这里改为 1px 细线，与消息头栏分割线统一使用 border-subtle */
 .buddy-chat-markdown-host :deep(.hr-node) {
   height: 0;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--buddy-border-strong) 85%, transparent);
+  border-top: 1px solid var(--buddy-border-subtle);
 }
 
 .buddy-chat-markdown-host :deep(.table-node tbody tr:nth-child(even)) {

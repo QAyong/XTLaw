@@ -1,14 +1,29 @@
 <script setup lang="ts">
 import type { createReadingEditor } from './markdownReading'
 import type { MarkdownImageResolver } from '@/shared/ui/markdown/markdownImage'
+import { useEventListener } from '@vueuse/core'
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
-const props = defineProps<{ text: string, name: string, language: string, resolveImage?: MarkdownImageResolver }>()
+const props = defineProps<{ text: string, name: string, language: string, resolveImage?: MarkdownImageResolver, quote?: () => void }>()
 const emit = defineEmits<{ edit: [text: string], ready: [], openLink: [href: string] }>()
 const root = useTemplateRef<HTMLElement>('root')
 const failed = ref(false)
 const ready = ref(false)
-defineExpose({ ready })
+const selecting = ref(false)
+const dismissed = ref(false)
+function dismissToolbar() {
+  dismissed.value = true
+}
+function startSelection(event: PointerEvent) {
+  if (event.button !== 0 || !(event.target as Element).closest('[data-markdown-quote-root]'))
+    return
+  dismissed.value = false
+  selecting.value = true
+}
+useEventListener(() => root.value?.ownerDocument.defaultView, ['pointerup', 'pointercancel', 'blur'], () => {
+  selecting.value = false
+})
+defineExpose({ ready, dismissToolbar })
 let editor: ReturnType<typeof createReadingEditor> | undefined
 let disposed = false
 
@@ -62,6 +77,7 @@ onMounted(async () => {
       language: props.language,
       resolveImage: src => props.resolveImage?.(src) ?? null,
       edit: text => emit('edit', text),
+      quote: props.quote ? () => props.quote?.() : undefined,
     })
     editor = instance
     await instance.crepe.create()
@@ -95,7 +111,11 @@ onBeforeUnmount(() => {
     <p v-if="imageHint" role="status" class="text-muted text-sm">
       {{ language === 'zh-CN' ? '请先保存图片，再输入相对路径或 HTTPS 链接。' : 'Save the image first and insert its relative path or HTTPS URL.' }}
     </p>
-    <div ref="root" class="markdown-reading" @click.capture="openLink" @paste.capture="checkFiles" @dragstart.capture="preventTableReorder" @drop.capture="checkFiles" @input="imageHint = false" />
+    <div
+      ref="root" class="markdown-reading" :class="{ 'hide-selection-toolbar': selecting || dismissed }"
+      @pointerdown.capture="startSelection" @keydown.capture="dismissed = $event.key === 'Escape'" @contextmenu.capture="dismissToolbar"
+      @click.capture="openLink" @paste.capture="checkFiles" @dragstart.capture="preventTableReorder" @drop.capture="checkFiles" @input="imageHint = false"
+    />
   </template>
 </template>
 

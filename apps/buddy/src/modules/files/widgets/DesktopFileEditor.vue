@@ -68,8 +68,8 @@ function quoteSource(format: 'source' | 'markdown' = 'source'): BuddyFileQuote['
 function captureMonacoQuote(quote: BuddyResourceQuote) {
   return quoteMenu.value?.captureMonaco(quote) ?? null
 }
-function prepareQuote(quote: BuddyResourceQuote, x: number, y: number) {
-  return quoteMenu.value?.prepare(quote, x, y) ?? null
+function prepareQuote(quote: BuddyResourceQuote, x: number, y: number, toolbar = false) {
+  return quoteMenu.value?.prepare(quote, x, y, toolbar) ?? null
 }
 const failed = shallowRef(false)
 const editorReady = shallowRef(false)

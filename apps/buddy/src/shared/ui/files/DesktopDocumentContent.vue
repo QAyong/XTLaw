@@ -28,7 +28,7 @@ export interface DocumentReadingPosition {
   media?: MediaReadingPosition
 }
 
-const props = withDefaults(defineProps<{ editableMarkdown?: boolean, position?: DocumentReadingPosition, mode: FileDocumentMode | null, name: string, text?: string | null, imageUrl?: string | null, imageCrossOrigin?: boolean, mediaKind?: 'audio' | 'video' | null, mediaUrl?: string | null, resolveImage?: MarkdownImageResolver, visible?: boolean, language: BuddyLocale, writeClipboardText: (text: string) => Promise<void>, wrap?: boolean, sourceReady?: boolean, revealSource?: (quote: BuddyTextQuote) => boolean, quoteSource?: BuddyTextQuote['source'], prepareQuote?: (quote: BuddyResourceQuote, x: number, y: number) => (() => void) | null, captureMonacoQuote?: CaptureMonacoResourceQuote, findOpen?: boolean, findQuery?: string, findIndex?: number, findPaused?: boolean }>(), { wrap: true, visible: true, imageCrossOrigin: false, findOpen: false, findQuery: '', findIndex: 0, findPaused: false })
+const props = withDefaults(defineProps<{ editableMarkdown?: boolean, position?: DocumentReadingPosition, mode: FileDocumentMode | null, name: string, text?: string | null, imageUrl?: string | null, imageCrossOrigin?: boolean, mediaKind?: 'audio' | 'video' | null, mediaUrl?: string | null, resolveImage?: MarkdownImageResolver, visible?: boolean, language: BuddyLocale, writeClipboardText: (text: string) => Promise<void>, wrap?: boolean, sourceReady?: boolean, revealSource?: (quote: BuddyTextQuote) => boolean, quoteSource?: BuddyTextQuote['source'], prepareQuote?: (quote: BuddyResourceQuote, x: number, y: number, toolbar?: boolean) => (() => void) | null, captureMonacoQuote?: CaptureMonacoResourceQuote, findOpen?: boolean, findQuery?: string, findIndex?: number, findPaused?: boolean }>(), { wrap: true, visible: true, imageCrossOrigin: false, findOpen: false, findQuery: '', findIndex: 0, findPaused: false })
 const emit = defineEmits<{ markdownEdit: [text: string], previewError: [], position: [change: Partial<DocumentReadingPosition>], findResult: [result: { count: number, capped: boolean }], openLink: [href: string] }>()
 defineSlots<{ source?: () => unknown, preview?: () => unknown, imageOverlay?: () => unknown }>()
 const { preview, prepareImage, openImage } = useDocumentImagePreview(() => props.language)
@@ -41,6 +41,7 @@ watch([() => props.imageUrl, () => props.mode], () => {
   imageLoaded.value = false
 })
 const markdown = useTemplateRef<HTMLElement>('markdown')
+const reading = useTemplateRef<InstanceType<typeof MarkdownReading>>('reading')
 const image = useTemplateRef<HTMLImageElement>('image')
 const corsImage = useTemplateRef<HTMLImageElement>('corsImage')
 const corsFailed = shallowRef(false)
@@ -64,6 +65,7 @@ function restoreScroll() {
 }
 watch(markdown, restoreScroll, { flush: 'post' })
 function rememberScroll() {
+  reading.value?.dismissToolbar()
   if (!props.position || !markdown.value)
     return
   emit('position', { scrollTop: markdown.value.scrollTop, scrollLeft: markdown.value.scrollLeft })
@@ -122,7 +124,6 @@ onScopeDispose(() => {
   cancelAnimationFrame(findFrame)
   findHighlighter.dispose()
 })
-const reading = useTemplateRef<InstanceType<typeof MarkdownReading>>('reading')
 const ready = computed(() => props.mode === 'preview' ? !!markdown.value && (!props.editableMarkdown || !!reading.value?.ready) : props.sourceReady ?? monaco.value?.ready ?? false)
 function reveal(quote: BuddyTextQuote) {
   if (props.mode === 'preview')
@@ -134,17 +135,21 @@ function onCorsImageError(event: Event) {
     corsFailed.value = true
 }
 defineExpose({ ready, reveal, sourceEditor: computed(() => monaco.value?.activeEditor), getImageElement: () => corsImage.value ?? image.value })
-function quoteText(event: MouseEvent) {
+function quoteText(event?: MouseEvent) {
   const root = markdown.value
   if (!props.quoteSource || !props.prepareQuote || !root)
     return
   const selection = root.ownerDocument.getSelection()
   const quote = readResourceTextSelection(root, selection, props.quoteSource)
-  if (!quote || !selection?.containsNode(event.target as Node, true))
+  if (!quote || !selection || (event && !selection.containsNode(event.target as Node, true)))
     return
-  const show = props.prepareQuote(quote, event.clientX, event.clientY)
+  const anchor = event ?? selection.getRangeAt(0).getBoundingClientRect()
+  const show = 'clientX' in anchor
+    ? props.prepareQuote(quote, anchor.clientX, anchor.clientY)
+    : props.prepareQuote(quote, anchor.left, anchor.bottom, true)
   if (show) {
-    event.preventDefault()
+    event?.preventDefault()
+    reading.value?.dismissToolbar()
     show()
   }
 }
@@ -156,7 +161,7 @@ function quoteText(event: MouseEvent) {
     <slot v-if="mode === 'preview' && $slots.preview" name="preview" />
     <DesktopMediaPreview v-else-if="mode === 'preview' && mediaKind && mediaUrl" :position="position?.media" :kind="mediaKind" :src="mediaUrl" :name="name" :language="language" :visible="visible" @position="media => emit('position', { media })" />
     <article v-else-if="mode === 'preview' && text != null" ref="markdown" class="desktop-document-content__markdown" @scroll.passive="rememberScroll" @contextmenu="quoteText" @load.capture="prepareImage" @click="openImage" @keydown="openImage">
-      <MarkdownReading v-if="editableMarkdown" :key="name" ref="reading" :text="text" :name="name" :language="language" :resolve-image="resolveImage" @ready="restoreScroll" @edit="emit('markdownEdit', $event)" @open-link="emit('openLink', $event)">
+      <MarkdownReading v-if="editableMarkdown" :key="name" ref="reading" :quote="quoteSource && prepareQuote ? quoteText : undefined" :text="text" :name="name" :language="language" :resolve-image="resolveImage" @ready="restoreScroll" @edit="emit('markdownEdit', $event)" @open-link="emit('openLink', $event)">
         <DesktopMarkdownContent :content="text" :resolve-image="resolveImage" code-overflow="scroll" :language="language" :write-clipboard-text="writeClipboardText" @open-link="emit('openLink', $event)" />
       </MarkdownReading>
       <DesktopMarkdownContent v-else :content="text" :resolve-image="resolveImage" code-overflow="scroll" :language="language" :write-clipboard-text="writeClipboardText" @open-link="emit('openLink', $event)" />

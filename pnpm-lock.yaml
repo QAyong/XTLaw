@@ -360,7 +360,7 @@ importers:
         specifier: ^3.0.2
         version: 3.0.2(@antv/x6@3.1.8)(vue@3.5.43(typescript@6.0.3))
       '@codemirror/view':
-        specifier: 6.44.5
+        specifier: ^6.44.5
         version: 6.44.5
       '@dnd-kit/abstract':
         specifier: ^0.5.0

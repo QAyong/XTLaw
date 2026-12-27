@@ -200,6 +200,11 @@
       vertical-align: middle;
     }
 
+    // Match block math and body copy; Crepe tints inline math with the accent primary.
+    span[data-type='math_inline'] {
+      color: inherit;
+    }
+
     table {
       width: 100%;
       margin: 0;
@@ -315,6 +320,11 @@
       }
     }
 
+    // Structural insert guides stay neutral; accent blue is reserved for focus rings.
+    .line-handle {
+      background-color: var(--buddy-text-secondary);
+    }
+
     .line-handle[data-role] .add-button {
       width: 18px;
       height: 18px;
@@ -333,6 +343,13 @@
     tbody tr:hover td {
       background-color: var(--buddy-table-hover);
     }
+  }
+
+  // Footnote markers are structural labels rather than links.
+  .milkdown sup[data-type='footnote_reference'],
+  .milkdown dl[data-type='footnote_definition'] dt,
+  .milkdown .milkdown-footnote-menu .footnote-menu-label {
+    color: var(--buddy-text-secondary);
   }
 
   .milkdown .milkdown-code-block {

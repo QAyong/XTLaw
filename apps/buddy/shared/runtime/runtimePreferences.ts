@@ -34,6 +34,7 @@ export const runtimePreferencesSchema = z.object({
   codemodeTextModel: codemodeTextModelSchema,
   codemodeModelConcurrency: codemodeModelConcurrencySchema,
   modelRetryLimit: modelRetryLimitSchema,
+  modelSnapshotAutoSync: z.boolean(),
 }).strict()
 
 export type RuntimePreferences = z.infer<typeof runtimePreferencesSchema>
@@ -47,6 +48,7 @@ export const DEFAULT_RUNTIME_PREFERENCES: RuntimePreferences = {
   codemodeTextModel: null,
   codemodeModelConcurrency: DEFAULT_CODEMODE_MODEL_CONCURRENCY,
   modelRetryLimit: DEFAULT_MODEL_RETRY_LIMIT,
+  modelSnapshotAutoSync: true,
 }
 
 export const runtimePreferencesRpc = {

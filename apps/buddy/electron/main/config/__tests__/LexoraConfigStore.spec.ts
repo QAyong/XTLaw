@@ -7,6 +7,7 @@ import { createTemporaryDirectory } from '@buddy-tests/temporaryDirectories'
 import { parse } from 'smol-toml'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_BROWSER_PREFERENCES } from '../../../../shared/browser/browserPreferences'
+import { DEFAULT_RUNTIME_PREFERENCES } from '../../../../shared/runtime/runtimePreferences'
 import { DEFAULT_THEME_PREFERENCE } from '../../../../shared/theme/themePreferences'
 import { DEFAULT_TYPOGRAPHY } from '../../../../shared/typography/typographyPreferences'
 import { DEFAULT_DESKTOP_CHAT_PREFERENCES, DESKTOP_CHAT_OUTLINE_POSITIONS, DESKTOP_CHAT_READING_WIDTHS } from '../../../shared/desktopApi'
@@ -244,7 +245,7 @@ keep=true
     const { store, configPath } = await createConfigStore()
     await mkdir(dirname(configPath), { recursive: true })
     await writeFile(configPath, '[runtime]\ncache_warming = "streaming"\nfuture = true\n')
-    expect((await store.read()).runtime).toEqual({ cacheWarming: 'streaming', codemode: 'on', codemodeWorkerLimit: 8, codemodeOverflow: 'wait', codemodeClassifierModel: null, codemodeTextModel: null, codemodeModelConcurrency: 4, modelRetryLimit: 3 })
+    expect((await store.read()).runtime).toEqual({ cacheWarming: 'streaming', codemode: 'on', codemodeWorkerLimit: 8, codemodeOverflow: 'wait', codemodeClassifierModel: null, codemodeTextModel: null, codemodeModelConcurrency: 4, modelRetryLimit: 3, modelSnapshotAutoSync: true })
     for (const modelRetryLimit of [0, 7, 'unlimited'] as const) {
       await store.update({ runtime: { modelRetryLimit } })
       await store.update({ desktop: { language: 'en-US' } })
@@ -258,6 +259,31 @@ keep=true
     await expect(store.update({ runtime: { modelRetryLimit: 0 } }, () => {
       throw new Error('Apply failed')
     })).rejects.toThrow()
+    expect(await readFile(configPath, 'utf8')).toBe(saved)
+  })
+
+  it('defaults model snapshot auto sync on for legacy configs and preserves opt-out across unrelated updates and restart', async () => {
+    const fresh = await createConfigStore()
+    expect((await fresh.store.read()).runtime.modelSnapshotAutoSync).toBe(DEFAULT_RUNTIME_PREFERENCES.modelSnapshotAutoSync)
+
+    const legacy = '[runtime]\ncache_warming = "streaming"\nfuture = true\n'
+    const { store, configPath } = await createConfigStore(legacy)
+    expect(DEFAULT_RUNTIME_PREFERENCES.modelSnapshotAutoSync).toBe(true)
+    expect((await store.read()).runtime.modelSnapshotAutoSync).toBe(DEFAULT_RUNTIME_PREFERENCES.modelSnapshotAutoSync)
+    expect(await readFile(configPath, 'utf8')).toBe(legacy)
+
+    await store.update({ runtime: { modelSnapshotAutoSync: false } })
+    await store.update({ runtime: { modelRetryLimit: 7 } })
+    await store.update({ desktop: { language: 'en-US' } })
+    const restarted = await new LexoraConfigStore({ configPath }).read()
+    expect(restarted.runtime).toMatchObject({ modelSnapshotAutoSync: false, modelRetryLimit: 7, cacheWarming: 'streaming' })
+    expect(restarted.desktop.language).toBe('en-US')
+    expect(parse(await readFile(configPath, 'utf8'))).toMatchObject({
+      runtime: { model_snapshot_auto_sync: false, model_retry_limit: 7, future: true },
+    })
+
+    const saved = await readFile(configPath, 'utf8')
+    await expect(store.update({ runtime: { modelSnapshotAutoSync: 'false' as never } })).rejects.toThrow()
     expect(await readFile(configPath, 'utf8')).toBe(saved)
   })
 

@@ -200,6 +200,7 @@ const lexoraConfigFileSchema = z.object({
     }).strict().nullable().default(null),
     codemode_model_concurrency: runtimePreferencesSchema.shape.codemodeModelConcurrency.default(DEFAULT_RUNTIME_PREFERENCES.codemodeModelConcurrency),
     model_retry_limit: runtimePreferencesSchema.shape.modelRetryLimit.default(DEFAULT_RUNTIME_PREFERENCES.modelRetryLimit),
+    model_snapshot_auto_sync: runtimePreferencesSchema.shape.modelSnapshotAutoSync.default(DEFAULT_RUNTIME_PREFERENCES.modelSnapshotAutoSync),
   }).passthrough().prefault({}),
   browser: z.object({
     link_opening: browserPreferencesSchema.shape.linkOpening.default(DEFAULT_BROWSER_PREFERENCES.linkOpening),
@@ -460,7 +461,7 @@ function decodeConfig(value: unknown): LexoraConfig {
   }
 
   return {
-    runtime: { cacheWarming: config.runtime.cache_warming, codemode: config.runtime.codemode, modelRetryLimit: config.runtime.model_retry_limit, codemodeWorkerLimit: config.runtime.codemode_worker_limit, codemodeOverflow: config.runtime.codemode_overflow, codemodeClassifierModel: config.runtime.codemode_classifier_model ? { providerId: config.runtime.codemode_classifier_model.provider_id, modelId: config.runtime.codemode_classifier_model.model_id } : null, codemodeTextModel: config.runtime.codemode_text_model ? { providerId: config.runtime.codemode_text_model.provider_id, modelId: config.runtime.codemode_text_model.model_id } : null, codemodeModelConcurrency: config.runtime.codemode_model_concurrency },
+    runtime: { cacheWarming: config.runtime.cache_warming, codemode: config.runtime.codemode, modelRetryLimit: config.runtime.model_retry_limit, modelSnapshotAutoSync: config.runtime.model_snapshot_auto_sync, codemodeWorkerLimit: config.runtime.codemode_worker_limit, codemodeOverflow: config.runtime.codemode_overflow, codemodeClassifierModel: config.runtime.codemode_classifier_model ? { providerId: config.runtime.codemode_classifier_model.provider_id, modelId: config.runtime.codemode_classifier_model.model_id } : null, codemodeTextModel: config.runtime.codemode_text_model ? { providerId: config.runtime.codemode_text_model.provider_id, modelId: config.runtime.codemode_text_model.model_id } : null, codemodeModelConcurrency: config.runtime.codemode_model_concurrency },
     browser: {
       linkOpening: config.browser.link_opening,
       screenshotDestination: config.browser.screenshot_destination,
@@ -544,7 +545,7 @@ function decodeConfig(value: unknown): LexoraConfig {
 
 function encodeConfig(config: LexoraConfig) {
   return {
-    runtime: { cache_warming: config.runtime.cacheWarming, codemode: config.runtime.codemode, model_retry_limit: config.runtime.modelRetryLimit, codemode_worker_limit: config.runtime.codemodeWorkerLimit, codemode_overflow: config.runtime.codemodeOverflow, codemode_classifier_model: config.runtime.codemodeClassifierModel ? { provider_id: config.runtime.codemodeClassifierModel.providerId, model_id: config.runtime.codemodeClassifierModel.modelId } : null, codemode_text_model: config.runtime.codemodeTextModel ? { provider_id: config.runtime.codemodeTextModel.providerId, model_id: config.runtime.codemodeTextModel.modelId } : null, codemode_model_concurrency: config.runtime.codemodeModelConcurrency },
+    runtime: { cache_warming: config.runtime.cacheWarming, codemode: config.runtime.codemode, model_retry_limit: config.runtime.modelRetryLimit, model_snapshot_auto_sync: config.runtime.modelSnapshotAutoSync, codemode_worker_limit: config.runtime.codemodeWorkerLimit, codemode_overflow: config.runtime.codemodeOverflow, codemode_classifier_model: config.runtime.codemodeClassifierModel ? { provider_id: config.runtime.codemodeClassifierModel.providerId, model_id: config.runtime.codemodeClassifierModel.modelId } : null, codemode_text_model: config.runtime.codemodeTextModel ? { provider_id: config.runtime.codemodeTextModel.providerId, model_id: config.runtime.codemodeTextModel.modelId } : null, codemode_model_concurrency: config.runtime.codemodeModelConcurrency },
     browser: {
       link_opening: config.browser.linkOpening,
       screenshot_destination: config.browser.screenshotDestination,

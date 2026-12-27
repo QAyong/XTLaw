@@ -611,8 +611,10 @@ export async function startBuddyService(
         record,
       })
       defer(() => service.dispose())
+      defer(await bindRuntimePreferences(options.rpc, preferences => service.snapshotSync.setEnabled(preferences.modelSnapshotAutoSync)))
       return service
     })
+    const { checkedAt: snapshotCheckedAt } = await providerService.getModelSnapshot()
     const buddies = await host.start('runtime.buddies', ({ defer }) => {
       const service = new BuddiesService(createBuddyRepository(options.database), {
         getModelType: (providerId, modelId) => providerService.getModelType(providerId, modelId),
@@ -1891,8 +1893,12 @@ export async function startBuddyService(
       return scheduler.start()
     }, ['runtime.rpc', 'runtime.execution'])
     return {
-      startMaintenance: () => options.eventLog.startMaintenance({ isBusy }),
+      startMaintenance: () => {
+        providerService.snapshotSync.start(snapshotCheckedAt)
+        options.eventLog.startMaintenance({ isBusy })
+      },
       async dispose() {
+        providerService.snapshotSync.stop()
         conversationArchive.stopAccepting()
         try {
           await options.eventLog.stopMaintenance()
@@ -1904,6 +1910,7 @@ export async function startBuddyService(
       prepareIdleShutdown() {
         if (isBusy())
           return false
+        providerService.snapshotSync.stop()
         conversationArchive.stopAccepting()
         void options.eventLog.stopMaintenance().catch(() => record({ event: 'runtime.maintenance.stop_failed', level: 'error' }))
         void composerDraftService.dispose()

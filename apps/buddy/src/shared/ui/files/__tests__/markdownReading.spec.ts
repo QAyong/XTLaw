@@ -97,6 +97,26 @@ it('mounts the reading surface, follows external edits and does not persist temp
   }
 })
 
+it('keeps table actions while blocking drag reordering only on the menu handles', async () => {
+  const root = document.body.appendChild(document.createElement('div'))
+  const app = createApp(() => h(MarkdownReading, { text: '|项目|金额|\n|---|---|\n|租金|280|\n', name: '表格.md', language: 'zh-CN' }))
+  app.mount(root)
+  try {
+    await vi.waitFor(() => expect(root.querySelectorAll('.cell-handle')).toHaveLength(2))
+    const drag = () => new Event('dragstart', { bubbles: true, cancelable: true })
+    for (const handle of root.querySelectorAll('.cell-handle')) {
+      expect(handle.querySelectorAll('circle')).toHaveLength(3)
+      expect(handle.dispatchEvent(drag())).toBe(false)
+    }
+    expect(root.querySelectorAll('.button-group button')).toHaveLength(5)
+    expect(root.querySelectorAll('.add-button')).toHaveLength(2)
+    expect(root.querySelector('.markdown-reading')!.dispatchEvent(drag())).toBe(true)
+  }
+  finally {
+    app.unmount()
+  }
+})
+
 it('updates image paths and removes references without rewriting neighboring text', async () => {
   const { reader, view, edit } = await open('![图](old.png)\n\n保留正文\n')
   try {

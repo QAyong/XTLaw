@@ -23,6 +23,14 @@ function checkFiles(event: ClipboardEvent | DragEvent) {
   imageHint.value = true
 }
 
+// Crepe uses the same element for row/column menus and reordering.
+function preventTableReorder(event: DragEvent) {
+  if (event.target instanceof Element && event.target.closest('.milkdown-table-block .cell-handle')) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}
+
 function openLink(event: MouseEvent) {
   const link = (event.target as Element).closest('a[href]')
   if (!link)
@@ -87,7 +95,7 @@ onBeforeUnmount(() => {
     <p v-if="imageHint" role="status" class="text-muted text-sm">
       {{ language === 'zh-CN' ? '请先保存图片，再输入相对路径或 HTTPS 链接。' : 'Save the image first and insert its relative path or HTTPS URL.' }}
     </p>
-    <div ref="root" class="markdown-reading" @click.capture="openLink" @paste.capture="checkFiles" @drop.capture="checkFiles" @input="imageHint = false" />
+    <div ref="root" class="markdown-reading" @click.capture="openLink" @paste.capture="checkFiles" @dragstart.capture="preventTableReorder" @drop.capture="checkFiles" @input="imageHint = false" />
   </template>
 </template>
 

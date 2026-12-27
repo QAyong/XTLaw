@@ -8,6 +8,8 @@ import { normalizeMarkdownImage, remoteMarkdownImageUrl } from '@/shared/ui/mark
 import '@milkdown/crepe/theme/common/style.css'
 import './markdownReading.scss'
 
+const tableMenuIcon = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>'
+
 const chinese: Partial<CrepeLocale> = {
   'common.confirm': '确定',
   'format.bold': '加粗',
@@ -83,7 +85,11 @@ export function createReadingEditor(root: HTMLElement, options: {
       [CrepeFeature.BlockEdit]: false,
     },
     featureConfigs: {
-      [CrepeFeature.Table]: { selectCellOnClick: false },
+      [CrepeFeature.Table]: {
+        selectCellOnClick: false,
+        colDragHandleIcon: tableMenuIcon,
+        rowDragHandleIcon: tableMenuIcon,
+      },
       [CrepeFeature.ImageBlock]: {
         resizable: false,
         blockUploadPlaceholderText: options.language === 'zh-CN' ? '图片路径或 HTTPS 链接' : 'Image path or HTTPS URL',

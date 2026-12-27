@@ -321,12 +321,16 @@ describe('file editor auto-save controls', () => {
     first.click()
     await nextTick()
     expect(switches().map(value => value.getAttribute('aria-checked'))).toEqual(['false', 'false'])
-    for (const mode of ['preview', 'source']) {
+    for (const mode of ['preview']) {
       f.controller.updateView(f.id, { state: { mode } })
       await nextTick()
       expect(switches()).toHaveLength(0)
       expect(f.element.querySelector('.file-editor__auto-save')).toBeNull()
     }
+    // Legacy `source` resolves to Monaco source (`edit`) for writable Markdown, where auto-save applies.
+    f.controller.updateView(f.id, { state: { mode: 'source' } })
+    await nextTick()
+    expect(switches()).toHaveLength(2)
     f.controller.updateView(f.id, { state: { mode: 'edit' } })
     await nextTick()
     expect(switches()).toHaveLength(2)

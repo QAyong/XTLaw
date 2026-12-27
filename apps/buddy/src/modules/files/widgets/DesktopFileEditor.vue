@@ -20,7 +20,7 @@ import DesktopDocumentFindBar from '@/shared/ui/files/DesktopDocumentFindBar.vue
 import DesktopDocumentToolbar from '@/shared/ui/files/DesktopDocumentToolbar.vue'
 import DesktopFileAction from '@/shared/ui/files/DesktopFileAction.vue'
 import { handleDocumentFindKey } from '@/shared/ui/files/documentFind'
-import { fileDocumentModes, resolveFileDocumentMode } from '@/shared/ui/files/fileDocumentPresentation'
+import { fileDocumentModes, isMarkdownFile, resolveFileDocumentMode } from '@/shared/ui/files/fileDocumentPresentation'
 import { renderMonacoFind, revealDocumentMatch } from '@/shared/ui/files/monacoDocumentFind'
 import { useDocumentFind } from '@/shared/ui/files/useDocumentFind'
 import { observeDesktopMonacoLayout } from '@/shared/ui/monaco/desktopMonacoLayout'
@@ -100,13 +100,35 @@ const imageResolver = computed(() => fileImageResolver(target.value))
 const provider = computed(() => (opening?.resolve(props.view.title, 'inline') ?? resolveBuiltinFileOpening(props.view.title, 'inline')).provider)
 const handler = computed(() => fileOpeningHandler(provider.value))
 const previewRenderer = computed(() => filePreviewRenderer({ provider: provider.value, ownerId: props.view.id, target: target.value, source: 'working-copy', resourceReady: !!copy.value?.etag && !copy.value.blocked, text: copy.value?.text ?? '', name: props.view.title, visible: props.visible, language: props.language }))
-const modes = computed(() => fileDocumentModes({ preview: handler.value?.input === 'text' && !!handler.value.preview, source: !!copy.value?.etag, edit: !!copy.value?.etag }))
+const markdownReader = computed(() =>
+  handler.value?.input === 'text'
+  && handler.value.preview === 'markdown'
+  && (isMarkdownFile(props.view.title) || isMarkdownFile(String(target.value.path ?? ''))),
+)
+// Writable Markdown has two entries: inline reading/editing (`preview`) and Monaco source (`edit`).
+const markdownSourceMode = computed(() => markdownReader.value && !!copy.value?.etag)
+const editableMarkdown = computed(() => markdownSourceMode.value && !copy.value?.blocked && !copy.value?.conflict)
+const modes = computed(() => fileDocumentModes({
+  preview: handler.value?.input === 'text' && !!handler.value.preview,
+  source: !markdownSourceMode.value && !!copy.value?.etag,
+  edit: !!copy.value?.etag,
+}))
 const mode = computed({
-  get: () => resolveFileDocumentMode(props.view.state.mode ?? (props.view.state.preview === false ? 'edit' : undefined), modes.value),
+  get: () => {
+    const requested = props.view.state.mode ?? (props.view.state.preview === false ? 'edit' : undefined)
+    // Keep legacy source tabs on the Monaco view (`edit`).
+    const normalized = requested === 'source' && markdownSourceMode.value ? 'edit' : requested
+    return resolveFileDocumentMode(normalized, modes.value)
+  },
   set: (value) => {
     controller.updateView(props.view.id, { state: { ...props.view.state, mode: value } })
   },
 })
+function onMarkdownEdit(markdown: string) {
+  if (typeof markdown !== 'string' || !editableMarkdown.value)
+    return
+  copies.edit(props.view.resource, markdown)
+}
 const searchable = computed(() => {
   if (!copy.value?.etag)
     return false
@@ -271,8 +293,12 @@ watch([container, attempt, viewId, identity, () => props.visible], async ([eleme
       failed.value = true
   }
 }, { immediate: true })
-watch([() => props.linkPosition, modes], ([position, available]) => {
-  if (position && available.includes('source') && mode.value === 'preview')
+watch([() => props.linkPosition, modes, markdownSourceMode], ([position, available, markdownSources]) => {
+  if (!position || mode.value !== 'preview')
+    return
+  if (markdownSources && available.includes('edit'))
+    mode.value = 'edit'
+  else if (available.includes('source'))
     mode.value = 'source'
 }, { immediate: true })
 watch([editorHandle, () => props.linkPosition], ([current, position]) => {
@@ -313,7 +339,7 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
       {{ t('desktop.context.fileAction.mutationBlocked') }}
     </p>
     <Teleport v-if="visible" :to="toolbarHost ?? 'body'" :disabled="!toolbarHost">
-      <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :language="language" :embedded="!!toolbarHost" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
+      <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :markdown-source="markdownSourceMode" :language="language" :embedded="!!toolbarHost" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
         <template #actions>
           <WorkbenchMenu target="resource.actions" :values="{ 'resource.scheme': view.resource.scheme }" :capture="captureResource" />
           <div v-if="autoSave && mode === 'edit'" class="file-editor__auto-save" :title="labels.autoSaveHint">
@@ -345,9 +371,9 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
     <div class="file-editor__document">
       <DesktopDocumentFindBar v-if="find.open.value" v-model="find.query.value" :count="find.count.value" :index="find.index.value" :capped="find.capped.value" :focus-token="find.focusToken.value" :language="language" @next="find.next()" @previous="find.previous()" @close="find.close()" @composing="find.composing.value = $event" />
       <DesktopDocumentContent
-        ref="document" :source-ready="editorReady" :reveal-source="revealSource"
-        :mode="mode" :name="view.title" :text="copy?.text ?? ''" :resolve-image="imageResolver" :language="language" :write-clipboard-text="writeClipboardText"
-        :quote-source="references ? quoteSource('markdown') : undefined" :prepare-quote="prepareQuote" :find-open="find.open.value && searchable && mode === 'preview'" :find-query="find.query.value" :find-index="find.index.value" :find-paused="find.composing.value" @find-result="find.setResult($event.count, $event.capped)" @scroll.capture="quoteMenu?.close()" @open-link="emit('openLink', target, $event)"
+        ref="document" :key="identity" :source-ready="editorReady" :reveal-source="revealSource"
+        :mode="mode" :editable-markdown="editableMarkdown" :name="view.title" :text="copy?.text ?? ''" :resolve-image="imageResolver" :language="language" :write-clipboard-text="writeClipboardText"
+        :quote-source="references ? quoteSource('markdown') : undefined" :prepare-quote="prepareQuote" :find-open="find.open.value && searchable && mode === 'preview'" :find-query="find.query.value" :find-index="find.index.value" :find-paused="find.composing.value" @markdown-edit="onMarkdownEdit" @find-result="find.setResult($event.count, $event.capped)" @scroll.capture="quoteMenu?.close()" @open-link="emit('openLink', target, $event)"
       >
         <template v-if="previewRenderer" #preview>
           <component :is="previewRenderer.component" v-bind="previewRenderer.props" @error="failed = true" />

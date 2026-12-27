@@ -6,7 +6,7 @@ import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopContextAction from './DesktopContextAction.vue'
 import DesktopDocumentModes from './DesktopDocumentModes.vue'
 
-const props = defineProps<{ name: string, path?: string, detail?: string, modes: readonly FileDocumentMode[], language: BuddyLocale, embedded?: boolean, prioritizeActions?: boolean, searchable?: boolean, searchOpen?: boolean }>()
+const props = defineProps<{ name: string, path?: string, detail?: string, modes: readonly FileDocumentMode[], markdownSource?: boolean, language: BuddyLocale, embedded?: boolean, prioritizeActions?: boolean, searchable?: boolean, searchOpen?: boolean }>()
 defineEmits<{ toggleSearch: [] }>()
 defineSlots<{ actions?: () => unknown }>()
 const mode = defineModel<FileDocumentMode | null>({ required: true })
@@ -18,7 +18,7 @@ const { t } = useBuddyI18n(() => props.language)
     <div class="desktop-document-toolbar__row">
       <strong class="desktop-document-toolbar__name" :title="prioritizeActions ? name : undefined">{{ name }}</strong>
       <div class="desktop-document-toolbar__actions">
-        <DesktopDocumentModes v-model="mode" :modes="modes" :language="language" />
+        <DesktopDocumentModes v-model="mode" :modes="modes" :markdown-source="markdownSource" :language="language" />
         <DesktopContextAction v-if="searchable" data-testid="document-find-toggle" :icon="Search20Regular" :label="t('desktop.context.find')" :active="searchOpen === true" @click="$emit('toggleSearch')" />
         <slot name="actions" />
       </div>

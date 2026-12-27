@@ -1386,7 +1386,7 @@ function pasteComposerFiles(editor: Editor, files: File[], trusted = false, data
     preventDefault() { this.defaultPrevented = true },
     clipboardData: { files, getData: (type: string) => data[type] ?? '' },
   }
-  editor.view.props.handlePaste?.(editor.view, event as unknown as ClipboardEvent, Slice.empty)
+  editor.view.props.handlePaste?.(editor.view, event as unknown as ClipboardEvent, Slice.empty, false)
   return event
 }
 

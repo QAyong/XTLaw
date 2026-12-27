@@ -85,6 +85,8 @@ export function createReadingEditor(root: HTMLElement, options: {
       [CrepeFeature.BlockEdit]: false,
     },
     featureConfigs: {
+      // A virtual caret prepends a DOM node, toggling the first block's :first-child margin on selection.
+      [CrepeFeature.Cursor]: { virtual: false },
       [CrepeFeature.Table]: {
         selectCellOnClick: false,
         colDragHandleIcon: tableMenuIcon,

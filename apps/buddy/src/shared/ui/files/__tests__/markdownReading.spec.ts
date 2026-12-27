@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { tableBlockConfig } from '@milkdown/kit/component/table-block'
 import { editorViewCtx } from '@milkdown/kit/core'
+import { TextSelection } from '@milkdown/kit/prose/state'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import { findQuoteTextRanges } from '@/shared/ui/selection/quoteText'
@@ -94,6 +95,31 @@ it('mounts the reading surface, follows external edits and does not persist temp
   }
   finally {
     app.unmount()
+  }
+})
+
+it('keeps the first heading in place when switching between a caret and a text selection', async () => {
+  const { reader, view, edit } = await open('# 标题\n\n正文\n\n|项目|金额|\n|---|---|\n|租金|280|\n')
+  try {
+    const heading = view.dom.querySelector('h1')!
+    expect(view.dom.classList.contains('virtual-cursor-enabled')).toBe(false)
+    view.focus()
+    for (const text of ['正文', '租金']) {
+      let pos = -1
+      view.state.doc.descendants((node, offset) => {
+        if (node.text === text)
+          pos = offset
+      })
+      expect(pos).toBeGreaterThan(0)
+      for (const end of [pos, pos + text.length, pos]) {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos, end)))
+        expect(view.dom.firstElementChild).toBe(heading)
+      }
+    }
+    expect(edit).not.toHaveBeenCalled()
+  }
+  finally {
+    await reader.crepe.destroy()
   }
 })
 

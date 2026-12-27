@@ -43,13 +43,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function mountMenu(split = false) {
+async function mountMenu() {
   const root = document.createElement('div')
   document.body.append(root)
   let menu!: InstanceType<typeof ResourceSelectionQuoteMenu>
   const content = shallowRef(createBuddyUserContent('Keep input'))
   const host = new WorkbenchSelectionReferences({
-    isSplit: () => split,
     targets: () => [{ id: 'a', label: 'Pane 1 · Task A', identity: 'a:draft:epoch', scope: 'task:a', read: () => content.value, write: value => content.value = value }],
   })
   host.registerProvider('test', { captureSource: () => ({ identity: 'file:one', owner: 'task:a' }) })
@@ -75,19 +74,6 @@ async function mountMenu(split = false) {
 }
 
 describe('resource selection quote menu window blur', () => {
-  it('delivers a toolbar quote directly only in a single conversation', async () => {
-    const single = await mountMenu()
-    single.menu.prepare(quote, 10, 20, true)?.()
-    await nextTick()
-    expect(single.content.value.resourceQuotes).toEqual([quote])
-    expect(single.root.querySelector('[role="menu"]')).toBeNull()
-    const split = await mountMenu(true)
-    split.menu.prepare(quote, 10, 20, true)?.()
-    await nextTick()
-    expect(split.content.value.resourceQuotes).toBeUndefined()
-    expect(split.root.querySelector('[role="menu"]')).not.toBeNull()
-  })
-
   it('stays open and clickable after ownerWindow blur while a native overlay exists', async () => {
     overlayState.target = document.createElement('div')
     const f = await mountMenu()

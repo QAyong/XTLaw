@@ -275,60 +275,6 @@
     }
   }
 
-  // Keep the measured size while selecting so Crepe can position the menu before release.
-  &.hide-selection-toolbar .milkdown-toolbar,
-  &:has(.cell-handle .button-group[data-show='true']) .milkdown-toolbar {
-    visibility: hidden;
-    pointer-events: none;
-  }
-
-  .milkdown .milkdown-toolbar {
-    align-items: center;
-    padding: 3px;
-    gap: 2px;
-    border-radius: 6px;
-    max-width: 100%;
-    flex-wrap: wrap;
-    background: var(--buddy-surface-raised);
-    box-shadow: var(--crepe-shadow-1);
-
-    .divider {
-      height: 14px;
-      margin: 0 3px;
-      background: var(--buddy-border-subtle);
-    }
-
-    .toolbar-item {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0;
-      width: 24px;
-      height: 24px;
-      padding: 0;
-      color: var(--buddy-text-primary);
-
-      svg {
-        width: 15px;
-        height: 15px;
-        fill: currentColor;
-      }
-
-      &[data-toolbar-item='quote'] {
-        width: auto;
-        padding: 0 6px;
-        gap: 4px;
-        font: 500 12px/1 var(--buddy-font-ui);
-        color: var(--buddy-accent-text);
-        white-space: nowrap;
-
-        &::after {
-          content: attr(aria-label);
-        }
-      }
-    }
-  }
-
   .milkdown .milkdown-table-block {
     max-width: 100%;
     margin: 0.625rem 0;

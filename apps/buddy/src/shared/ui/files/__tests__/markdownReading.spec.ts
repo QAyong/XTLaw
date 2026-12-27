@@ -82,7 +82,7 @@ it('mounts the reading surface, follows external edits and does not persist temp
     })
     expect(quote).toMatchObject({ text: '文档', textOffset: 0 })
     expect(findQuoteTextRanges(root, quote!).map(range => range.toString())).toEqual(['文档'])
-    expect(root.querySelector('.milkdown-block-handle, .milkdown-slash-menu')).toBeNull()
+    expect(root.querySelector('.milkdown-toolbar, .milkdown-block-handle, .milkdown-slash-menu')).toBeNull()
     selection.removeAllRanges()
     text.value = '# 已更新\n'
     await nextTick()
@@ -95,31 +95,6 @@ it('mounts the reading surface, follows external edits and does not persist temp
   }
   finally {
     app.unmount()
-  }
-})
-
-it('shows only basic formats and the quote action without changing the document', async () => {
-  const root = document.body.appendChild(document.createElement('div'))
-  const quote = vi.fn()
-  const edit = vi.fn()
-  const reader = createReadingEditor(root, { text: '引用这句话', name: '文档.md', language: 'zh-CN', edit, quote })
-  await reader.crepe.create()
-  try {
-    const view = reader.crepe.editor.action(ctx => ctx.get(editorViewCtx))
-    // jsdom has no layout engine for the floating menu's text range.
-    vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 10, top: 50, right: 80, bottom: 70 })
-    view.focus()
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 5)))
-    await vi.waitFor(() => expect(root.querySelector('[data-toolbar-item="quote"]')).toBeTruthy())
-    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-toolbar-item]')]
-    expect(buttons.map(button => button.dataset.toolbarItem)).toEqual(['bold', 'italic', 'strikethrough', 'link', 'quote'])
-    expect(buttons[4]!.ariaLabel).toBe('引用到对话')
-    buttons[4]!.click()
-    expect(quote).toHaveBeenCalledOnce()
-    expect(edit).not.toHaveBeenCalled()
-  }
-  finally {
-    await reader.crepe.destroy()
   }
 })
 

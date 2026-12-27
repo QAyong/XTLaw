@@ -8,7 +8,6 @@ import { normalizeMarkdownImage, remoteMarkdownImageUrl } from '@/shared/ui/mark
 import '@milkdown/crepe/theme/common/style.css'
 import './markdownReading.scss'
 
-const quoteIcon = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 7a5 5 0 0 1 5-5v2a3 3 0 0 0-3 3h3v6H2zm7 0a5 5 0 0 1 5-5v2a3 3 0 0 0-3 3h3v6H9z"/></svg>'
 const tableMenuIcon = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>'
 
 const chinese: Partial<CrepeLocale> = {
@@ -71,9 +70,7 @@ export function createReadingEditor(root: HTMLElement, options: {
   language: string
   resolveImage?: MarkdownImageResolver
   edit: (text: string) => void
-  quote?: () => void
 }) {
-  let language = options.language
   let source = options.text
   let applying = false
   const crepe = new Crepe({
@@ -84,31 +81,12 @@ export function createReadingEditor(root: HTMLElement, options: {
     locale: options.language === 'zh-CN' ? chinese : {},
     features: {
       [CrepeFeature.Placeholder]: false,
-      [CrepeFeature.Toolbar]: true,
+      [CrepeFeature.Toolbar]: false,
       [CrepeFeature.BlockEdit]: false,
     },
     featureConfigs: {
       // A virtual caret prepends a DOM node, toggling the first block's :first-child margin on selection.
       [CrepeFeature.Cursor]: { virtual: false },
-      [CrepeFeature.Toolbar]: {
-        buildToolbar(builder) {
-          const items = builder.build().flatMap(group => group.items)
-          const formats = builder.clear().addGroup('formatting', 'Formatting')
-          for (const item of items) {
-            if (['bold', 'italic', 'strikethrough', 'link'].includes(item.key))
-              formats.addItem(item.key, item)
-          }
-          if (options.quote) {
-            const label = language === 'zh-CN' ? '引用到对话' : 'Quote in chat'
-            builder.addGroup('reference', label).addItem('quote', {
-              label,
-              icon: quoteIcon,
-              active: () => false,
-              onRun: options.quote,
-            })
-          }
-        },
-      },
       [CrepeFeature.Table]: {
         selectCellOnClick: false,
         colDragHandleIcon: tableMenuIcon,
@@ -149,8 +127,7 @@ export function createReadingEditor(root: HTMLElement, options: {
   })))
   return {
     crepe,
-    setLanguage(next: string) {
-      language = next
+    setLanguage(language: string) {
       crepe.setLocale(language === 'zh-CN' ? chinese : {})
     },
     setText(text: string) {

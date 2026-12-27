@@ -15,7 +15,7 @@ import { useContentWindowPopup } from '@/platform/desktop/useContentWindowPopup'
 import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import SelectionQuoteDropdown from './SelectionQuoteDropdown.vue'
-import { getDirectSelectionReferenceTarget, showSelectionReferenceResult, useSelectionReferences } from './workbenchSelectionReferences'
+import { showSelectionReferenceResult, useSelectionReferences } from './workbenchSelectionReferences'
 
 // `writeClipboardText` adds Copy for selected text (the markdown preview replaces the native menu, which would have offered it); without it only quote actions show.
 const props = defineProps<{
@@ -91,7 +91,7 @@ useEventListener(ownerDocument, 'keydown', (event: KeyboardEvent) => {
   if (event.key === 'Escape' || event.key === 'Tab')
     close()
 })
-function prepare(quote: BuddySelectionQuote, x: number, y: number, toolbar = false): (() => void) | null {
+function prepare(quote: BuddySelectionQuote, x: number, y: number): (() => void) | null {
   if (!mounted || !props.visible || !references)
     return null
   const request = references.capture(props.viewId, quote)
@@ -107,12 +107,7 @@ function prepare(quote: BuddySelectionQuote, x: number, y: number, toolbar = fal
       message.warning(t(schema.safeParse(quote).success ? 'desktop.chat.quoteTargetChanged' : 'desktop.chat.quoteLimit'))
       return
     }
-    const direct = toolbar && getDirectSelectionReferenceTarget(request)
-    if (direct) {
-      deliver(request, direct.id)
-      return
-    }
-    showRequest(request, x, y, !toolbar && props.writeClipboardText ? quote.text : null)
+    showRequest(request, x, y, props.writeClipboardText ? quote.text : null)
   }
 }
 function open(quote: BuddySelectionQuote, x: number, y: number): boolean {
@@ -138,11 +133,7 @@ function select(targetId: string | number) {
       void copySelection(text)
     return
   }
-  if (typeof targetId === 'string' && request)
-    deliver(request, targetId)
-}
-function deliver(request: SelectionReferenceRequest, targetId: string) {
-  if (!references || !props.visible)
+  if (typeof targetId !== 'string' || !request || !references || !props.visible)
     return
   const result = props.deliver?.(request, targetId) ?? references.add(request, targetId)
   if (result !== 'added' || (props.notifyAdded?.(targetId) ?? true))

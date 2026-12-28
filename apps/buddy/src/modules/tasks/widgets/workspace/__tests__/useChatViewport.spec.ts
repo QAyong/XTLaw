@@ -156,6 +156,35 @@ describe('chat viewport operations', () => {
     expect(fixture.original.metrics.scrollTop).toBe(100)
   })
 
+  it.each(['scroll', 'latest'] as const)('preserves reading across background shrink and growth until explicit %s', async (action) => {
+    const { viewport, original, options } = createViewport(async () => false)
+    options.hasOlderMessages.value = false
+    await nextTick()
+    await nextTick()
+    const metrics = original.metrics
+    metrics.scrollTop = 200
+    viewport.handleScroll(metrics, { userInitiated: true })
+    expect(viewport.showReturnToLatest.value).toBe(true)
+    viewport.handleViewportSuspend()
+    metrics.scrollHeight = 500
+    metrics.scrollTop = 100
+    viewport.handleContentResize(metrics)
+    viewport.handleScroll(metrics, { userInitiated: false })
+    expect(viewport.showReturnToLatest.value).toBe(true)
+    metrics.scrollHeight = 1200
+    viewport.handleContentResize(metrics)
+    expect(viewport.showReturnToLatest.value).toBe(true)
+    if (action === 'latest') {
+      await viewport.returnToLatest()
+    }
+    else {
+      metrics.scrollTop = 800
+      viewport.handleScroll(metrics, { userInitiated: true })
+    }
+    expect(viewport.showReturnToLatest.value).toBe(false)
+    expect(metrics.scrollTop).toBe(800)
+  })
+
   it('leaves resize position correction to the list owner across reader, navigation and tail ownership', async () => {
     const fixture = createViewport(async () => false)
     fixture.options.hasOlderMessages.value = false

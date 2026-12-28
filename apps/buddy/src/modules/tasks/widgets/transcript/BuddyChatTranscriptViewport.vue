@@ -22,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   activeMessageChange: [messageId: string | null]
   contentResize: [metrics: ChatMessageScrollMetrics]
+  viewportSuspend: []
   readerScrollIntent: []
   returnToLatest: []
   scroll: [metrics: ChatMessageScrollMetrics, options?: { userInitiated?: boolean }]
@@ -38,6 +39,7 @@ const { handle, handleScroll, measureRow, syncRowHeight, virtualRows, totalHeigh
 }, {
   onActiveMessageChange: messageId => emit('activeMessageChange', messageId),
   onContentResize: metrics => emit('contentResize', metrics),
+  onSuspend: () => emit('viewportSuspend'),
   onReaderScrollIntent: () => emit('readerScrollIntent'),
   onScroll: (metrics, options) => emit('scroll', metrics, options),
 })

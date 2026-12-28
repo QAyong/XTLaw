@@ -69,6 +69,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
   let revealOperation: ScrollOperation | null = null
   let reportedRevealMessageId: string | null = null
   let disposed = false
+  let preserveDetached = false
   let replacementScopeKey: string | null = null
   let replacementList: BuddyChatMessageListHandle | null = null
 
@@ -79,6 +80,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
       () => options.list.value,
     ],
     ([conversationId, branchId], [previousConversationId, previousBranchId, previousList]) => {
+      preserveDetached = false
       const contextChanged = conversationId !== previousConversationId || branchId !== previousBranchId
       if (!isPositioning.value && !isRestoringPosition.value && (contextChanged || previousList)) {
         rememberPosition(previousList)
@@ -260,12 +262,22 @@ export function useChatViewport(options: UseChatViewportOptions) {
     finishPositioning()
   }
 
+  function handleViewportSuspend() {
+    // A background fold can clamp the reader to the end without any scroll gesture.
+    preserveDetached = scrollState.value.ownership === 'detached'
+  }
+
   function handleScroll(
     metrics: ChatMessageScrollMetrics,
     scrollOptions?: ObserveChatScrollOptions,
   ) {
     if (disposed || (isPositioning.value && !scrollOptions?.userInitiated))
       return
+    if (preserveDetached && scrollOptions?.userInitiated === false) {
+      scrollState.value = { ...scrollState.value, observedTop: metrics.scrollTop }
+      return
+    }
+    preserveDetached = false
     const unchangedProgrammaticScroll = scrollOptions?.userInitiated === false
       && metrics.scrollTop === scrollState.value.observedTop
     const observation = observeChatScroll(scrollState.value, metrics, scrollOptions)
@@ -293,7 +305,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
   function handleContentResize(metrics: ChatMessageScrollMetrics) {
     if (disposed || options.isLoading.value || isPositioning.value)
       return
-    if (!replacementList && !options.hasNewerMessages?.value)
+    if (!preserveDetached && !replacementList && !options.hasNewerMessages?.value)
       scrollState.value = reconcileChatScrollOwnership(scrollState.value, metrics)
   }
 
@@ -339,6 +351,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
   function resetToTail() {
     if (disposed)
       return
+    preserveDetached = false
     clearTurnReplacement()
     options.showLatest?.()
     operationGeneration += 1
@@ -362,6 +375,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
   async function returnToLatest() {
     if (disposed)
       return
+    preserveDetached = false
     cancelPositioning()
     options.showLatest?.()
     readingAnchor = null
@@ -518,6 +532,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
     handleContentResize,
     handleReaderLayoutIntent,
     handleReaderScrollIntent,
+    handleViewportSuspend,
     handleScroll,
     isPositioning,
     isRestoringPosition,

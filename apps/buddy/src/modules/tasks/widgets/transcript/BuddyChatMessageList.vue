@@ -73,6 +73,7 @@ const emit = defineEmits<{
   openChanges: [changeSetId: string]
   prepareOutline: []
   readerLayoutIntent: []
+  viewportSuspend: []
   readerScrollIntent: []
   regenerateAssistant: [sourceRunId: string]
   followupAssistant: [assistantMessageId: string, branchId: string]
@@ -285,6 +286,7 @@ onBeforeUnmount(clearOutlineHighlight)
       :show-return-to-latest="showReturnToLatest ?? false"
       @active-message-change="activeOutlineMessageId = $event"
       @content-resize="emit('contentResize', $event)"
+      @viewport-suspend="emit('viewportSuspend')"
       @reader-scroll-intent="emit('readerScrollIntent')"
       @return-to-latest="emit('returnToLatest')"
       @scroll="(metrics, options) => emit('scroll', metrics, options)"

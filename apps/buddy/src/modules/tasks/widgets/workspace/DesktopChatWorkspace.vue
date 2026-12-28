@@ -399,6 +399,7 @@ function openDetailChanges(id: string) {
           @open-artifact="emit('openArtifact', $event)"
           @open-changes="emit('openChanges', $event)"
           @reader-layout-intent="viewport.handleReaderLayoutIntent"
+          @viewport-suspend="viewport.handleViewportSuspend"
           @reader-scroll-intent="viewport.handleReaderScrollIntent"
           @regenerate-assistant="regenerateAssistant"
           @followup-assistant="beginFollowup"

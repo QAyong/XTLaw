@@ -16,6 +16,7 @@ interface TranscriptViewportEvents {
   onContentResize: (metrics: ChatMessageScrollMetrics) => void
   onReaderScrollIntent: () => void
   onScroll: (metrics: ChatMessageScrollMetrics, options: { userInitiated: boolean }) => void
+  onSuspend?: () => void
 }
 
 interface TranscriptViewportOptions {
@@ -106,7 +107,16 @@ export function useChatTranscriptViewport(
   let width = 0
   let generation = 0
   let disposed = false
+  let lastVisibleMetrics: ChatMessageScrollMetrics | null = null
   let hiddenViewport = false
+  let documentHidden = ownerDocument.value.visibilityState === 'hidden'
+  let virtualizerReady = false
+  let suspendActive = false
+  let suspendAnchor: ChatMessageScrollAnchor | null = null
+  let suspendGeneration = 0
+  let resumeScheduled = false
+  let resumeToken = 0
+  let bulkMeasuring = false
   let needsMountedSync = false
   let interactingUntil = 0
   let pointerDragging = false
@@ -147,31 +157,38 @@ export function useChatTranscriptViewport(
     scrollEndThreshold: options.following() ? 48 : 0,
     onChange: () => report.schedule(),
     scrollToFn: (offset, scrollOptions, instance) => {
+      if (documentHidden || hiddenViewport)
+        return
       commitContentHeight(instance)
       programmaticTop = offset + (scrollOptions.adjustments ?? 0)
       elementScroll(offset, scrollOptions, instance)
     },
     observeElementRect: (instance, callback) => observeElementRect(instance, (rect) => {
       if (!rect.width || !rect.height) {
+        beginViewportSuspend()
         hiddenViewport = true
+        report.cancel()
+        if (virtualizerReady)
+          virtualizer.value.cancelScroll()
         return
       }
       const restoredFromHidden = hiddenViewport
       hiddenViewport = false
+      documentHidden = ownerDocument.value.visibilityState === 'hidden'
       const offset = instance.scrollOffset
-      if (width && offset !== null && instance.scrollElement && Math.abs(instance.scrollElement.scrollTop - offset) > 1)
+      if (!suspendActive && !documentHidden && width && offset !== null && instance.scrollElement && Math.abs(instance.scrollElement.scrollTop - offset) > 1)
         instance.scrollToOffset(offset)
       const layout = readChatTranscriptEstimateLayout(instance.scrollElement!, rect.width)
       if (Object.entries(layout).some(([key, value]) => value !== estimateLayout.value[key as keyof typeof layout])) {
-        if (width)
-          layoutAnchor ??= captureScrollAnchor()
+        if (width || suspendActive)
+          layoutAnchor ??= suspendAnchor ?? captureScrollAnchor()
         scheduleLayout(layout)
       }
       else if (width && Math.abs(width - rect.width) > 0.5) {
-        layoutAnchor ??= captureScrollAnchor()
+        layoutAnchor ??= suspendAnchor ?? captureScrollAnchor()
         scheduleLayout(layout)
       }
-      else if (restoredFromHidden || needsMountedSync) {
+      else if (!suspendActive && (restoredFromHidden || needsMountedSync)) {
         void nextTick(() => {
           if (!disposed)
             syncMountedRowHeights()
@@ -180,12 +197,12 @@ export function useChatTranscriptViewport(
       width = rect.width
       viewportHeight.value = rect.height
       callback(rect)
+      if (suspendActive)
+        scheduleViewportResume()
     }),
     observeElementOffset: (instance, callback) => observeElementOffset(instance, (offset, scrolling) => {
-      if (instance.scrollElement?.clientHeight)
+      if (!documentHidden && !hiddenViewport && instance.scrollElement?.clientHeight)
         callback(offset, scrolling)
-      else if (!scrolling && instance.scrollOffset !== null)
-        callback(instance.scrollOffset, false)
     }),
     measureElement: (element, entry, instance) => {
       const height = measureElement(element, entry, instance)
@@ -197,7 +214,10 @@ export function useChatTranscriptViewport(
     },
   })))
 
+  virtualizerReady = true
   virtualizer.value.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    if (bulkMeasuring || documentHidden || hiddenViewport)
+      return false
     const offset = instance.scrollOffset ?? 0
     if (requestedAnchor.value && item.index === anchorIndex(requestedAnchor.value))
       return false
@@ -265,6 +285,8 @@ export function useChatTranscriptViewport(
   }
 
   function reportMetrics() {
+    if (documentHidden || hiddenViewport)
+      return
     let metrics = readScrollMetrics()
     if (!metrics)
       return
@@ -321,6 +343,8 @@ export function useChatTranscriptViewport(
     contentInsets.set(key, inset)
     if (previous === undefined || Math.abs(inset - previous) <= 0.5)
       return
+    if (bulkMeasuring)
+      return
     if (rowAnchor?.contentOffsetTop !== undefined) {
       restoreScrollAnchor(rowAnchor)
     }
@@ -341,7 +365,7 @@ export function useChatTranscriptViewport(
 
   function rebuildLayout() {
     layoutTimer = undefined
-    if (hiddenViewport || !readScrollMetrics()) {
+    if (documentHidden || hiddenViewport || !readScrollMetrics()) {
       pendingLayout = null
       layoutAnchor = null
       needsMountedSync = true
@@ -373,11 +397,19 @@ export function useChatTranscriptViewport(
 
   function readScrollMetrics(): ChatMessageScrollMetrics | null {
     const element = viewport.value
-    return element?.clientHeight ? { clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, scrollTop: element.scrollTop } : null
+    if (!element?.clientHeight)
+      return null
+    const metrics = { clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, scrollTop: element.scrollTop }
+    if (!hiddenViewport && !documentHidden)
+      lastVisibleMetrics = metrics
+    return metrics
   }
 
   function captureScrollAnchor(): ChatMessageScrollAnchor | null {
-    const metrics = readScrollMetrics()
+    return anchorAt(readScrollMetrics())
+  }
+
+  function anchorAt(metrics: ChatMessageScrollMetrics | null): ChatMessageScrollAnchor | null {
     if (!metrics)
       return null
     if (requestedAnchor.value)
@@ -451,6 +483,7 @@ export function useChatTranscriptViewport(
 
   function readerIntent() {
     generation++
+    cancelScheduledResume()
     programmaticTop = null
     requestedAnchor.value = null
     layoutAnchor = null
@@ -460,6 +493,8 @@ export function useChatTranscriptViewport(
   }
 
   function handleScroll() {
+    if (disposed || documentHidden || hiddenViewport)
+      return
     const metrics = readScrollMetrics()
     if (metrics && !layoutAnchor && !requestedAnchor.value) {
       const reachableTop = programmaticTop === null ? null : Math.max(0, Math.min(programmaticTop, metrics.scrollHeight - metrics.clientHeight))
@@ -487,14 +522,115 @@ export function useChatTranscriptViewport(
     readerIntent()
   })
   useEventListener(() => ownerDocument.value.defaultView, ['pointerup', 'pointercancel', 'blur'], () => pointerDragging = false)
+  useEventListener(() => ownerDocument.value.defaultView, 'blur', () => beginViewportSuspend())
+  useEventListener(() => ownerDocument.value.defaultView, 'focus', () => {
+    documentHidden = ownerDocument.value.visibilityState === 'hidden'
+    if (suspendActive)
+      scheduleViewportResume()
+  })
   useEventListener(ownerDocument, 'visibilitychange', () => {
+    if (ownerDocument.value.visibilityState === 'hidden') {
+      beginViewportSuspend()
+      documentHidden = true
+      report.cancel()
+      virtualizer.value.cancelScroll()
+      return
+    }
     if (ownerDocument.value.visibilityState !== 'visible')
       return
+    documentHidden = false
+    if (suspendActive) {
+      scheduleViewportResume()
+      return
+    }
     void nextTick(() => {
       if (!disposed)
         syncMountedRowHeights()
     })
   })
+
+  function beginViewportSuspend() {
+    if (disposed || suspendActive)
+      return
+    suspendActive = true
+    // ResizeObserver may first notify us after the scrollport has already collapsed.
+    suspendAnchor = virtualizerReady && !options.following() ? anchorAt(readScrollMetrics() ?? lastVisibleMetrics) : null
+    suspendGeneration = generation
+    events.onSuspend?.()
+  }
+
+  function cancelScheduledResume() {
+    suspendActive = false
+    suspendAnchor = null
+    resumeToken++
+    resumeScheduled = false
+  }
+
+  function scheduleViewportResume() {
+    if (disposed || resumeScheduled || !suspendActive)
+      return
+    resumeScheduled = true
+    const token = ++resumeToken
+    void nextTick(() => {
+      if (disposed || token !== resumeToken)
+        return
+      resumeScheduled = false
+      documentHidden = ownerDocument.value.visibilityState === 'hidden'
+      if (documentHidden || hiddenViewport || !readScrollMetrics())
+        return
+      resumeViewportPosition()
+    })
+  }
+
+  function resumeViewportPosition() {
+    if (disposed || !suspendActive)
+      return
+    suspendActive = false
+    const unchanged = generation === suspendGeneration
+    const pendingAnchor = requestedAnchor.value
+    const targetAnchor = pendingAnchor ?? (!options.following() && unchanged ? suspendAnchor : null)
+    const followTail = !targetAnchor && options.following()
+    suspendAnchor = null
+
+    if (targetAnchor || followTail) {
+      const instance = virtualizer.value
+      // TanStack also pins the end independently of shouldAdjustScrollPositionOnItemSizeChange.
+      const previousThreshold = instance.options.scrollEndThreshold
+      bulkMeasuring = true
+      instance.options.scrollEndThreshold = -1
+      try {
+        // Consume a pending width change here, before positioning, instead of
+        // replaying the resize debounce against the newly restored viewport.
+        if (pendingLayout) {
+          clearTimeout(layoutTimer)
+          layoutTimer = undefined
+          estimateLayout.value = pendingLayout
+          pendingLayout = null
+          // The initial layout has no previous width to invalidate.
+          if (layoutAnchor) {
+            layoutAnchor = null
+            for (const [key, height] of instance.itemSizeCache)
+              widthEstimates.set(String(key), height)
+            instance.measure()
+          }
+        }
+        syncMountedRowHeights()
+      }
+      finally {
+        instance.options.scrollEndThreshold = previousThreshold
+        bulkMeasuring = false
+      }
+      if (targetAnchor)
+        restoreScrollAnchor(targetAnchor)
+      else
+        scrollToTail()
+    }
+    else {
+      // A reader or explicit navigation took over while the window was still visible.
+      syncMountedRowHeights()
+    }
+    report.schedule()
+  }
 
   function syncElementHeight(key: string, element: HTMLElement | undefined): boolean {
     if (!element?.isConnected || !element.offsetParent || key === replacementGapKey)
@@ -519,7 +655,7 @@ export function useChatTranscriptViewport(
   function syncRowHeight(key: string) {
     if (disposed || key === replacementGapKey)
       return
-    if (hiddenViewport || !readScrollMetrics()) {
+    if (documentHidden || hiddenViewport || !readScrollMetrics()) {
       needsMountedSync = true
       return
     }
@@ -534,7 +670,7 @@ export function useChatTranscriptViewport(
   function syncMountedRowHeights() {
     if (disposed)
       return
-    if (hiddenViewport || !readScrollMetrics()) {
+    if (documentHidden || hiddenViewport || !readScrollMetrics()) {
       needsMountedSync = true
       return
     }

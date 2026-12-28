@@ -7,6 +7,8 @@ export interface DesktopUiContext {
   language: Readonly<Ref<BuddyLocale>>
   developerToolsEnabled?: Readonly<Ref<boolean>>
   isDark: Readonly<Ref<boolean>>
+  mentionMultiSelectShortcut?: Readonly<Ref<string>>
+  platform?: Readonly<Ref<string>>
   chat: Readonly<Ref<Readonly<DesktopChatPreferences>>>
   sidebarCollapsed: Readonly<Ref<boolean>>
   userName: Readonly<Ref<string>>

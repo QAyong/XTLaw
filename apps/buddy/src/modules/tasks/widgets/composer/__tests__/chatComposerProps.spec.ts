@@ -73,6 +73,7 @@ async function mountComposer() {
     importPastedText: async () => null,
     readResourceText: async () => '',
     selectSource: async () => null,
+    selectSources: async () => [],
     isRunning: false,
     isStopping: false,
     isSelectingFiles: false,

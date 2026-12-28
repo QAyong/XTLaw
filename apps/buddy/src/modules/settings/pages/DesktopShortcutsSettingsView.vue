@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { ShortcutEntry } from '@buddy-shared/shortcuts/keybinding'
+import type { BuddyI18nKey } from '@/i18n/buddyI18n'
+import { COMPOSER_MENTION_MULTISELECT_SHORTCUT_ID, composerMentionShortcutNotices, isComposerMentionShortcutAllowed } from '@buddy-shared/shortcuts/composerMentionShortcut'
 import { conflictingShortcuts, formatKeybinding, keybindingFromInput } from '@buddy-shared/shortcuts/keybinding'
 import { ArrowCounterclockwise20Regular } from '@vicons/fluent'
 import { NButton, NInput, NModal, NTag, NTooltip, useMessage } from 'naive-ui'
@@ -29,6 +31,11 @@ const showRestore = computed({ get: () => !!restoring.value, set: (value) => {
     restoring.value = null
 } })
 const conflicts = computed(() => editing.value ? conflictingShortcuts(shortcuts.entries.value, editing.value.id, candidate.value, shortcuts.platform.value) : [])
+const editingFixed = computed(() => editing.value?.id === COMPOSER_MENTION_MULTISELECT_SHORTCUT_ID)
+const invalidCandidate = computed(() => editingFixed.value && !isComposerMentionShortcutAllowed(candidate.value))
+const candidateNote = computed(() => editingFixed.value
+  ? composerMentionShortcutNotices(candidate.value, shortcuts.platform.value).map(code => t(`desktop.shortcuts.composerMentionNotice.${code}` as BuddyI18nKey)).join(' ')
+  : '')
 const entries = computed(() => {
   const term = query.value.trim().toLocaleLowerCase().replaceAll(' ', '')
   return shortcuts.entries.value.filter(entry => [entry.label, entry.id, ...[entry.binding, ...entry.alternatives].map(binding => format(binding))].some(text => text.toLocaleLowerCase().replaceAll(' ', '').includes(term)))
@@ -73,7 +80,7 @@ function updateCandidate(value: string) {
   invalid.value = false
 }
 async function saveCandidate() {
-  if (!editing.value)
+  if (!editing.value || invalid.value || invalidCandidate.value || conflicts.value.length)
     return
   await save(editing.value.id, candidate.value)
 }
@@ -132,6 +139,9 @@ function confirmReset() {
                     {{ t('desktop.shortcuts.custom') }}
                   </NTag>
                 </div>
+                <p v-if="entry.note" class="shortcut-settings__note">
+                  {{ entry.note }}
+                </p>
               </td>
               <td>
                 <div class="shortcut-settings__bindings">
@@ -215,8 +225,14 @@ function confirmReset() {
         <p v-if="invalid" class="shortcut-settings__error" role="alert">
           {{ t('desktop.shortcuts.invalid') }}
         </p>
+        <p v-if="invalidCandidate" class="shortcut-settings__error" role="alert">
+          {{ t('desktop.shortcuts.composerMentionInvalid') }}
+        </p>
         <p v-if="conflicts.length" class="shortcut-settings__error" role="alert">
           {{ t('desktop.shortcuts.conflict', { names: conflicts.map(entry => entry.label).join('、') }) }}
+        </p>
+        <p v-if="candidateNote" class="m-0 text-muted text-[0.78rem] leading-[1.5]">
+          {{ candidateNote }}
         </p>
       </div>
       <template #footer>
@@ -224,7 +240,7 @@ function confirmReset() {
           <NButton :disabled="saving" @click="editing = null">
             {{ t('desktop.shortcuts.cancel') }}
           </NButton>
-          <NButton type="primary" :loading="saving" :disabled="invalid || !!conflicts.length" @click="saveCandidate">
+          <NButton type="primary" :loading="saving" :disabled="invalid || invalidCandidate || !!conflicts.length" @click="saveCandidate">
             {{ t('desktop.shortcuts.save') }}
           </NButton>
         </div>

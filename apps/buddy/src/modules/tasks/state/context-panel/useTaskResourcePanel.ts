@@ -84,7 +84,8 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
   const groupWindows = useContextPanelWindows(taskContext, closeGroup, options.onError, options.prepareContextMove)
   focusWindow = groupWindows.focusWindow
   canOpenInGroup = groupWindows.canOpenInGroup
-  const terminals = useTaskTerminalSessions(options.terminal, taskContext)
+  const closingTabs = new Map<string, Promise<boolean>>()
+  const terminals = useTaskTerminalSessions(options.terminal, taskContext, closingTabs)
   let activeTargetGroup = 'main'
   const groupOperations = new Map<string, number>()
   const fileSpacePickerOpen = shallowRef(false)
@@ -133,7 +134,6 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       actInGroup(targetGroup, () => taskContext.openFiles(entry.spaceId, undefined, targetGroup))
     }
   }
-  const closingTabs = new Map<string, Promise<boolean>>()
   let disposed = false
   const guestCatalog = options.guestCatalog ?? new BrowserGuestCatalog(options.browser)
   if (!options.guestCatalog)
@@ -840,6 +840,8 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
       return actInGroup(target, () => taskContext.addBrowser(target))
     },
     terminalApi: options.terminal.api,
+    restartTerminal: (id: string) => terminals.restart(id, options.scopeSpaceIds),
+    isTerminalStarting: terminals.isStarting,
     addTerminal: (groupId?: string) => {
       const target = resolveTargetGroup(groupId)
       return actInGroup(target, () => terminals.create(options.scopeSpaceIds.value.get(taskContext.scope.value) ?? null, currentOperationFor(target), target))

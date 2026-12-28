@@ -74,6 +74,228 @@ describe('switching the file manager document', () => {
 })
 
 describe('terminal tab ownership', () => {
+  it('restarts an exited terminal in its pinned window slot without stealing a newer selection', async () => {
+    const f = fixture({ mode: shallowRef('independent') })
+    const old = crypto.randomUUID()
+    const id = `terminal:${old}`
+    const session = { id: crypto.randomUUID(), cwd: '/work' }
+    const next = `terminal:${session.id}`
+    const pending = deferred<{ id: string, cwd: string }>()
+    const created = deferred<void>()
+    const released: string[] = []
+    const targets: TerminalTarget[] = []
+    f.options.terminal.api.create = (target) => {
+      targets.push(target)
+      created.resolve()
+      return pending.promise
+    }
+    f.options.terminal.api.close = async (sessionId) => {
+      released.push(sessionId)
+    }
+    f.options.terminal.api.snapshot = async () => ({ data: 'previous output', seq: 3, cols: 80, rows: 24, exitCode: 1 })
+    f.panel.restoreSnapshot({
+      tabs: [
+        { kind: 'terminal', id, sessionId: old, scope: 'task:owner', pinned: true },
+        { kind: 'view', id: 'other', viewId: 'other', label: 'Other', scope: 'task:owner', pinned: true },
+      ],
+      groups: [{ id: 'window', tabs: [id, 'other'], active: id }],
+    })
+    const opening = f.panel.restartTerminal(id)
+    expect(f.panel.isTerminalStarting(id)).toBe(true)
+    await created.promise
+    expect(targets).toEqual([{ kind: 'conversation', id: 'owner' }])
+    expect(f.panel.groupTabs('window').map(tab => tab.id)).toEqual([id, 'other'])
+    expect(f.panel.groupActiveTab('window')?.id).toBe(id)
+    f.panel.selectTab('other')
+    pending.resolve(session)
+    await opening
+    expect(f.panel.groupTabs('window').map(tab => tab.id)).toEqual([next, 'other'])
+    expect(f.panel.groupActiveTab('window')?.id).toBe('other')
+    expect(f.panel.snapshot().tabs[0]).toEqual({ kind: 'terminal', id: next, sessionId: session.id, scope: 'task:owner', pinned: true })
+    expect(released).toEqual([old])
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+    expect(f.options.terminal.onError).not.toHaveBeenCalled()
+  })
+
+  it('refuses to restart a running terminal but allows a missing snapshot', async () => {
+    const f = fixture()
+    const old = crypto.randomUUID()
+    const id = `terminal:${old}`
+    const tab = { kind: 'terminal', id, sessionId: old, scope: 'task:task-a' } as const
+    f.panel.registerTerminal(tab, true)
+    const session = { id: crypto.randomUUID(), cwd: '/work' }
+    const targets: TerminalTarget[] = []
+    const released: string[] = []
+    f.options.terminal.api.create = async (target) => {
+      targets.push(target)
+      return session
+    }
+    f.options.terminal.api.close = async (sessionId) => {
+      released.push(sessionId)
+    }
+    f.options.terminal.api.snapshot = async () => ({ data: 'still running', seq: 1, cols: 80, rows: 24, exitCode: null })
+    await f.panel.restartTerminal(id)
+    expect(targets).toEqual([])
+    expect(released).toEqual([])
+    expect(f.panel.allTabs.value).toEqual([tab])
+    expect(f.panel.activeTab.value?.id).toBe(id)
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+
+    f.options.terminal.api.snapshot = async () => null
+    await f.panel.restartTerminal(id)
+    expect(targets).toEqual([{ kind: 'conversation', id: 'task-a' }])
+    expect(f.panel.hasTab(id)).toBe(false)
+    expect(f.panel.allTabs.value).toHaveLength(1)
+    expect(f.panel.allTabs.value[0]).toMatchObject({ id: `terminal:${session.id}`, sessionId: session.id, cwd: '/work', scope: 'task:task-a' })
+    expect(released).toEqual([old])
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+    expect(f.options.terminal.onError).not.toHaveBeenCalled()
+  })
+
+  it('keeps the original terminal when restart creation returns null', async () => {
+    const f = fixture()
+    const old = crypto.randomUUID()
+    const id = `terminal:${old}`
+    const tab = { kind: 'terminal', id, sessionId: old, scope: 'task:task-a' } as const
+    f.panel.registerTerminal(tab, true)
+    const targets: TerminalTarget[] = []
+    const released: string[] = []
+    f.options.terminal.api.snapshot = async () => ({ data: 'exited', seq: 2, cols: 80, rows: 24, exitCode: 1 })
+    f.options.terminal.api.create = async (target) => {
+      targets.push(target)
+      return null
+    }
+    f.options.terminal.api.close = async (sessionId) => {
+      released.push(sessionId)
+    }
+    const opening = f.panel.restartTerminal(id)
+    expect(f.panel.isTerminalStarting(id)).toBe(true)
+    await opening
+    expect(targets).toEqual([{ kind: 'conversation', id: 'task-a' }])
+    expect(released).toEqual([])
+    expect(f.panel.allTabs.value).toEqual([tab])
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+    expect(f.options.terminal.onError).not.toHaveBeenCalled()
+  })
+
+  it('ignores repeated restart requests during snapshot and creation', async () => {
+    const f = fixture()
+    const old = crypto.randomUUID()
+    const id = `terminal:${old}`
+    f.panel.registerTerminal({ kind: 'terminal', id, sessionId: old, scope: 'task:task-a' }, true)
+    const snapshotGate = deferred<{ data: string, seq: number, cols: number, rows: number, exitCode: number }>()
+    const createGate = deferred<{ id: string, cwd: string }>()
+    const createStarted = deferred<void>()
+    const targets: TerminalTarget[] = []
+    const released: string[] = []
+    let snapshots = 0
+    f.options.terminal.api.snapshot = async () => {
+      snapshots += 1
+      return snapshotGate.promise
+    }
+    f.options.terminal.api.create = (target) => {
+      targets.push(target)
+      createStarted.resolve()
+      return createGate.promise
+    }
+    f.options.terminal.api.close = async (sessionId) => {
+      released.push(sessionId)
+    }
+    const first = f.panel.restartTerminal(id)
+    const duplicateEarly = f.panel.restartTerminal(id)
+    expect(f.panel.isTerminalStarting(id)).toBe(true)
+    expect(snapshots).toBe(1)
+    await duplicateEarly
+    expect(targets).toEqual([])
+
+    snapshotGate.resolve({ data: 'exited', seq: 1, cols: 80, rows: 24, exitCode: 0 })
+    await createStarted.promise
+    const duplicateDuringCreate = f.panel.restartTerminal(id)
+    expect(f.panel.isTerminalStarting(id)).toBe(true)
+    expect(targets).toEqual([{ kind: 'conversation', id: 'task-a' }])
+    expect(snapshots).toBe(1)
+
+    const session = { id: crypto.randomUUID(), cwd: '/work' }
+    createGate.resolve(session)
+    await Promise.all([first, duplicateDuringCreate])
+    expect(snapshots).toBe(1)
+    expect(released).toEqual([old])
+    expect(f.panel.allTabs.value).toHaveLength(1)
+    expect(f.panel.allTabs.value[0]).toMatchObject({ id: `terminal:${session.id}`, sessionId: session.id })
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+    expect(f.options.terminal.onError).not.toHaveBeenCalled()
+  })
+
+  it('releases a late restart session when the tab closes mid-restart', async () => {
+    const f = fixture()
+    const old = crypto.randomUUID()
+    const id = `terminal:${old}`
+    const session = { id: crypto.randomUUID(), cwd: '/work' }
+    const sessions = new Set<string>([old])
+    const closed: string[] = []
+    f.panel.registerTerminal({ kind: 'terminal', id, sessionId: old, scope: 'task:task-a' }, true)
+    const pending = deferred<{ id: string, cwd: string }>()
+    const createStarted = deferred<void>()
+    f.options.terminal.api.snapshot = async sessionId => sessions.has(sessionId)
+      ? { data: 'exited', seq: 1, cols: 80, rows: 24, exitCode: 1 }
+      : null
+    f.options.terminal.api.create = async () => {
+      createStarted.resolve()
+      const created = await pending.promise
+      sessions.add(created.id)
+      return created
+    }
+    f.options.terminal.api.close = async (sessionId) => {
+      closed.push(sessionId)
+      sessions.delete(sessionId)
+    }
+    const opening = f.panel.restartTerminal(id)
+    await createStarted.promise
+    expect(f.panel.isTerminalStarting(id)).toBe(true)
+    const closing = f.panel.closeTab(id)
+    pending.resolve(session)
+    expect(await closing).toBe(true)
+    await opening
+    expect(f.panel.allTabs.value).toEqual([])
+    expect(sessions.size).toBe(0)
+    expect(closed).toContain(session.id)
+    expect(closed.filter(sessionId => sessionId === old)).toHaveLength(1)
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+    expect(f.options.terminal.onError).not.toHaveBeenCalled()
+  })
+
+  it('does not start a restart while a close is already pending on the tab', async () => {
+    const f = fixture()
+    const old = crypto.randomUUID()
+    const id = `terminal:${old}`
+    const sessions = new Set<string>([old])
+    f.panel.registerTerminal({ kind: 'terminal', id, sessionId: old, scope: 'task:task-a' }, true)
+    const targets: TerminalTarget[] = []
+    const releaseStarted = deferred<void>()
+    const releaseGate = deferred<void>()
+    f.options.terminal.api.snapshot = async () => ({ data: 'exited', seq: 1, cols: 80, rows: 24, exitCode: 1 })
+    f.options.terminal.api.create = async (target) => {
+      targets.push(target)
+      return { id: crypto.randomUUID(), cwd: '/work' }
+    }
+    f.options.terminal.api.close = async (sessionId) => {
+      releaseStarted.resolve()
+      await releaseGate.promise
+      sessions.delete(sessionId)
+    }
+    const closing = f.panel.closeTab(id)
+    await releaseStarted.promise
+    await f.panel.restartTerminal(id)
+    expect(targets).toEqual([])
+    expect(f.panel.isTerminalStarting(id)).toBe(false)
+    expect(f.panel.hasTab(id)).toBe(true)
+    releaseGate.resolve()
+    expect(await closing).toBe(true)
+    expect(f.panel.hasTab(id)).toBe(false)
+    expect(sessions.size).toBe(0)
+    expect(f.options.terminal.onError).not.toHaveBeenCalled()
+  })
+
   it('keeps a deferred open with its original task, and restores only an opaque session reference', async () => {
     const id = crypto.randomUUID()
     const gate = deferred<{ id: string, cwd: string }>()

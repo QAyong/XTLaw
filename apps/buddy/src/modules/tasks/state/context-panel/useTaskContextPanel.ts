@@ -521,6 +521,16 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     fileSpaces: readonly(fileSpaces),
     canAddChanges: readonly(canAddChanges),
     scope: store.scope,
+    replaceTerminal(id: string, tab: TaskTerminalContextTab) {
+      const source = store.resources.value.find(item => item.id === id)
+      if (source?.kind !== 'terminal' || source.scope !== tab.scope)
+        return false
+      const active = store.groupActiveTab(store.groupOf(id))?.id === id
+      if (!store.insertAfter(source, { ...tab, pinned: source.pinned }, active))
+        return false
+      store.close(id)
+      return true
+    },
     registerTerminal(tab: TaskTerminalContextTab, activate: boolean, targetGroup?: string) {
       const destination = resolveTargetGroup(tab, targetGroup)
       store.put(tab, activate, destination === 'main' ? undefined : destination)

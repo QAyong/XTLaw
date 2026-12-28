@@ -7,8 +7,8 @@ import type { BuddyComposerDraftScope } from '@buddy-shared/conversation/compose
 import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
 import type { LocalContextUsageSnapshotRequest } from '@buddy-shared/conversation/contextApi'
 import type { LocalConversation, LocalConversationBranch, LocalConversationSummary, LocalConversationTimelineItem, LocalMessage, LocalOutlineMessage } from '@buddy-shared/conversation/conversationApi'
-import type { LocalConversationHistoryPage } from '@buddy-shared/conversation/conversationHistoryApi'
 import type { LocalConversationTree } from '@buddy-shared/conversation/conversationTree'
+import type { HistorySearchInput, HistorySearchPage } from '@buddy-shared/conversation/historySearchApi'
 import type { BuddyServiceTier, BuddyThinkingLevel } from '@buddy-shared/conversation/modelSelection'
 import type { LocalTaskMark, LocalTaskMarkState, TaskMarkInput } from '@buddy-shared/conversation/taskMarkApi'
 import type { LocalExecutionInputReceipt } from '@buddy-shared/executions/executionInputReceipt'
@@ -53,7 +53,7 @@ export interface TaskMarks {
 export type TaskSidebarActivity = LocalConversationSummary['activity'] | 'awaiting_answer'
 
 export interface TaskHistory {
-  search: (query: string, cursor?: string) => Promise<LocalConversationHistoryPage>
+  search: (input: HistorySearchInput) => Promise<HistorySearchPage>
 }
 
 export interface TaskArchiveActions {

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { DesktopTaskPinnedItem } from '@buddy-electron/shared/desktopApi'
 import type { LocalConversationSummary } from '@buddy-shared/conversation/conversationApi'
-
+import type { HistorySearchHit } from '@buddy-shared/conversation/historySearchApi'
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 
 import type { TaskIndex, TaskMarks, TaskSidebarActivity } from '../../contracts'
+
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { SpaceDirectorySource, TaskSpaceInput } from '@/modules/tasks/state/task-index/typing'
 import { Tag20Regular } from '@vicons/fluent'
@@ -26,6 +27,7 @@ import {
 import { useTaskIndexController } from '@/modules/tasks/widgets/task-index/useTaskIndexController'
 import { resolveLocalChatErrorMessage } from '@/shared/lib/localChatError'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
+import { useTaskEnvironment } from '../../taskContext'
 import DesktopTaskArchiveAction from './DesktopTaskArchiveAction.vue'
 import DesktopTaskMarkManager from './DesktopTaskMarkManager.vue'
 import DesktopTaskMoveToSpaceDialog from './DesktopTaskMoveToSpaceDialog.vue'
@@ -202,9 +204,11 @@ function sectionActivityLabel(activity: TaskSidebarActivity | undefined) {
     return t('activity.approval')
   return t('run.status.running')
 }
-function openSearchTask(conversation: LocalConversationSummary) {
+const { openSearchHit } = useTaskEnvironment()
+async function openSearchTask(hit: HistorySearchHit, query: string) {
   searchOpen.value = false
-  emit('openTask', conversation.id)
+  if (!await openSearchHit(hit, query))
+    message.error(t('desktop.notification.messageUnavailable'))
 }
 
 function openSearchSpace(spaceId: string) {
@@ -417,7 +421,7 @@ function openSearchSpace(spaceId: string) {
 
     <DesktopTaskSearchDialog
       v-model:show="searchOpen"
-      :search="(query, cursor) => search(query, cursor)"
+      :search="search"
       :language="language"
       :spaces="spaces"
       @open-task="openSearchTask"

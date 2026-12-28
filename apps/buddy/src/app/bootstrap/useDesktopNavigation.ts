@@ -1,5 +1,6 @@
 import type { DesktopOpenTarget, DesktopOpenTargetResult } from '@buddy-electron/shared/desktopApi'
 import type { DesktopSiteNotification } from '@buddy-electron/shared/siteFeed'
+import type { HistorySearchHit } from '@buddy-shared/conversation/historySearchApi'
 import type { LocalRun } from '@buddy-shared/runs/runApi'
 import type { Ref } from 'vue'
 import type { RouteLocationRaw, Router } from 'vue-router'
@@ -30,7 +31,7 @@ type RunTarget = Pick<LocalRun, 'conversationId' | 'branchId' | 'triggeringMessa
 
 export function useDesktopNavigation(options: DesktopNavigationOptions) {
   const { router, session } = options
-  const notificationTarget = shallowRef<{ conversationId: string, messageId: string } | null>(null)
+  const notificationTarget = shallowRef<{ conversationId: string, messageId: string, query?: string } | null>(null)
   let pending: { controller: AbortController, taskId: string | null, spaceId?: string, version: number } | null = null
   let disposed = false
   let finishReveal: ((result: DesktopOpenTargetResult) => void) | null = null
@@ -43,6 +44,10 @@ export function useDesktopNavigation(options: DesktopNavigationOptions) {
     notificationTarget.value = null
   }
 
+  watch([options.activeViewId, options.activeBranchId], () => {
+    if (notificationTarget.value?.query)
+      cancel()
+  }, { flush: 'sync' })
   const stopNavigationGuard = router.beforeEach((to) => {
     if (to.path !== router.resolve(desktopRouteLocations.tasks()).path)
       cancel()
@@ -110,6 +115,24 @@ export function useDesktopNavigation(options: DesktopNavigationOptions) {
     await openTaskTarget(conversationId, runId)
   }
 
+  async function openSearchHit(hit: HistorySearchHit, query: string): Promise<boolean> {
+    const result = await openWorkspace({ taskId: hit.conversationId }, async (signal) => {
+      await session.openTask(hit.conversationId, signal, hit.kind === 'message' ? hit.branchId : undefined)
+      if (signal.aborted || session.activeTaskId.value !== hit.conversationId)
+        return 'cancelled'
+      if (hit.kind === 'message') {
+        const normalizedQuery = query.trim()
+        notificationTarget.value = {
+          conversationId: hit.conversationId,
+          messageId: hit.messageId,
+          ...(normalizedQuery ? { query: normalizedQuery } : {}),
+        }
+      }
+      return 'opened'
+    })
+    return result === 'opened'
+  }
+
   async function openSpace(spaceId: string) {
     await openWorkspace({ taskId: null, spaceId }, async () => {
       await session.startTask(spaceId)
@@ -169,7 +192,7 @@ export function useDesktopNavigation(options: DesktopNavigationOptions) {
     return openTaskTarget(target.conversationId, target.runId, true)
   }
 
-  return { navigate, notificationTarget: readonly(notificationTarget), completeNotificationReveal, openNotification, openSpace, openTarget, openTask }
+  return { navigate, notificationTarget: readonly(notificationTarget), completeNotificationReveal, openNotification, openSpace, openTarget, openTask, openSearchHit }
 }
 
 export type DesktopNavigation = ReturnType<typeof useDesktopNavigation>

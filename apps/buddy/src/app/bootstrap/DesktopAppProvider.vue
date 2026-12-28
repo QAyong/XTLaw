@@ -481,6 +481,7 @@ const desktopUi = useProvideDesktopUi({
 })
 onScopeDispose(registerTaskProjectionRenderer(desktopUi, buddyDirectory.profiles, desktopTheme.overrides))
 useProvideTaskEnvironment({
+  openSearchHit: navigation.openSearchHit,
   completeNotificationReveal: navigation.completeNotificationReveal,
   resources,
   browser: api.browser,

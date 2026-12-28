@@ -81,7 +81,7 @@ export function useTaskIndex(options: TaskIndexOptions) {
     }),
     activities: activity.activities,
     history: {
-      search: (query, cursor) => api.conversations.listHistory({ kind: 'search', query, limit: 50, ...(cursor ? { cursor } : {}) }),
+      search: input => api.conversations.searchHistory(input),
     },
     marks,
     pinnedItems: pins.pinnedItems,

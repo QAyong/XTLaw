@@ -15,6 +15,7 @@ const props = defineProps<{
   node: ChatAgentReasoningNode
   open: boolean
   shimmer?: boolean
+  hideHeader?: boolean
 }>()
 const emit = defineEmits<{ toggle: [] }>()
 const { t } = useBuddyI18n(() => props.language)
@@ -35,7 +36,7 @@ function collapse() {
 
 <template>
   <div class="buddy-chat-reasoning-entry">
-    <button ref="header" class="buddy-chat-reasoning-entry__header buddy-chat-activity-row" type="button" :disabled="!hasContent" :aria-expanded="hasContent ? open : undefined" :aria-controls="hasContent ? bodyId : undefined" @click="emit('toggle')">
+    <button v-if="!hideHeader" ref="header" class="buddy-chat-reasoning-entry__header buddy-chat-activity-row" type="button" :disabled="!hasContent" :aria-expanded="hasContent ? open : undefined" :aria-controls="hasContent ? bodyId : undefined" @click="emit('toggle')">
       <DesktopIcon :component="Thinking20Regular" class="buddy-chat-activity-row__icon" aria-hidden="true" />
       <BuddyChatShimmerText class="buddy-chat-reasoning-entry__label buddy-chat-activity-row__label" :mode="active && shimmer !== false ? 'continuous' : 'static'">
         {{ label }}
@@ -44,7 +45,7 @@ function collapse() {
       <DesktopIcon v-if="hasContent" :component="ChevronRight20Regular" class="buddy-chat-activity-row__chevron" :class="{ 'is-open': open }" aria-hidden="true" />
     </button>
     <BuddyChatDisclosure>
-      <div v-if="open && hasContent" :id="bodyId" class="buddy-chat-reasoning-entry__content">
+      <div v-if="open && hasContent" :id="bodyId" :class="{ 'buddy-chat-reasoning-entry__content': !hideHeader }">
         <BuddyChatActivitySpinner v-if="node.deferred" />
         <BuddyChatReasoningBody v-else :text="node.text" />
         <button class="buddy-chat-reasoning-entry__collapse buddy-chat-activity-row" type="button" @click="collapse">

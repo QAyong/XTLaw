@@ -96,7 +96,7 @@ export function createChatAgentActivityProjector() {
   }
 }
 
-function summarizeGroup(id: string, nodes: ChatAgentActivityGroup['nodes'], closed: boolean): ChatAgentActivityGroup {
+export function summarizeGroup(id: string, nodes: ChatAgentActivityGroup['nodes'], closed: boolean): ChatAgentActivityGroup {
   const counts = new Map<ChatToolCategory, number>()
   const files = new Map<ChatToolCategory, Set<string> | null>()
   let issueCount = 0

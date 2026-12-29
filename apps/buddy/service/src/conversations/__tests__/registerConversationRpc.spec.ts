@@ -23,6 +23,16 @@ afterEach(() => {
 })
 
 describe('registerConversationRpc', () => {
+  it('validates and serves message search through the local RPC', async () => {
+    const database = openBuddyDatabase({ databasePath: ':memory:' })
+    databases.push(database)
+    const conversations = createConversationRepository(database)
+    const harness = createRpcHarness()
+    registerConversationRpc({ ...emptyConversationDependencies(database, conversations), rpc: harness.rpc })
+    await expect(harness.invoke('conversations.searchHistory', { query: '   ' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+    await expect(harness.invoke('conversations.searchHistory', { query: '合同' })).resolves.toMatchObject({ items: [], total: 0, indexing: false })
+  })
+
   it('persists explicit model selection without resolved token limits and rejects invalid reads', async () => {
     const database = openBuddyDatabase({ databasePath: ':memory:' })
     databases.push(database)

@@ -9,6 +9,7 @@ export function useChatWorkspace(
   props: Readonly<ChatWorkspaceProps>,
   messageList: Readonly<Ref<BuddyChatMessageListHandle | null>>,
   revealCallbacks: {
+    searchQuery?: () => string | undefined
     onRevealError?: () => void
     onRevealed?: (messageId: string) => void
     onRevealCancelled?: (messageId: string) => void

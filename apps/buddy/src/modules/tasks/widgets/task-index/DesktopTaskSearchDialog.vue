@@ -32,7 +32,7 @@ const historySearch = useTaskHistorySearch({
 })
 const { query, spaceId, normalizedQuery, items, total, loading, failed, indexing, nextCursor } = historySearch
 const activeSpaces = computed(() => props.spaces.filter(space => space.revokedAt === null))
-const spaceNames = computed(() => new Map(props.spaces.map(space => [space.id, space.name])))
+const spaceNames = computed(() => new Map(activeSpaces.value.map(space => [space.id, space.name])))
 const spaceFilter = computed({
   get: () => spaceId.value === undefined ? 'all' : spaceId.value === null ? 'unbound' : `space:${spaceId.value}`,
   set: (value: string) => {
@@ -47,7 +47,7 @@ const spaceFilterOptions = computed(() => [
   { value: 'unbound', label: t('desktop.archive.unbound') },
 ])
 const matchingSpaces = computed(() => {
-  if (!normalizedQuery.value)
+  if (!normalizedQuery.value || spaceId.value !== undefined)
     return []
   const query = normalizedQuery.value.toLocaleLowerCase()
   return activeSpaces.value.filter(space => (

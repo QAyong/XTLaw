@@ -164,6 +164,10 @@ describe('searchHistory', () => {
     f.message('archived', '归档里的违约金正文')
     expect(createConversationArchiveRepository(f.database).archive('archived', at(500))).toBe(true)
 
+    expect(search(f.database, { query: '空间甲' }).items.map(hit => hit.conversationId)).toEqual(['title-and-body'])
+    f.database.prepare('UPDATE spaces SET name = ? WHERE id = ?').run('空间乙', 'space-a')
+    expect(search(f.database, { query: '空间甲' }).total).toBe(0)
+    expect(search(f.database, { query: '空间乙' }).total).toBe(1)
     const active = search(f.database, { query: '违约金' })
     expect(active.total).toBe(3)
     expect(active.items).toHaveLength(3)
@@ -338,5 +342,60 @@ describe('searchHistory', () => {
     expect(() => searchHistory(f.database, historySearchInputSchema.parse({ query: '分页专题', cursor: '###' }), 'instance')).toThrowError(expect.objectContaining({ code: 'VALIDATION_FAILED' }))
 
     expect(search(f.database, { query: '分页专题', limit: 2 }).total).toBe(5)
+  })
+
+  it('matchIndex 按分支阅读顺序逐处命中同一消息的多处匹配并夹取越界索引', () => {
+    const f = fixture()
+    f.task('c', '逐处查找', { branchId: 'root' })
+    f.message('c', '针 针', { id: 'm-r1', branchId: 'root', createdAt: at(10) })
+    f.message('c', '过渡普通消息', { id: 'm-mid', branchId: 'root', createdAt: at(15) })
+    const forkPoint = f.message('c', '针与针', { id: 'm-r2', branchId: 'root', createdAt: at(20) })
+    f.conversations.createBranch({ id: 'fork', conversationId: 'c', parentBranchId: 'root', forkedFromMessageId: forkPoint.id, createdAt: at(30), activate: true })
+    f.message('c', '针在分叉后主干', { id: 'm-abandoned', branchId: 'root', createdAt: at(40) })
+    f.message('c', '针一针二针', { id: 'm-f1', branchId: 'fork', createdAt: at(50) })
+    f.message('c', '收尾针再针', { id: 'm-f2', branchId: 'fork', createdAt: at(60) })
+
+    const scope = { query: '针', conversationId: 'c', branchId: 'fork' }
+    const walked = Array.from({ length: 9 }, (_, index) => search(f.database, { ...scope, matchIndex: index }))
+    expect(walked.every(page => page.total === 9 && page.nextCursor === null && page.items.length === 1)).toBe(true)
+    expect(walked.map(page => messageIds(page)[0])).toEqual(['m-r1', 'm-r1', 'm-r2', 'm-r2', 'm-f1', 'm-f1', 'm-f1', 'm-f2', 'm-f2'])
+    expect(walked.map(page => page.match)).toEqual([
+      { start: 0, index: 0 },
+      { start: 0, index: 1 },
+      { start: 2, index: 2 },
+      { start: 2, index: 3 },
+      { start: 4, index: 4 },
+      { start: 4, index: 5 },
+      { start: 4, index: 6 },
+      { start: 7, index: 7 },
+      { start: 7, index: 8 },
+    ])
+    expect(walked[0]?.items[0]).toMatchObject({ kind: 'message', branchId: 'fork', matchCount: 2 })
+    expect(search(f.database, { ...scope, matchIndex: 50, limit: 50 })).toMatchObject({ total: 9, match: { start: 7, index: 8 }, nextCursor: null, items: [{ messageId: 'm-f2', matchCount: 2 }] })
+    expect(historySearchInputSchema.safeParse({ ...scope, matchIndex: 0, nearMessageId: 'm-r1' }).success).toBe(false)
+    expect(historySearchInputSchema.safeParse({ query: '针', conversationId: 'c', matchIndex: 0 }).success).toBe(false)
+  })
+
+  it('nearMessageId 定位锚点消息或最近匹配并遵循从祖先到当前分支的阅读顺序', () => {
+    const f = fixture()
+    f.task('c', '就近定位', { branchId: 'root' })
+    f.message('c', '开头普通', { id: 'm-head', branchId: 'root', createdAt: at(5) })
+    f.message('c', '针 针', { id: 'm-r1', branchId: 'root', createdAt: at(10) })
+    f.message('c', '过渡普通消息', { id: 'm-mid', branchId: 'root', createdAt: at(15) })
+    const forkPoint = f.message('c', '针与针', { id: 'm-r2', branchId: 'root', createdAt: at(20) })
+    f.conversations.createBranch({ id: 'fork', conversationId: 'c', parentBranchId: 'root', forkedFromMessageId: forkPoint.id, createdAt: at(30), activate: true })
+    f.message('c', '分叉后主干普通词', { id: 'm-root-after', branchId: 'root', createdAt: at(40) })
+    f.message('c', '针一针二针', { id: 'm-f1', branchId: 'fork', createdAt: at(50) })
+    f.message('c', '收尾针再针', { id: 'm-f2', branchId: 'fork', createdAt: at(60) })
+    f.message('c', '结尾普通', { id: 'm-tail', branchId: 'fork', createdAt: at(70) })
+
+    const near = (nearMessageId: string) => search(f.database, { query: '针', conversationId: 'c', branchId: 'fork', nearMessageId })
+    expect(near('m-f1')).toMatchObject({ total: 9, match: { start: 4, index: 4 }, nextCursor: null, items: [{ messageId: 'm-f1', matchCount: 3 }] })
+    expect(near('m-r2')).toMatchObject({ total: 9, match: { start: 2, index: 2 }, items: [{ messageId: 'm-r2' }] })
+    expect(near('m-head')).toMatchObject({ match: { start: 0, index: 0 }, items: [{ messageId: 'm-r1' }] })
+    expect(near('m-mid')).toMatchObject({ match: { start: 2, index: 2 }, items: [{ messageId: 'm-r2' }] })
+    expect(near('m-tail')).toMatchObject({ match: { start: 7, index: 8 }, items: [{ messageId: 'm-f2' }] })
+    expect(near('m-root-after')).toMatchObject({ match: { start: 0, index: 0 }, items: [{ messageId: 'm-r1' }] })
+    expect(historySearchInputSchema.safeParse({ query: '针', conversationId: 'c', branchId: 'fork', nearMessageId: 'm-r1', cursor: 'x' }).success).toBe(false)
   })
 })

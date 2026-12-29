@@ -208,7 +208,7 @@ const { openSearchHit } = useTaskEnvironment()
 async function openSearchTask(hit: HistorySearchHit, query: string) {
   searchOpen.value = false
   if (!await openSearchHit(hit, query))
-    message.error(t('desktop.notification.messageUnavailable'))
+    message.error(t('desktop.search.unavailable'))
 }
 
 function openSearchSpace(spaceId: string) {

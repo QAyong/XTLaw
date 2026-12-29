@@ -9,7 +9,7 @@ import { isBuddyMessageQuote, readBuddyUserMessageContent } from '@buddy-shared/
 import { conversationTreePreview } from '@buddy-shared/conversation/conversationTreePreview'
 import { useElementSize, useEventListener } from '@vueuse/core'
 import { useMessage } from 'naive-ui'
-import { computed, defineAsyncComponent, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { useTaskEnvironment } from '@/modules/tasks/taskContext'
 import DesktopRuntimePane from '@/platform/runtime/DesktopRuntimePane.vue'
@@ -30,6 +30,7 @@ import { useProvideChatActorMention } from '../transcript/chatActorMentionContex
 import { provideChatBuddyIdentity } from '../transcript/chatBuddyIdentity'
 import DesktopChatTranscript from '../transcript/DesktopChatTranscript.vue'
 import DesktopChatWelcome from '../welcome/DesktopChatWelcome.vue'
+import DesktopChatFindBar from './DesktopChatFindBar.vue'
 import DesktopChatPageFrame from './DesktopChatPageFrame.vue'
 import DesktopFollowupContext from './DesktopFollowupContext.vue'
 import DesktopTaskComposer from './DesktopTaskComposer.vue'
@@ -144,6 +145,7 @@ const { isEmpty, isLoading, language, regenerateAssistant, transcriptBindings, v
   props,
   messageList,
   {
+    searchQuery: () => environment.notificationTarget.value?.query,
     onRevealError: () => message.error(t('desktop.notification.messageUnavailable')),
     onRevealed: messageId => environment.completeNotificationReveal?.(props.workspace.session.activeConversationId.value ?? '', messageId),
     onRevealCancelled: messageId => environment.completeNotificationReveal?.(props.workspace.session.activeConversationId.value ?? '', messageId, 'cancelled'),
@@ -216,6 +218,23 @@ async function openModelSelector() {
   await nextTick()
   composerRef.value?.openModelSelector()
 }
+
+const findScope = computed(() => {
+  const conversationId = props.workspace.session.activeConversationId.value
+  const branchId = props.workspace.session.activeBranchId.value
+  return conversationId && branchId ? { conversationId, branchId, scope: 'active' as const } : null
+})
+const findRequest = computed(() => {
+  if (!findScope.value || !props.viewId || environment.chatFind.value?.viewId !== props.viewId || props.viewMode === 'canvas')
+    return null
+  return { scope: findScope.value, search: environment.searchHistory }
+})
+function closeFind() {
+  if (environment.chatFind.value?.viewId === props.viewId)
+    environment.chatFind.value = null
+}
+watch([findScope, () => props.viewMode], closeFind)
+onScopeDispose(closeFind)
 
 const quoteContextKey = computed(() => [props.workspace.session.activeConversationId.value, props.workspace.session.activeBranchId.value, props.workspace.composer.editorKey.value].join(':'))
 const quoteOwnerKey = computed(() => [quoteContextKey.value, props.viewMode, nodeDetail.visible.value, nodeDetail.target.value?.kind === 'question' ? nodeDetail.target.value.messageId : nodeDetail.target.value?.runId].join(':'))
@@ -361,6 +380,10 @@ function openDetailChanges(id: string) {
   <DesktopRuntimePane :loading="isLoading" :language="language" :animate="false">
     <DesktopChatPageFrame ref="page" :class="{ 'is-loading': isLoading, 'is-empty': isEmpty && viewMode !== 'canvas', 'has-node-detail': detailVisible, 'is-foreign-detail': foreignDetail, 'is-canvas-floating-dock': canvasFloatingDock, 'is-question-preview': !composerVisible, 'is-resizing-detail': detailResize.dragging.value }" :style="detailVisible ? { '--conversation-detail-width': `${detailResize.width.value}px` } : undefined" :data-view-mode="viewMode">
       <template #content>
+        <DesktopChatFindBar
+          v-if="findRequest && !isLoading" :request="findRequest" :root="pageRef" :language="language"
+          @reveal="viewport.revealSearchMatch" @close="closeFind"
+        />
         <DesktopConversationCanvas
           v-if="canvasVisited"
           v-show="viewMode === 'canvas'"
@@ -495,6 +518,14 @@ function openDetailChanges(id: string) {
 </template>
 
 <style scoped lang="scss">
+.desktop-chat-page :deep(::highlight(buddy-search-match)) {
+  background-color: var(--buddy-text-selection-match, rgba(255, 196, 0, 0.35));
+}
+.desktop-chat-page :deep(::highlight(buddy-search-current)) {
+  background-color: oklch(from var(--buddy-accent-text) l calc(c * 2) h / 46%);
+  color: var(--buddy-text-strong);
+}
+
 .desktop-chat-page :deep(::highlight(buddy-message-quote)) {
   background-color: var(--buddy-accent-solid);
   color: var(--buddy-text-on-accent);

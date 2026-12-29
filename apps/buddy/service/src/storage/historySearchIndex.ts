@@ -3,7 +3,10 @@ import type { MessageRole } from './conversationHistoryRepository'
 import { SEARCH_PUBLIC_MESSAGE_SQL, searchableText, visibleMessageText } from '../conversations/publicMessageText'
 import { withTransaction } from './database'
 
-const taskSource = 'SELECT c.rowid AS position, c.id, c.id AS task, c.title, c.created_at FROM conversations c WHERE c.deleted_at IS NULL AND c.title IS NOT NULL'
+const taskSource = `SELECT c.rowid AS position, c.id, c.id AS task, c.created_at,
+  COALESCE(c.title, '') || char(2) || COALESCE(s.name, '') AS title
+  FROM conversations c LEFT JOIN spaces s ON s.id = c.space_id AND s.revoked_at IS NULL
+  WHERE c.deleted_at IS NULL AND (c.title IS NOT NULL OR s.name IS NOT NULL)`
 const messageSource = `SELECT m.rowid AS position, m.id, m.conversation_id AS task, m.branch_id, m.role, m.created_at, m.content_json
   FROM messages m CROSS JOIN conversations c ON c.id = m.conversation_id
   WHERE c.deleted_at IS NULL AND ${SEARCH_PUBLIC_MESSAGE_SQL}
@@ -13,7 +16,8 @@ const sources = [
   { table: 'messages', columns: 'id, role, content_json, run_id, branch_id, conversation_id, created_at', changes: (row: string) => `SELECT 'message', ${row}.id` },
   { table: 'conversation_publications', columns: 'message_id, kind, conversation_id, branch_id', changes: (row: string) => `SELECT 'message', ${row}.message_id WHERE ${row}.message_id IS NOT NULL` },
   { table: 'runs', columns: 'id, execution_kind, conversation_id, branch_id', changes: (row: string) => `SELECT 'message', id FROM messages WHERE run_id = ${row}.id` },
-  { table: 'conversations', columns: 'id, title, deleted_at', changes: (row: string) => `SELECT 'task', ${row}.id` },
+  { table: 'spaces', columns: 'id, name, revoked_at', changes: (row: string) => `SELECT 'task', id FROM conversations WHERE space_id = ${row}.id` },
+  { table: 'conversations', columns: 'id, title, deleted_at, space_id', changes: (row: string) => `SELECT 'task', ${row}.id` },
 ]
 
 const schema = `

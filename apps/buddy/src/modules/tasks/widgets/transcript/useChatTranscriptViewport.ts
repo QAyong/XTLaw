@@ -1,14 +1,16 @@
 import type { VirtualItem, Virtualizer } from '@tanstack/vue-virtual'
 import type { ComponentPublicInstance, Ref } from 'vue'
 import type { ChatTranscriptDisplayRow } from '../../model/transcript/chatMessageTime'
-import type { BuddyChatTranscriptViewportHandle, ChatMessageScrollAnchor, ChatMessageScrollMetrics } from './chatMessageViewport'
+import type { BuddyChatTranscriptViewportHandle, ChatMessageScrollAnchor, ChatMessageScrollMetrics, ChatSearchPosition } from './chatMessageViewport'
 import { defaultRangeExtractor, elementScroll, measureElement, observeElementOffset, observeElementRect, useVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener } from '@vueuse/core'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import { createChatFrameTask } from './chatMessageViewport'
 import { createChatTranscriptEstimator, readChatTranscriptEstimateLayout } from './chatTranscriptEstimates'
+import { useExpandChatInput } from './chatTranscriptPresentation'
 import { chatProjectionViewportKey, projectedTranscriptKey } from './taskTranscriptProjection'
+import { useChatSearchHighlight } from './useChatSearchHighlight'
 import { useChatTranscriptRetention } from './useChatTranscriptRetention'
 
 interface TranscriptViewportEvents {
@@ -91,6 +93,9 @@ export function useChatTranscriptViewport(
       }
     }
   })
+  const expandInput = useExpandChatInput()
+  const search = useChatSearchHighlight()
+  let pendingMatch: { key: string, position: ChatSearchPosition } | null = null
   const requestedAnchor = shallowRef<ChatMessageScrollAnchor | null>(null)
   const viewportHeight = shallowRef(0)
   const oversizedTail = computed(() => viewportHeight.value > 0 && (rows.value.at(-1)?.estimate ?? 0) > viewportHeight.value)
@@ -285,6 +290,7 @@ export function useChatTranscriptViewport(
   }
 
   function reportMetrics() {
+    search.prune()
     if (documentHidden || hiddenViewport)
       return
     let metrics = readScrollMetrics()
@@ -297,6 +303,16 @@ export function useChatTranscriptViewport(
       const items = instance.getVirtualItems()
       const item = items.find(item => item.index === index)
       if (item && isMeasured(item)) {
+        const element = instance.elementsCache.get(item.key)
+        if (element && pendingMatch?.key === item.key) {
+          const { position } = pendingMatch
+          pendingMatch = null
+          const inset = Math.max(-item.start, search.show(element, position, metrics.clientHeight))
+          if (Math.abs(inset) > 1) {
+            restoreScrollAnchor({ ...anchor, messageOffsetTop: -inset })
+            return
+          }
+        }
         const tail = items.filter(row => row.index >= item.index)
         const measuredTail = tail.length === rows.value.length - item.index && tail.every(isMeasured)
         const message = rows.value[item.index]!.items.find(row => row.kind === 'message')
@@ -453,7 +469,10 @@ export function useChatTranscriptViewport(
     return readScrollMetrics()
   }
 
-  function scrollToMessage(id: string, behavior: ScrollBehavior = 'auto'): ChatMessageScrollMetrics | null {
+  function scrollToMessage(id: string, behavior: ScrollBehavior = 'auto', position?: ChatSearchPosition): ChatMessageScrollMetrics | null {
+    pendingMatch = null
+    if (!position?.signal)
+      search.clear()
     const index = indexes.value.messages.get(id)
     const metrics = readScrollMetrics()
     if (index === undefined || !metrics)
@@ -461,8 +480,23 @@ export function useChatTranscriptViewport(
     generation++
     layoutAnchor = null
     navigationOffset.value = 0
-    requestedAnchor.value = { rowKey: rows.value[index]!.key, messageId: id, messageOffsetTop: 0, metrics }
+    const row = rows.value[index]!
+    const anchor = { rowKey: row.key, messageId: id, messageOffsetTop: 0, metrics }
     const instance = virtualizer.value
+    if (position) {
+      if (row.items.some(item => item.kind === 'message' && item.message.role === 'user'))
+        expandInput(row.key)
+      const item = instance.getVirtualItems().find(item => item.index === index)
+      const element = instance.elementsCache.get(row.key)
+      if (position.signal && item && element && isMeasured(item) && !element.querySelector('.buddy-chat-user-bubble__toggle[aria-expanded="false"]')) {
+        const inset = Math.max(-item.start, search.show(element, position, metrics.clientHeight))
+        return restoreScrollAnchor({ ...anchor, messageOffsetTop: -inset })
+      }
+      search.clear()
+      pendingMatch = { key: row.key, position }
+      report.schedule()
+    }
+    requestedAnchor.value = anchor
     instance.setOptions({ ...instance.options, scrollPaddingStart: 0 })
     commitContentHeight(instance)
     const target = instance.getOffsetForIndex(index, 'start')?.[0] ?? 0
@@ -473,6 +507,8 @@ export function useChatTranscriptViewport(
   }
 
   function scrollToTail(): ChatMessageScrollMetrics | null {
+    pendingMatch = null
+    search.clear()
     generation++
     layoutAnchor = null
     requestedAnchor.value = null
@@ -482,6 +518,8 @@ export function useChatTranscriptViewport(
   }
 
   function readerIntent() {
+    pendingMatch = null
+    search.clearTransient()
     generation++
     cancelScheduledResume()
     programmaticTop = null

@@ -481,6 +481,8 @@ const desktopUi = useProvideDesktopUi({
 })
 onScopeDispose(registerTaskProjectionRenderer(desktopUi, buddyDirectory.profiles, desktopTheme.overrides))
 useProvideTaskEnvironment({
+  chatFind: workbench.chatFind,
+  searchHistory: input => api.localChat.conversations.searchHistory(input),
   openSearchHit: navigation.openSearchHit,
   completeNotificationReveal: navigation.completeNotificationReveal,
   resources,

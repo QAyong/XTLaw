@@ -129,7 +129,7 @@ async function detachTabLive(tabId: string, placement: ContentWindowPlacement): 
     </DesktopFilesContextSurface>
     <DesktopChangesContextSurface v-if="activeTab?.kind === 'changes'" :key="activeTab.id" :tab="activeTab" :changes="views.changes(activeTab.id)" :language="language" />
     <DesktopBrowserContextSurface :tab="activeTab?.kind === 'browser' ? activeTab : null" :api="browserApi" :open-local-file="panel.openBrowserAddressFile" :guest-host="browserGuests" :state="activeTab ? panel.browserStates.value[activeTab.id] ?? null : null" :can-move-tab="!!activeTab && panel.canTransferTab(activeTab.id)" :update-state="panel.updateBrowserState" :session-ready="panel.retainBrowserSession" :language="language" :visible="visible && activeTab?.kind === 'browser'" @new-incognito-tab="activeTab && panel.addIncognitoTab(activeTab.id, $event)" @detach-tab="activeTab && panel.transferTab(activeTab.id, 'new')" @manage-tabs="overviewOpen = true" @presented="presentedBrowserTab = $event" />
-    <DesktopTerminalContextSurface v-if="visible && activeTab?.kind === 'terminal'" :key="activeTab.id" :tab="activeTab" :api="panel.terminalApi" :language="language" />
+    <DesktopTerminalContextSurface v-if="visible && activeTab?.kind === 'terminal'" :key="activeTab.id" :tab="activeTab" :api="panel.terminalApi" :language="language" :restarting="panel.isTerminalStarting(activeTab.id)" @restart="panel.restartTerminal" />
     <slot v-if="!unsupported && activeTab?.kind === 'view'" name="view" :view-id="activeTab.viewId" :visible="visible" />
   </DesktopTaskContextPanel>
 </template>

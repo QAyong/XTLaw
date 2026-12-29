@@ -1,7 +1,8 @@
 import type { DesktopTerminalApi, TerminalTarget } from '@buddy-shared/terminal/desktopTerminal'
 import type { ContextPanelScope, TaskContextTab, TaskTerminalContextTab } from '../../model/context-panel/taskContextPanel'
+import type { UseTaskContextPanelOptions } from './typing'
 import type { useTaskContextPanel } from './useTaskContextPanel'
-import { onScopeDispose } from 'vue'
+import { onScopeDispose, shallowReactive } from 'vue'
 
 export interface TerminalPanelPort {
   api: DesktopTerminalApi
@@ -17,20 +18,53 @@ function targetFor(scope: ContextPanelScope, spaceId: string | null): TerminalTa
   return { kind: 'directory' }
 }
 
-export function useTaskTerminalSessions(port: TerminalPanelPort, context: ReturnType<typeof useTaskContextPanel>) {
-  const pending = new Set<{ scope: ContextPanelScope, groupId?: string }>()
-  onScopeDispose(() => pending.clear())
+export function useTaskTerminalSessions(port: TerminalPanelPort, context: ReturnType<typeof useTaskContextPanel>, closing: ReadonlyMap<string, Promise<boolean>>) {
+  const pending = new Set<{ scope: ContextPanelScope }>()
+  const starting = shallowReactive(new Set<string>())
+  onScopeDispose(() => {
+    pending.clear()
+    starting.clear()
+  })
 
   async function create(spaceId: string | null, current: () => boolean, targetGroup?: string) {
-    const request = { scope: context.scope.value, groupId: targetGroup }
+    await launch(context.scope.value, spaceId, tab => context.registerTerminal(tab, current(), targetGroup))
+  }
+
+  async function restart(id: string, spaceIds: UseTaskContextPanelOptions['scopeSpaceIds']) {
+    const source = context.allTabs.value.find(tab => tab.id === id)
+    if (source?.kind !== 'terminal' || starting.has(id) || closing.has(id))
+      return
+    starting.add(id)
+    try {
+      const snapshot = await port.api.snapshot(source.sessionId)
+      if (snapshot?.exitCode === null || !starting.has(id) || closing.has(id))
+        return
+      const current = context.allTabs.value.find(tab => tab.id === id)
+      if (current?.kind !== 'terminal' || current.sessionId !== source.sessionId)
+        return
+      const replaced = await launch(current.scope, spaceIds.value.get(current.scope) ?? null, tab => !closing.has(id) && context.replaceTerminal(id, tab))
+      if (replaced)
+        await release(source)
+    }
+    catch (error) {
+      port.onError(error)
+    }
+    finally {
+      starting.delete(id)
+    }
+  }
+
+  async function launch(scope: ContextPanelScope, spaceId: string | null, accept: (tab: TaskTerminalContextTab) => boolean) {
+    const request = { scope }
     pending.add(request)
     try {
       const session = await port.api.create(targetFor(request.scope, spaceId))
       if (!session)
         return
       const tab: TaskTerminalContextTab = { kind: 'terminal', id: `terminal:${session.id}`, sessionId: session.id, cwd: session.cwd, scope: request.scope }
-      if (!pending.has(request) || !context.registerTerminal(tab, current(), request.groupId))
-        await port.api.close(session.id)
+      if (pending.has(request) && accept(tab))
+        return true
+      await port.api.close(session.id)
     }
     catch (error) {
       port.onError(error)
@@ -84,5 +118,5 @@ export function useTaskTerminalSessions(port: TerminalPanelPort, context: Return
     return confirmTabs(context.allTabs.value.filter(tab => tab.scope === scope), windowId)
   }
 
-  return { create, release, confirmTabs, confirmDiscard, discard, adoptDraft }
+  return { create, restart, isStarting: (id: string) => starting.has(id), release, confirmTabs, confirmDiscard, discard, adoptDraft }
 }

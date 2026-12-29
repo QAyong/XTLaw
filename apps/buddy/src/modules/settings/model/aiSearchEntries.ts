@@ -131,7 +131,7 @@ export const aiSearchEntries = [
     category: 'models',
     target: 'models.snapshot',
     title: 'desktop.providers.modelSnapshot',
-    aliases: ['模型快照', '模型目录快照', '同步模型快照', '打开快照目录', 'models.dev', 'model snapshot'],
+    aliases: ['模型快照', '模型目录快照', '同步模型快照', '每日自动同步', '自动同步模型快照', 'daily auto sync', '打开快照目录', 'models.dev', 'model snapshot'],
   },
   {
     category: 'models',

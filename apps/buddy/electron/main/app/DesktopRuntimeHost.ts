@@ -10,6 +10,7 @@ import type { DesktopWindowHost } from './DesktopWindowHost'
 import type { DesktopEnvironment } from './typing'
 import { join } from 'node:path'
 import process from 'node:process'
+import { isDeepStrictEqual } from 'node:util'
 import { app, powerMonitor } from 'electron'
 import { currentPlatform } from '../../../platform/currentPlatform'
 import { createBuddyNativeEnvironment, resolveBuddyProcessControl, resolveBuddyShellSandbox } from '../../../platform/native/nativeHost'
@@ -336,7 +337,7 @@ export class DesktopRuntimeHost {
     await this.#network?.apply(config.proxy)
     const previous = this.#config?.runtime
     this.#config = config
-    if (previous?.cacheWarming !== config.runtime.cacheWarming || previous?.codemode !== config.runtime.codemode || previous?.modelRetryLimit !== config.runtime.modelRetryLimit || previous?.codemodeWorkerLimit !== config.runtime.codemodeWorkerLimit || previous?.codemodeOverflow !== config.runtime.codemodeOverflow || previous?.codemodeClassifierModel?.providerId !== config.runtime.codemodeClassifierModel?.providerId || previous?.codemodeClassifierModel?.modelId !== config.runtime.codemodeClassifierModel?.modelId || previous?.codemodeTextModel?.providerId !== config.runtime.codemodeTextModel?.providerId || previous?.codemodeTextModel?.modelId !== config.runtime.codemodeTextModel?.modelId || previous?.codemodeModelConcurrency !== config.runtime.codemodeModelConcurrency)
+    if (!isDeepStrictEqual(previous, config.runtime))
       this.#service?.notify(runtimePreferencesRpc.changed, config.runtime)
     const featureConfig = config.desktop.onboardingCompleted ? config : { ...config, pet: { ...config.pet, enabled: false } }
     await Promise.all(this.#features.map(feature => feature.applyConfig(featureConfig)))

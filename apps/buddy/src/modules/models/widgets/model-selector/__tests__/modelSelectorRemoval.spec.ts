@@ -9,6 +9,64 @@ import DesktopModelSelector from '../DesktopModelSelector.vue'
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()))
 
+describe('model selector reasoning label', () => {
+  it.each([false, true])('keeps the level visible while previewing, committing and reopening (fast mode supported: %s)', async (supportsFast) => {
+    const selectedModel: LocalRuntimeModelOption = {
+      ...model('provider', 'Model'),
+      reasoningOptions: ['medium', 'high'],
+      serviceTiers: supportsFast ? [{ id: 'priority', displayName: 'Fast' }] : [],
+    }
+    const state = shallowReactive({ effort: 'medium' as LocalRuntimeModelOption['reasoningOptions'][number] | null })
+    const root = document.createElement('div')
+    root.className = 'buddy-app'
+    document.body.append(root)
+    const app = createApp(() => h(DesktopModelSelector, {
+      disabled: false,
+      language: 'zh-CN',
+      models: [selectedModel],
+      providers: [],
+      selectedModel,
+      selectedModelId: modelKey(selectedModel),
+      selectedEffort: state.effort,
+      selectedServiceTier: null,
+      onUpdateEffort: value => state.effort = value,
+    }))
+    app.mount(root)
+    cleanups.push(() => {
+      app.unmount()
+      root.remove()
+    })
+    const trigger = root.querySelector<HTMLButtonElement>('.desktop-model-selector__effort')!
+    trigger.click()
+    await nextTick()
+    const label = () => root.querySelector('.desktop-model-selector__effort-label')
+    const original = label()
+    expect(original?.textContent).toBe('Medium')
+    const fast = root.querySelector('[role="switch"]')
+    expect(!!fast).toBe(supportsFast)
+    const slider = root.querySelector<HTMLInputElement>('input[type="range"]')!
+    slider.value = '1'
+    slider.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(label()?.textContent).toBe('High')
+    expect(root.querySelector('[role="switch"]')).toBe(fast)
+    slider.dispatchEvent(new Event('pointercancel'))
+    await nextTick()
+    expect(label()?.textContent).toBe('Medium')
+    slider.value = '1'
+    slider.dispatchEvent(new Event('input'))
+    slider.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(label()).toBe(original)
+    expect(label()?.textContent).toBe('High')
+    trigger.click()
+    await nextTick()
+    trigger.click()
+    await nextTick()
+    expect(label()?.textContent).toBe('High')
+  })
+})
+
 describe('model selector after service removal', () => {
   it.each([false, true])('replaces a deleted model label and offers only available choices (remaining: %s)', async (hasRemaining) => {
     const deleted = model('builtin-removed', 'Removed model')

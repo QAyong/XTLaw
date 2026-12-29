@@ -140,7 +140,7 @@ watch(() => props.viewMode, (value) => {
 const messageList = useTemplateRef<BuddyChatMessageListHandle>('messageList')
 const message = useMessage()
 const environment = useTaskEnvironment()
-const { isEmpty, isLoading, language, regenerateAssistant, transcriptBindings, viewport, welcomeVariant } = useChatWorkspace(
+const { contentUnavailable, isEmpty, isLoading, language, regenerateAssistant, transcriptBindings, viewport, welcomeVariant } = useChatWorkspace(
   props,
   messageList,
   {
@@ -149,7 +149,7 @@ const { isEmpty, isLoading, language, regenerateAssistant, transcriptBindings, v
     onRevealCancelled: messageId => environment.completeNotificationReveal?.(props.workspace.session.activeConversationId.value ?? '', messageId, 'cancelled'),
   },
 )
-watch([pageRef, isLoading], ([element, loading], _, cleanup) => {
+watch([pageRef, contentUnavailable], ([element, loading], _, cleanup) => {
   if (!element || loading)
     return
   let cancelled = false
@@ -163,7 +163,7 @@ useTaskResultRead({
   root: pageRef,
   conversationId: computed(() => props.workspace.session.activeConversationId.value),
   marks: () => props.workspace.marks,
-  disabled: computed(() => !props.active || isLoading.value
+  disabled: computed(() => !props.active || contentUnavailable.value
     || (props.viewMode !== 'canvas' && (viewport.isPositioning.value || viewport.isRestoringPosition.value))
     || props.workspace.status.isClosing.value || props.workspace.status.runtimeState.value.status !== 'ready'),
 })
@@ -221,7 +221,7 @@ const quoteContextKey = computed(() => [props.workspace.session.activeConversati
 const quoteOwnerKey = computed(() => [quoteContextKey.value, props.viewMode, nodeDetail.visible.value, nodeDetail.target.value?.kind === 'question' ? nodeDetail.target.value.messageId : nodeDetail.target.value?.runId].join(':'))
 const selectionReferences = useSelectionReferences()
 const selectionQuoteMenu = useTemplateRef<InstanceType<typeof ResourceSelectionQuoteMenu>>('selectionQuoteMenu')
-const quoteMenuVisible = computed(() => props.active && !isLoading.value && !!props.viewId)
+const quoteMenuVisible = computed(() => props.active && !contentUnavailable.value && !!props.viewId)
 const writeQuoteClipboard = (text: string) => environment.clipboard.writeText(text)
 
 function deliverSelectionQuote(request: SelectionReferenceRequest, targetId: string) {
@@ -358,7 +358,13 @@ function openDetailChanges(id: string) {
 </script>
 
 <template>
-  <DesktopRuntimePane :loading="isLoading" :language="language" :animate="false">
+  <DesktopRuntimePane
+    :loading="isLoading"
+    :failed="workspace.status.conversationLoadFailed.value"
+    :language="language"
+    :animate="false"
+    @retry="workspace.status.retryConversation"
+  >
     <DesktopChatPageFrame ref="page" :class="{ 'is-loading': isLoading, 'is-empty': isEmpty && viewMode !== 'canvas', 'has-node-detail': detailVisible, 'is-foreign-detail': foreignDetail, 'is-canvas-floating-dock': canvasFloatingDock, 'is-question-preview': !composerVisible, 'is-resizing-detail': detailResize.dragging.value }" :style="detailVisible ? { '--conversation-detail-width': `${detailResize.width.value}px` } : undefined" :data-view-mode="viewMode">
       <template #content>
         <DesktopConversationCanvas
@@ -469,7 +475,7 @@ function openDetailChanges(id: string) {
               :composer="workspace.composer"
               :inline-materials="hasQuestions"
               :skill-scope-id="workspace.session.spaceId.value"
-              :focus-ready="active && composerVisible && !isLoading && workspace.status.runtimeState.value.status === 'ready'"
+              :focus-ready="active && composerVisible && !contentUnavailable && workspace.status.runtimeState.value.status === 'ready'"
               :submission-allowed="canvasSubmissionAllowed"
               :execution="workspace.execution"
               :language="language"

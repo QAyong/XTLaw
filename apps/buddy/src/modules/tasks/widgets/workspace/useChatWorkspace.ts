@@ -22,6 +22,7 @@ export function useChatWorkspace(
   const revealMessageId = computed(() => props.revealMessageId)
   const isEmpty = computed(() => session.value.activeConversationId.value === null)
   const welcomeVariant = shallowRef(selectDesktopChatWelcomeVariant(workspace.value.welcomePreference.value, workspace.value.welcomeItems.value))
+  const contentUnavailable = computed(() => status.value.isLoading.value || status.value.conversationLoadFailed.value)
   const viewport = useChatViewport({
     ...revealCallbacks,
     readingPositions: props.readingPositions,
@@ -29,7 +30,7 @@ export function useChatWorkspace(
     activeConversationId: computed(() => session.value.activeConversationId.value),
     revealMessageId,
     hasOlderMessages: computed(() => transcript.value.hasOlderMessages.value),
-    isLoading: computed(() => status.value.isLoading.value),
+    isLoading: contentUnavailable,
     isLoadingOlderMessages: computed(() => transcript.value.isLoadingOlderMessages.value),
     list: messageList,
     loadOlderMessages: () => transcript.value.loadOlderMessages(),
@@ -99,5 +100,5 @@ export function useChatWorkspace(
     }
   })
 
-  return { isEmpty, isLoading, language, regenerateAssistant, transcriptBindings, viewport, welcomeVariant }
+  return { contentUnavailable, isEmpty, isLoading, language, regenerateAssistant, transcriptBindings, viewport, welcomeVariant }
 }

@@ -115,7 +115,7 @@ function mountNavigation(withExtension = false) {
       editingMessageId: computed(() => editing.value ? 'message' : null),
       submissionRevision: shallowRef(0),
     },
-    status: { isLoading: shallowRef(false) },
+    status: { isLoading: shallowRef(false), conversationLoadFailed: shallowRef(false) },
     transcript: {
       branches: shallowRef([]),
       changeSets: shallowRef([]),

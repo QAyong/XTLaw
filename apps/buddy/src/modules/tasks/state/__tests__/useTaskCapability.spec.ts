@@ -340,6 +340,64 @@ describe('useTaskCapability', () => {
     }
   })
 
+  it('keeps the workspace open through a failed first read and a failed retry', async () => {
+    const api = createBranchingDesktopApi()
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const scope = effectScope()
+    const chat = scope.run(() => createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', spaceId: null }))!
+    try {
+      vi.mocked(api.localChat.conversations.listTimeline)
+        .mockRejectedValueOnce(new Error('FIRST_READ_FAILED'))
+        .mockRejectedValueOnce(new Error('RETRY_FAILED'))
+      await chat.initialize('reading')
+      const status = chat.workspace.status
+      expect(status.conversationLoadFailed.value).toBe(true)
+      expect(status.isLoading.value).toBe(false)
+      await status.retryConversation()
+      expect(status.conversationLoadFailed.value).toBe(true)
+      expect(status.isLoading.value).toBe(false)
+      await status.retryConversation()
+      expect(status.conversationLoadFailed.value).toBe(false)
+      expect(chat.workspace.transcript.messages.value).toHaveLength(4)
+    }
+    finally {
+      chat.dispose()
+      scope.stop()
+    }
+  })
+
+  it('clears loading and recovers a failed body read after runtime restart without losing the unsent draft', async () => {
+    const api = createBranchingDesktopApi()
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const scope = effectScope()
+    const chat = scope.run(() => createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', spaceId: null }))!
+    try {
+      await chat.initialize()
+      const draftId = chat.workspace.composer.draftId.value
+      chat.workspace.composer.updateComposerContent('unsent draft across restart', null)
+      expect(chat.workspace.composer.draft.value).toBe('unsent draft across restart')
+
+      vi.mocked(api.localChat.conversations.listTimeline).mockRejectedValueOnce(new Error('TIMELINE_BODY_UNAVAILABLE'))
+      await chat.refreshRuntimeDependentState(true)
+
+      expect(chat.workspace.status.isLoading.value).toBe(false)
+      expect(chat.workspace.status.conversationLoadFailed.value).toBe(true)
+      expect(chat.workspace.composer.draft.value).toBe('unsent draft across restart')
+
+      await chat.workspace.status.retryConversation()
+
+      expect(chat.workspace.status.isLoading.value).toBe(false)
+      expect(chat.workspace.status.conversationLoadFailed.value).toBe(false)
+      expect(chat.workspace.transcript.messages.value.map(item => item.id)).toEqual(['user-1', 'assistant-1', 'user-2', 'assistant-2'])
+      expect(chat.workspace.composer.draftId.value).toBe(draftId)
+      expect(chat.workspace.composer.draft.value).toBe('unsent draft across restart')
+    }
+    finally {
+      chat.dispose()
+      scope.stop()
+    }
+  })
+
   it.each(['wrong branch', 'competing input'] as const)('protects early edits on delayed lookup with %s', async (scenario) => {
     const api = createBranchingDesktopApi()
     vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))

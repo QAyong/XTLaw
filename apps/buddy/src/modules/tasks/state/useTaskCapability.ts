@@ -117,7 +117,9 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     activeConversationId,
     api: api.localChat,
     onError: setError,
+    onEventLoadError: () => { errorMessage.value = t('desktop.chat.eventLoadFailed') },
   })
+  const conversationReady = computed(() => !runSync.isLoadingConversation.value && !runSync.conversationLoadFailed.value)
   const {
     approvals,
     changeSets,
@@ -134,7 +136,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
   const executionTree = useChatExecutionTree({
     conversationId: activeConversationId,
     branchId: activeBranchId,
-    ready: computed(() => runtimeSupervisor.runtimeState.value.status === 'ready' && !runSync.isLoadingConversation.value),
+    ready: computed(() => runtimeSupervisor.runtimeState.value.status === 'ready' && conversationReady.value),
     rootRunIds: computed(() => runs.value.map(run => run.id)),
     api: api.localChat.executions,
     onError: setError,
@@ -408,7 +410,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     .filter(run => run.buddyId === inputActorId.value && run.purpose === 'conversation.compaction')
     .map(run => run.id)))
   const contextUsageTracker = useChatContextUsage({
-    ready: computed(() => !runSync.isLoadingConversation.value && workspacePersistence.restorationState.value === 'ready'),
+    ready: computed(() => conversationReady.value && workspacePersistence.restorationState.value === 'ready'),
     actorId: inputActorId,
     runId: inputContextRunId,
     threadId: inputContextThreadId,
@@ -821,6 +823,8 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       dismissError: () => { errorMessage.value = null },
       errorMessage: readonly(errorMessage),
       isLoading: computed(() => lifecycle.isLoading.value || runSync.isLoadingConversation.value),
+      conversationLoadFailed: runSync.conversationLoadFailed,
+      retryConversation: () => runSync.refreshActiveConversation(),
       restartRuntime: runtimeSupervisor.restartRuntime,
       runtimeError: runtimeSupervisor.runtimeError,
       runtimeState: runtimeSupervisor.runtimeState,

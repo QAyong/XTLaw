@@ -235,6 +235,8 @@ export interface TaskTranscript {
 export interface TaskStatus {
   isClosing: State<boolean>
   canRestartRuntime: State<boolean>
+  conversationLoadFailed: State<boolean>
+  retryConversation: () => Promise<void>
   errorMessage: State<string | null>
   isLoading: State<boolean>
   runtimeError: State<string | null>

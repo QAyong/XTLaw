@@ -538,6 +538,7 @@ export default {
   'desktop.chat.greeting.night': 'Late night',
   'desktop.chat.welcome.planning': 'Where would you like to begin?',
   'desktop.chat.welcome.writing': 'What shall we accomplish together?',
+  'desktop.chat.eventLoadFailed': 'Some execution details could not be loaded. Conversation messages are still available.',
   'desktop.chat.runTerminated': 'The run ended. Submitted content is kept in the conversation.',
   'desktop.chat.runCancelled': 'The run was cancelled.',
   'desktop.chat.runFailed': 'This run failed. Try again, or check the model service and local runtime if the problem continues.',

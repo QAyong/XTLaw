@@ -59,7 +59,6 @@ async function mountComposer() {
   const props = shallowReactive<DesktopChatComposerProps>({
     pasteTextAsAttachment: true,
     chineseInputTriggers: false,
-    composerReferenceReedit: false,
     canUpdatePermissionSettings: true,
     canSend: true,
     composerContent: createChatComposerContentFromText(''),

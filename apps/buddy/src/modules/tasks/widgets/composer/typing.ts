@@ -24,7 +24,6 @@ export interface UseChatComposerOptions {
   restoreHistoryInput?: RestoreHistoryInput
   pasteTextAsAttachment: Readonly<Ref<boolean>>
   chineseInputTriggers: Readonly<Ref<boolean>>
-  composerReferenceReedit?: Readonly<Ref<boolean>>
   deepSearch: Readonly<Ref<boolean>>
   mentionMultiSelectShortcut?: Readonly<Ref<string>>
   mentionPlatform?: Readonly<Ref<string>>
@@ -58,7 +57,6 @@ export interface ChatComposerEditorOptions {
   restoreHistoryInput?: RestoreHistoryInput
   pasteTextAsAttachment: Readonly<Ref<boolean>>
   chineseInputTriggers: Readonly<Ref<boolean>>
-  composerReferenceReedit?: Readonly<Ref<boolean>>
   composerContent: Readonly<Ref<JSONContent>>
   draft: Readonly<Ref<string>>
   draftId: Readonly<Ref<string>>
@@ -96,7 +94,6 @@ export interface DesktopChatComposerProps {
   isUpdatingModel?: boolean
   pasteTextAsAttachment: boolean
   chineseInputTriggers: boolean
-  composerReferenceReedit: boolean
   mentionMultiSelectShortcut?: string
   mentionPlatform?: string
   manageSkills?: () => void

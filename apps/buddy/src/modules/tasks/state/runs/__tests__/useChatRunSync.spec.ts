@@ -868,6 +868,43 @@ describe('useChatRunSync', () => {
     }
   })
 
+  it('bounds concurrent runs, advances independent cursors and waits for the slowest window', async () => {
+    const runs = Array.from({ length: 6 }, (_, i) => run(`run-${i}`, 'conversation-a'))
+    const gates = runs.map(() => deferred<void>())
+    const calls: string[] = []
+    const api = createApi({
+      listTimeline: async () => ({
+        ...timelinePage([], null, runs),
+        eventWindows: runs.map(({ id }) => ({ runId: id, throughSequence: 2, count: 2 })),
+      }),
+    })
+    api.conversations.readEventPage = async ({ runId, afterSequence }) => {
+      calls.push(`${runId}:${afterSequence}`)
+      if (!afterSequence)
+        await gates[runs.findIndex(r => r.id === runId)]!.promise
+      return { events: [event(runId, afterSequence + 1)], nextSequence: afterSequence ? null : 1 }
+    }
+    const sync = useChatRunSync({ activeBranchId: ref(runs[0]!.branchId), activeConversationId: ref('conversation-a'), api, onError: vi.fn() })
+    try {
+      await sync.refreshActiveConversation({ waitForEvents: false })
+      expect(calls).toEqual(['run-0:0', 'run-1:0', 'run-2:0', 'run-3:0'])
+      gates[2]!.resolve()
+      await vi.waitFor(() => expect(calls.slice(4)).toEqual(['run-2:1', 'run-4:0']))
+      expect(sync.isLoadingConversation.value).toBe(true)
+      const done = sync.refreshActiveConversation()
+      gates.forEach(gate => gate.resolve())
+      await done
+      expect(sync.isLoadingConversation.value).toBe(false)
+      expect(calls).toHaveLength(12)
+      for (const { id } of runs)
+        expect(sync.runEventBuckets.value.get(id)?.events.map(item => item.sequence)).toEqual([1, 2])
+    }
+    finally {
+      gates.forEach(gate => gate.resolve())
+      sync.dispose()
+    }
+  })
+
   it('keeps loading covered until running run events load while skipping summarized windows', async () => {
     const completed = { ...run('run-done', 'conversation-a'), status: 'completed' as const }
     const running = run('run-active', 'conversation-a')

@@ -9,6 +9,7 @@ import { useChatRunProjection } from './useChatRunProjection'
 
 const INITIAL_TIMELINE_PAGE_SIZE = 32
 const TIMELINE_PAGE_SIZE = 100
+const EVENT_WINDOW_CONCURRENCY = 4
 const SNAPSHOT_RECONCILIATION_EVENT_TYPES = new Set([
   'approval.requested',
   'approval.resolved',
@@ -132,38 +133,52 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
     if (!page.eventWindows)
       return
     const windows = new Map(page.eventWindows.map(window => [window.runId, window]))
-    for (const run of page.runs) {
-      if (!isCurrent(request))
-        return
+    const runs = page.runs.values()
+    let stopped = false
+    const current = () => !stopped && isCurrent(request)
+    async function loadNext() {
+      while (current()) {
+        const next = runs.next()
+        if (next.done)
+          return
+        await loadWindow(next.value)
+      }
+    }
+    async function loadWindow(run: LocalRun) {
       const window = windows.get(run.id) ?? { runId: run.id, count: 0, throughSequence: 0 }
       if (window.summarized)
-        continue
+        return
       const prior = projection.loadedWindows.get(run.id)
       if (run.errorCode === 'EVENT_LOG_CORRUPTED') {
         projection.commitWindow(window, [], 'quarantined')
-        continue
+        return
       }
       if (prior?.throughSequence === window.throughSequence && prior.count === window.count)
-        continue
+        return
       if (prior && prior.throughSequence > window.throughSequence)
-        continue
+        return
       const append = prior && window.count - prior.count === window.throughSequence - prior.throughSequence
       const afterSequence = append ? prior.throughSequence : 0
-      const events = await readRunEventWindow(read, { conversationId: request.conversationId, runId: run.id, throughSequence: window.throughSequence, afterSequence }, () => isCurrent(request))
-      if (!isCurrent(request))
+      const events = await readRunEventWindow(read, { conversationId: request.conversationId, runId: run.id, throughSequence: window.throughSequence, afterSequence }, current)
+      if (!current() || projection.loadedWindows.get(run.id) !== prior)
         return
-      if (projection.loadedWindows.get(run.id) !== prior)
-        continue
       if (events.length !== window.count - (append ? prior.count : 0)) {
         const version = `${window.count}:${window.throughSequence}`
         if (changedWindows.get(run.id) === version)
           throw Object.assign(new Error('SOURCE_CHANGED'), { code: 'SOURCE_CHANGED' })
         changedWindows.set(run.id, version)
         scheduleRefresh()
-        continue
+        return
       }
       changedWindows.delete(run.id)
       projection.commitWindow(window, events, append ? 'append' : 'replace')
+    }
+    // Each run owns its cursor. Share the queue, but keep pages within one run sequential.
+    try {
+      await Promise.all(Array.from({ length: Math.min(EVENT_WINDOW_CONCURRENCY, page.runs.length) }, loadNext))
+    }
+    finally {
+      stopped = true
     }
   }
 

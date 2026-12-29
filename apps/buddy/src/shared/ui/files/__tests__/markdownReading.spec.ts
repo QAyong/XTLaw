@@ -2,11 +2,13 @@
 import { EditorView } from '@codemirror/view'
 import { tableBlockConfig } from '@milkdown/kit/component/table-block'
 import { editorViewCtx } from '@milkdown/kit/core'
-import { TextSelection } from '@milkdown/kit/prose/state'
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import { CellSelection } from '@milkdown/kit/prose/tables'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import { findQuoteTextRanges } from '@/shared/ui/selection/quoteText'
 import { readResourceTextSelection } from '@/shared/ui/selection/resourceQuoteSelection'
+import * as readingModule from '../markdownReading'
 import { createReadingEditor, readCodeSelection } from '../markdownReading'
 import MarkdownReading from '../MarkdownReading.vue'
 import sample from './markdownReadingSample.md?raw'
@@ -55,6 +57,98 @@ async function open(text: string) {
   const view = reader.crepe.editor.action(ctx => ctx.get(editorViewCtx))
   return { reader, view, edit, root }
 }
+
+it('takes over the native context menu on selected cells even when the browser selection is empty', async () => {
+  const { default: DesktopDocumentContent } = await import('../DesktopDocumentContent.vue')
+  const create = vi.spyOn(readingModule, 'createReadingEditor')
+  const root = document.body.appendChild(document.createElement('div'))
+  const show = vi.fn()
+  const prepareQuote = vi.fn(() => show)
+  const app = createApp(() => h(DesktopDocumentContent, {
+    editableMarkdown: true,
+    mode: 'preview',
+    name: '表格.md',
+    language: 'zh-CN',
+    text: '正文\n\n| 名称 | 金额 |\n| --- | --- |\n| 甲 | 20 |',
+    writeClipboardText: async () => {},
+    quoteSource: { kind: 'file', title: '表格.md', format: 'markdown', file: { spaceId: 's', directoryId: 'd', revision: 1, path: '表格.md' } },
+    prepareQuote,
+  }))
+  try {
+    app.mount(root)
+    await vi.waitFor(() => expect(root.querySelectorAll('td')).toHaveLength(2))
+    const reader = create.mock.results[0]!.value as ReturnType<typeof createReadingEditor>
+    const view = reader.crepe.editor.action(ctx => ctx.get(editorViewCtx))
+    const cells: number[] = []
+    view.state.doc.descendants((node, pos) => {
+      if (node.type.spec.tableRole === 'cell')
+        cells.push(pos)
+    })
+    view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, cells[0]!, cells[1]!)))
+    document.getSelection()!.removeAllRanges()
+    const rightClick = (selector: string, type = 'contextmenu') => root.querySelector(selector)!.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 2, clientX: 12, clientY: 34 }))
+    expect(rightClick('td p', 'mousedown')).toBe(false)
+    expect(rightClick('td p')).toBe(false)
+    expect(prepareQuote).toHaveBeenCalledWith(expect.objectContaining({ text: '甲\t20' }), 12, 34)
+    expect(show).toHaveBeenCalledOnce()
+    expect(rightClick('th')).toBe(true)
+    expect(show).toHaveBeenCalledOnce()
+  }
+  finally {
+    app.unmount()
+    create.mockRestore()
+  }
+}, 15000)
+
+it('reads rectangular cells and the whole table after a paragraph without including unselected columns', async () => {
+  const { reader, view, root, edit } = await open('正文\n\n| 名称 | 金额 |\n| --- | --- |\n| 甲 | 20 |')
+  root.className = 'markdown-reading'
+  try {
+    await vi.waitFor(() => expect(root.querySelectorAll('td')).toHaveLength(2))
+    const cells: number[] = []
+    let table = 0
+    view.state.doc.descendants((node, pos) => {
+      if (node.type.spec.tableRole === 'table')
+        table = pos
+      if (['cell', 'header_cell'].includes(node.type.spec.tableRole))
+        cells.push(pos)
+    })
+    const target = () => root.querySelector('td:last-child p')!
+    view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, cells[3]!, cells[1]!)))
+    expect(reader.readTableSelection(target())?.text).toBe('金额\n20')
+    expect(reader.readTableSelection(root.querySelector('td')!)).toBeNull()
+    expect(reader.readTableSelection(target().closest('table')!)).toBeNull()
+    view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, cells[0]!, cells[3]!)))
+    expect(reader.readTableSelection(target())?.text).toBe('名称\t金额\n甲\t20')
+    expect(reader.readTableSelection(target().closest('table')!)?.text).toBe('名称\t金额\n甲\t20')
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, table)))
+    expect(reader.readTableSelection(target())?.text).toBe('名称\t金额\n甲\t20')
+    expect(edit).not.toHaveBeenCalled()
+  }
+  finally {
+    await reader.crepe.destroy()
+  }
+})
+
+it('allows a paragraph-to-table text selection across Milkdown handles', async () => {
+  const { reader, root } = await open('正文\n\n| 名称 | 金额 |\n| --- | --- |\n| 甲 | 20 |')
+  root.className = 'markdown-reading'
+  try {
+    await vi.waitFor(() => expect(root.querySelectorAll('td')).toHaveLength(2))
+    const range = document.createRange()
+    range.setStart(root.querySelector('.ProseMirror > p')!.firstChild!, 0)
+    range.setEnd(root.querySelector('td:last-child p')!.firstChild!, 2)
+    const selection = document.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const source = { kind: 'file', title: '表格.md', format: 'markdown', file: { spaceId: 's', directoryId: 'd', revision: 1, path: '表格.md' } } as const
+    const quote = readResourceTextSelection(root, selection, source)
+    expect(quote?.text.replace(/\s/g, '')).toBe('正文名称金额甲20')
+  }
+  finally {
+    await reader.crepe.destroy()
+  }
+})
 
 it('reads partial CodeMirror lines with indentation, blank lines and tabs from the live document', () => {
   const view = new EditorView({ parent: document.body, doc: 'first\n  const value = 1\n\n\treturn value\nlast' })

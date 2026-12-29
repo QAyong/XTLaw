@@ -14,6 +14,7 @@ import DesktopMarkdownContent from '@/shared/ui/markdown/DesktopMarkdownContent.
 import BuddyImagePreview from '@/shared/ui/media/BuddyImagePreview.vue'
 import DesktopMediaPreview from '@/shared/ui/media/DesktopMediaPreview.vue'
 import { useDocumentImagePreview } from '@/shared/ui/media/useDocumentImagePreview'
+import { readQuoteTextOffset } from '@/shared/ui/selection/quoteText'
 import { readResourceTextSelection } from '@/shared/ui/selection/resourceQuoteSelection'
 import { useQuoteHighlight } from '@/shared/ui/selection/useQuoteHighlight'
 import DesktopMonacoFile from './DesktopMonacoFile.vue'
@@ -134,17 +135,32 @@ function onCorsImageError(event: Event) {
     corsFailed.value = true
 }
 defineExpose({ ready, reveal, sourceEditor: computed(() => monaco.value?.activeEditor), getImageElement: () => corsImage.value ?? image.value })
+function selectedTable(event: MouseEvent) {
+  const target = event.target as Element | null
+  if (!target?.closest?.('table') || target.closest('button, input, textarea, select, [data-quote-exclude]'))
+    return null
+  return reading.value?.readTable(target)
+}
+function preserveTableSelection(event: MouseEvent) {
+  // A secondary click can move the native caret before contextmenu fires.
+  if (event.button === 2 && props.quoteSource && props.prepareQuote && selectedTable(event))
+    event.preventDefault()
+}
 function quoteText(event: MouseEvent) {
   const root = markdown.value
   if (!props.quoteSource || !props.prepareQuote || !root)
     return
+  const table = selectedTable(event)
   const selection = root.ownerDocument.getSelection()
-  const quote = readResourceTextSelection(root, selection, props.quoteSource, reading.value?.readCode)
-  if (!quote || !selection?.containsNode(event.target as Node, true))
+  const quote = table
+    ? { id: crypto.randomUUID(), source: props.quoteSource, text: table.text, textOffset: readQuoteTextOffset(root, table.range) }
+    : readResourceTextSelection(root, selection, props.quoteSource, reading.value?.readCode)
+  if (!quote || (!table && !selection?.containsNode(event.target as Node, true)))
     return
   const show = props.prepareQuote(quote, event.clientX, event.clientY)
   if (show) {
     event.preventDefault()
+    event.stopPropagation()
     show()
   }
 }
@@ -155,7 +171,7 @@ function quoteText(event: MouseEvent) {
     <BuddyImagePreview v-if="preview" show click-to-inspect :language="language" :items="[preview]" @update:show="show => { if (!show) preview = null }" />
     <slot v-if="mode === 'preview' && $slots.preview" name="preview" />
     <DesktopMediaPreview v-else-if="mode === 'preview' && mediaKind && mediaUrl" :position="position?.media" :kind="mediaKind" :src="mediaUrl" :name="name" :language="language" :visible="visible" @position="media => emit('position', { media })" />
-    <article v-else-if="mode === 'preview' && text != null" ref="markdown" class="desktop-document-content__markdown" @scroll.passive="rememberScroll" @contextmenu="quoteText" @load.capture="prepareImage" @click="openImage" @keydown="openImage">
+    <article v-else-if="mode === 'preview' && text != null" ref="markdown" class="desktop-document-content__markdown" @scroll.passive="rememberScroll" @mousedown.capture="preserveTableSelection" @contextmenu.capture="quoteText" @load.capture="prepareImage" @click="openImage" @keydown="openImage">
       <MarkdownReading v-if="editableMarkdown" :key="name" ref="reading" :text="text" :name="name" :language="language" :resolve-image="resolveImage" @ready="restoreScroll" @edit="emit('markdownEdit', $event)" @open-link="emit('openLink', $event)">
         <DesktopMarkdownContent :content="text" :resolve-image="resolveImage" code-overflow="scroll" :language="language" :write-clipboard-text="writeClipboardText" @open-link="emit('openLink', $event)" />
       </MarkdownReading>

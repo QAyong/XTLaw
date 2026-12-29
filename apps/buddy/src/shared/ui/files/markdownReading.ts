@@ -4,7 +4,8 @@ import { EditorView } from '@codemirror/view'
 import { Crepe, CrepeFeature } from '@milkdown/crepe'
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import { editorViewCtx } from '@milkdown/kit/core'
-import { Plugin } from '@milkdown/kit/prose/state'
+import { NodeSelection, Plugin } from '@milkdown/kit/prose/state'
+import { CellSelection } from '@milkdown/kit/prose/tables'
 import { $prose } from '@milkdown/kit/utils'
 import { normalizeMarkdownImage, remoteMarkdownImageUrl } from '@/shared/ui/markdown/markdownImage'
 import '@milkdown/crepe/theme/common/style.css'
@@ -161,6 +162,45 @@ export function createReadingEditor(root: HTMLElement, options: {
   return {
     crepe,
     readCodeSelection,
+    readTableSelection(target: Element) {
+      const view = crepe.editor.action(ctx => ctx.get(editorViewCtx))
+      const selection = view.state.selection
+      // CellSelection can leave only a caret in Chromium. Use the editor's exact
+      // rectangle, including empty cells, rather than the bounding text range.
+      if (!(selection instanceof CellSelection || (selection instanceof NodeSelection && selection.node.type.spec.tableRole === 'table')))
+        return null
+      const rows = new Map<number, string[]>()
+      let first: Node | null = null
+      const wholeTable = selection instanceof NodeSelection || (selection.isRowSelection() && selection.isColSelection())
+      let hit = false
+      function append(pos: number, text: string) {
+        const cell = view.nodeDOM(pos)
+        if (!cell)
+          return
+        first ??= cell
+        hit ||= cell.contains(target) || (wholeTable && target.contains(cell))
+        const row = view.state.doc.resolve(pos).start()
+        const cells = rows.get(row) ?? []
+        cells.push(text)
+        rows.set(row, cells)
+      }
+      if (selection instanceof CellSelection) {
+        selection.forEachCell((cell, pos) => append(pos, cell.textBetween(0, cell.content.size, '\n', '\n')))
+      }
+      else {
+        selection.node.forEach((row, offset) => {
+          row.forEach((cell, inner) => append(selection.from + 2 + offset + inner, cell.textBetween(0, cell.content.size, '\n', '\n')))
+        })
+      }
+      if (!hit || !first)
+        return null
+      const text = Array.from(rows.values(), cells => cells.join('\t')).join('\n')
+      if (!text.trim())
+        return null
+      const range = root.ownerDocument.createRange()
+      range.selectNodeContents(first)
+      return { text, range }
+    },
     setLanguage(language: string) {
       crepe.setLocale(language === 'zh-CN' ? chinese : {})
     },

@@ -13,6 +13,7 @@ const ready = ref(false)
 let editor: ReturnType<typeof createReadingEditor> | undefined
 defineExpose({
   ready,
+  readTable: (target: Element) => ready.value ? editor?.readTableSelection(target) ?? null : null,
   readCode: (content: HTMLElement, range: Range) => editor?.readCodeSelection(content, range) ?? null,
 })
 let disposed = false

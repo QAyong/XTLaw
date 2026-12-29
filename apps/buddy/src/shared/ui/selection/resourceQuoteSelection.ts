@@ -21,8 +21,10 @@ export function readResourceTextSelection(
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer))
     return null
   const excluded = (node: Node) => parentElement(node)?.closest(quoteExcludedSelector)
-  // Markdown tables render textless column resize buttons between header cells.
-  const crossesExcluded = (node: Element) => !node.matches('button.table-node__resize-handle') && range.intersectsNode(node)
+  // Milkdown inserts row/column controls before the table, inside ranges from a preceding paragraph.
+  const crossesExcluded = (node: Element) => !node.matches('button.table-node__resize-handle')
+    && !node.closest('.markdown-reading [data-markdown-quote-root] .milkdown-table-block .handle[contenteditable="false"]')
+    && range.intersectsNode(node)
 
   // Never build code quotes from DOM text: line wrappers have no newline text nodes and
   // line numbers/gutters live beside them. Only handle selections wholly inside one code surface.

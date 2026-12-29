@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createChatAgentActivityProjector } from '../chatAgentActivities'
 import { createChatAgentTurnReducer } from '../chatAgentTurn'
+import { isBetweenProcessRows } from '../chatMessageTime'
 import {
   projectChatAgentTurns,
   projectChatRecoveryNotices,
@@ -46,6 +47,34 @@ describe('projectStreamingAssistantMessage', () => {
       id: 'assistant-1',
       text: 'Final answer',
     })
+  })
+
+  it('only compacts an unclassified streaming reply while it separates two process segments of the same run', () => {
+    const events = [
+      event(1, 'message.started', { messageId: 'a' }),
+      event(2, 'message.block.started', { messageId: 'a', kind: 'reasoning', contentIndex: 0 }),
+      event(3, 'message.block.delta', { messageId: 'a', kind: 'reasoning', contentIndex: 0, delta: 'thinking' }),
+      event(4, 'message.delta', { messageId: 'a', contentIndex: 1, delta: 'Writing a file.\n\n' }),
+    ]
+    const project = () => projectChatTranscript({
+      outputs: [],
+      timelineItems: [message('message-1', 'user', 'Write a file')],
+      runs: [run('running')],
+      runEvents: events,
+    }).rows
+    const tail = project()
+    expect(tail.map(row => row.kind)).toEqual(['message', 'agent-turn', 'message', 'activity'])
+    expect(isBetweenProcessRows(tail, 2)).toBe(false)
+    events.push(event(5, 'run.progress', { phase: 'tool_input_generating', toolName: 'write', toolInput: { toolCallId: 'w', argumentChars: 15 } }))
+    const split = project()
+    expect(split.map(row => row.kind)).toEqual(['message', 'agent-turn', 'message', 'agent-turn', 'activity'])
+    expect(isBetweenProcessRows(split, 2)).toBe(true)
+    const next = split[3]!
+    if (next.kind !== 'agent-turn')
+      throw new Error('Expected tool segment')
+    expect(isBetweenProcessRows([...split.slice(0, 3), { ...next, turn: { ...next.turn, runId: 'other' } }], 2)).toBe(false)
+    events[3] = event(4, 'message.delta', { messageId: 'a', contentIndex: 1, delta: 'Writing a file.', phase: 'commentary' })
+    expect(project().map(row => row.kind)).toEqual(['message', 'agent-turn', 'activity'])
   })
 
   it('keeps one activity tail when the streaming answer is still empty', () => {

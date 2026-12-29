@@ -165,7 +165,8 @@ async function copyMessage() {
 .buddy-chat-message.is-assistant-continuation {
   row-gap: var(--buddy-chat-gap-tight);
 
-  &:first-child {
+  // Reserve space only while a live status row can replace this message.
+  &:first-child:not(.is-between-process-rows) {
     grid-template-rows: minmax(calc(var(--buddy-chat-activity-row-height) + var(--buddy-chat-gap-block)), auto);
   }
 }
@@ -178,6 +179,11 @@ async function copyMessage() {
 .buddy-chat-message.is-intermediate,
 .buddy-chat-message.is-streaming.is-assistant {
   padding-bottom: var(--buddy-chat-gap-block);
+}
+
+.buddy-chat-message.is-assistant.is-between-process-rows {
+  // The following process flow already provides the block gap.
+  padding-bottom: 0;
 }
 
 .buddy-chat-message.is-assistant:has(+ .buddy-chat-run-activity) {

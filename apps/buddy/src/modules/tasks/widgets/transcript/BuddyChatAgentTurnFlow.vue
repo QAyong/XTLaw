@@ -157,7 +157,7 @@ defineExpose({ revealActivity })
 .buddy-chat-agent-turn__process-content {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: var(--buddy-chat-gap-block);
 }
 
 .buddy-chat-agent-turn__process-toggle + .buddy-chat-agent-turn__process-content {

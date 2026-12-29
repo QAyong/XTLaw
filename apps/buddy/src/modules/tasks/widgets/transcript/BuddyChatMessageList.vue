@@ -22,6 +22,7 @@ import { useDocumentImagePreview } from '@/shared/ui/media/useDocumentImagePrevi
 import { getChatMessageFollowupSourceId } from '../../model/transcript/chatMessageActions'
 import {
   formatChatDayDividerLabel,
+  isBetweenProcessRows,
 } from '../../model/transcript/chatMessageTime'
 import { useExecutionTree } from '../../state/runs/chatExecutionContext'
 import { useArtifactActions } from '../artifacts/artifactActionsContext'
@@ -129,6 +130,14 @@ const transcriptViewport = useTemplateRef<BuddyChatTranscriptViewportHandle>('tr
 const OUTLINE_HIGHLIGHT_DURATION_MS = 1_200
 const activeOutlineMessageId = shallowRef<string | null>(null)
 const highlightedOutlineMessageId = shallowRef<string | null>(null)
+const processMessages = computed(() => {
+  const keys = new Set<string>()
+  props.displayRows.forEach((row, index) => {
+    if (isBetweenProcessRows(props.displayRows, index))
+      keys.add(row.key)
+  })
+  return keys
+})
 const executionAnchors = computed(() => {
   const anchors = new Map<string, string>()
   const seen = new Set<string>()
@@ -308,7 +317,7 @@ onBeforeUnmount(clearOutlineHighlight)
           :branch-actions-disabled="branchActionsDisabled"
           :branch-navigator="branchNavigators.get(item.turnResult?.runId ?? item.message.id) ?? null"
           class="buddy-chat-transcript-row" :class="[
-            { 'is-outline-highlighted': item.message.id === highlightedOutlineMessageId, 'is-speech-end': item.endsSpeech },
+            { 'is-outline-highlighted': item.message.id === highlightedOutlineMessageId, 'is-speech-end': item.endsSpeech, 'is-between-process-rows': processMessages.has(item.key) },
           ]"
           :is-intermediate="item.isIntermediate"
           :show-identity="item.showIdentity"

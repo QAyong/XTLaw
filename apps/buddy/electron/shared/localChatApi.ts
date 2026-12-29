@@ -23,6 +23,7 @@ import type { ConversationListFilter, ConversationModelControls, ConversationTim
 import type { ConversationArchivePage, ConversationArchivePolicy, ConversationArchiveQuery } from '../../shared/conversation/conversationArchiveApi'
 import type { ConversationHistoryQuery, LocalConversationHistoryItem, LocalConversationHistoryPage } from '../../shared/conversation/conversationHistoryApi'
 import type { ConversationNodeDetailRequest, LocalConversationTree } from '../../shared/conversation/conversationTree'
+import type { HistorySearchInput, HistorySearchPage } from '../../shared/conversation/historySearchApi'
 import type { LocalTaskMark, LocalTaskMarkState, TaskMarkClearInput, TaskMarkInput, TaskMarkReadInput } from '../../shared/conversation/taskMarkApi'
 import type { LocalWorkspaceSetting, LocalWorkspaceStateValue } from '../../shared/conversation/workspaceApi'
 import type { LocalExecutionInputsPage } from '../../shared/executions/executionInputReceipt'
@@ -186,6 +187,7 @@ export const LOCAL_CHAT_IPC_CHANNELS = {
   conversationsGetNodeDetail: 'lexora:buddy:conversations:get-node-detail',
   conversationsGetTree: 'lexora:buddy:conversations:get-tree',
   conversationsList: 'lexora:buddy:conversations:list',
+  conversationsSearchHistory: 'lexora:buddy:conversations:search-history',
   conversationsListHistory: 'lexora:buddy:conversations:list-history',
   conversationsGetHistoryEntries: 'lexora:buddy:conversations:get-history-entries',
   conversationsListBranches: 'lexora:buddy:conversations:list-branches',
@@ -529,6 +531,7 @@ export interface LocalChatApi {
     getNodeDetail: (input: ConversationNodeDetailRequest) => Promise<LocalConversationTimelinePage>
     getTree: (conversationId: string, branchId?: string) => Promise<LocalConversationTree>
     list: (limit?: number, filter?: ConversationListFilter) => Promise<ReadonlyArray<LocalConversationSummary>>
+    searchHistory: (input: HistorySearchInput) => Promise<HistorySearchPage>
     listHistory: (input: ConversationHistoryQuery) => Promise<LocalConversationHistoryPage>
     getHistoryEntries: (ids: readonly string[]) => Promise<readonly LocalConversationHistoryItem[]>
     get: (conversationId: string) => Promise<LocalConversation>

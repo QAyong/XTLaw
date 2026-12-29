@@ -49,7 +49,7 @@ defineExpose<BuddyChatTranscriptViewportHandle>(handle)
 
 <template>
   <div ref="root" class="buddy-chat-transcript-viewport relative h-full min-h-0">
-    <div class="buddy-chat-transcript-viewport__scrollport h-full overflow-x-hidden overflow-y-scroll" @scroll="handleScroll">
+    <div data-chat-scroll-viewport class="buddy-chat-transcript-viewport__scrollport h-full overflow-x-hidden overflow-y-scroll" @scroll="handleScroll">
       <div
         ref="content"
         class="buddy-chat-transcript-viewport__content relative min-h-full"

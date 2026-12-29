@@ -30,7 +30,14 @@ const editorReady = shallowRef(false)
 const runtime = inject(runtimeAvailabilityKey, null)
 // Keep the panel's maintenance and recovery UI reachable during the initial load.
 const editorTask = computed(() => editorReady.value || runtime?.loading.value || runtime?.failed.value ? task.value : null)
-const notificationTargetMessageId = computed(() => environment.notificationTarget.value?.conversationId === task.value?.session.activeTaskId.value ? environment.notificationTarget.value?.messageId ?? null : null)
+const notificationTargetMessageId = computed(() => {
+  const target = environment.notificationTarget.value
+  if (!target || target.conversationId !== task.value?.session.activeTaskId.value)
+    return null
+  if (target.query && workbench.activeViewId.value !== props.view.id)
+    return null
+  return target.messageId
+})
 const viewMode = computed<'chat' | 'canvas'>({
   get: () => props.view.state.viewMode === 'canvas' ? 'canvas' : 'chat',
   set: viewMode => workbench.controller.updateView(props.view.id, { state: { ...props.view.state, viewMode } }),

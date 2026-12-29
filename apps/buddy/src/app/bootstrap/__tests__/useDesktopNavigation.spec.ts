@@ -1,4 +1,5 @@
 import type { DesktopSiteNotification } from '@buddy-electron/shared/siteFeed'
+import type { HistorySearchHit } from '@buddy-shared/conversation/historySearchApi'
 import type { LocalNotification } from '@buddy-shared/notifications/notificationApi'
 import type { DesktopNotification } from '@/modules/notifications/contracts'
 import { deferred } from '@buddy-tests/deferred'
@@ -33,7 +34,7 @@ async function fixture(ready = Promise.resolve(), isReady?: () => boolean) {
     activeBranchId.value = run.branchId
     return true
   })
-  const openTask = vi.fn(async (id: string, signal?: AbortSignal) => {
+  const openTask = vi.fn(async (id: string, signal?: AbortSignal, _branchId?: string) => {
     if (!signal?.aborted)
       select(id)
   })
@@ -71,6 +72,35 @@ function notification(id: string): LocalNotification {
     kind: 'automation.run.completed',
     action: { type: 'open-conversation', conversationId: id, runId: id },
     payload: { automationId: id, automationName: id, errorCode: null },
+  }
+}
+
+function taskHit(overrides: Partial<Extract<HistorySearchHit, { kind: 'task' }>> = {}): Extract<HistorySearchHit, { kind: 'task' }> {
+  return {
+    kind: 'task',
+    conversationId: 'conversation-a',
+    branchId: 'default-branch-a',
+    title: 'Conversation A',
+    spaceId: null,
+    createdAt: '2026-09-08T00:00:00.000Z',
+    matchCount: 1,
+    ...overrides,
+  }
+}
+
+function messageHit(overrides: Partial<Extract<HistorySearchHit, { kind: 'message' }>> = {}): Extract<HistorySearchHit, { kind: 'message' }> {
+  return {
+    kind: 'message',
+    conversationId: 'conversation-a',
+    branchId: 'branch-a',
+    title: 'Conversation A',
+    spaceId: null,
+    createdAt: '2026-09-08T00:00:00.000Z',
+    matchCount: 1,
+    messageId: 'message-a',
+    role: 'assistant',
+    snippet: 'matching message',
+    ...overrides,
   }
 }
 
@@ -298,5 +328,178 @@ describe('desktop navigation intent', () => {
     expect(signal?.aborted).toBe(true)
     expect(f.activeTaskId.value).toBeNull()
     expect(f.router.currentRoute.value.path).toBe('/settings/models')
+  })
+
+  describe('openSearchHit', () => {
+    it('opens a message hit on its branch with query metadata and no run lookup', async () => {
+      const f = await fixture()
+      f.activeBranchId.value = 'default-branch'
+      await expect(f.navigation.openSearchHit(
+        messageHit({ conversationId: 'conversation-a', branchId: 'branch-old', messageId: 'message-old' }),
+        'needle',
+      )).resolves.toBe(true)
+
+      expect(f.openTask).toHaveBeenCalledTimes(1)
+      expect(f.openTask).toHaveBeenCalledWith('conversation-a', expect.any(AbortSignal), 'branch-old')
+      expect(f.activeTaskId.value).toBe('conversation-a')
+      expect(f.activeBranchId.value).toBe('default-branch')
+      expect(f.navigation.notificationTarget.value).toEqual({
+        conversationId: 'conversation-a',
+        messageId: 'message-old',
+        query: 'needle',
+      })
+      expect(f.getRun).not.toHaveBeenCalled()
+      expect(f.activateRunBranch).not.toHaveBeenCalled()
+      expect(f.errors).toEqual([])
+
+      f.navigation.completeNotificationReveal('conversation-a', 'message-old')
+      expect(f.navigation.notificationTarget.value).toBeNull()
+    })
+
+    it('opens a title hit normally without overriding its default branch, targeting a message or running a lookup', async () => {
+      const f = await fixture()
+      f.activeBranchId.value = 'branch-keep'
+      await expect(f.navigation.openSearchHit(
+        taskHit({ conversationId: 'task-title', branchId: 'branch-from-hit' }),
+        'needle',
+      )).resolves.toBe(true)
+
+      expect(f.openTask).toHaveBeenCalledTimes(1)
+      expect(f.openTask).toHaveBeenCalledWith('task-title', expect.any(AbortSignal), undefined)
+      expect(f.activeTaskId.value).toBe('task-title')
+      expect(f.activeBranchId.value).toBe('branch-keep')
+      expect(f.navigation.notificationTarget.value).toBeNull()
+      expect(f.getRun).not.toHaveBeenCalled()
+      expect(f.activateRunBranch).not.toHaveBeenCalled()
+      expect(f.errors).toEqual([])
+    })
+
+    it('omits query from the reveal target when the search query is blank', async () => {
+      const f = await fixture()
+      await expect(f.navigation.openSearchHit(messageHit(), '   ')).resolves.toBe(true)
+      expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'conversation-a', messageId: 'message-a' })
+    })
+
+    it('keeps only the latest queued search hit across initialization', async () => {
+      const ready = deferred<void>()
+      const f = await fixture(ready.promise)
+      const first = f.navigation.openSearchHit(messageHit({ conversationId: 'a', branchId: 'branch-a', messageId: 'message-a' }), 'first')
+      const second = f.navigation.openSearchHit(messageHit({ conversationId: 'b', branchId: 'branch-b', messageId: 'message-b' }), 'second')
+      await nextTick()
+      ready.resolve()
+
+      await expect(first).resolves.toBe(false)
+      await expect(second).resolves.toBe(true)
+      expect(f.openTask).toHaveBeenCalledTimes(1)
+      expect(f.openTask).toHaveBeenCalledWith('b', expect.any(AbortSignal), 'branch-b')
+      expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'b', messageId: 'message-b', query: 'second' })
+      expect(f.getRun).not.toHaveBeenCalled()
+    })
+
+    it.each(['route', 'task', 'dispose'])('returns false when a queued search hit is cancelled by a newer %s operation', async (operation) => {
+      const ready = deferred<void>()
+      const f = await fixture(ready.promise)
+      const opening = f.navigation.openSearchHit(messageHit({ conversationId: 'queued-a' }), 'needle')
+      await nextTick()
+      if (operation === 'route')
+        await f.router.push('/settings/app')
+      else if (operation === 'task')
+        f.select('manual')
+      else
+        f.scope.stop()
+      await nextTick()
+      ready.resolve()
+
+      await expect(opening).resolves.toBe(false)
+      expect(f.openTask).not.toHaveBeenCalled()
+      expect(f.navigation.notificationTarget.value).toBeNull()
+      expect(f.errors).toEqual([])
+    })
+
+    it('does not let a superseded message hit overwrite a newer search target when its open resolves late', async () => {
+      const f = await fixture()
+      const firstLoad = deferred<void>()
+      let firstSignal: AbortSignal | undefined
+      f.openTask.mockImplementationOnce(async (_id, signal) => {
+        firstSignal = signal
+        await firstLoad.promise
+      })
+
+      const first = f.navigation.openSearchHit(messageHit({ conversationId: 'a', branchId: 'branch-a', messageId: 'message-a' }), 'first')
+      await vi.waitFor(() => expect(firstSignal).toBeDefined())
+      const second = f.navigation.openSearchHit(messageHit({ conversationId: 'b', branchId: 'branch-b', messageId: 'message-b' }), 'second')
+      await expect(second).resolves.toBe(true)
+      expect(firstSignal?.aborted).toBe(true)
+
+      firstLoad.resolve()
+      await expect(first).resolves.toBe(false)
+      expect(f.activeTaskId.value).toBe('b')
+      expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'b', messageId: 'message-b', query: 'second' })
+      expect(f.errors).toEqual([])
+    })
+
+    it('aborts an in-flight search open and returns false when the user selects another task', async () => {
+      const f = await fixture()
+      const load = deferred<void>()
+      let signal: AbortSignal | undefined
+      f.openTask.mockImplementationOnce(async (id, currentSignal) => {
+        signal = currentSignal
+        await load.promise
+        if (!signal?.aborted)
+          f.select(id)
+      })
+
+      const opening = f.navigation.openSearchHit(messageHit({ conversationId: 'a' }), 'needle')
+      await vi.waitFor(() => expect(signal).toBeDefined())
+      f.select('manual')
+      await nextTick()
+      load.resolve()
+
+      await expect(opening).resolves.toBe(false)
+      expect(signal?.aborted).toBe(true)
+      expect(f.activeTaskId.value).toBe('manual')
+      expect(f.navigation.notificationTarget.value).toBeNull()
+      expect(f.errors).toEqual([])
+    })
+
+    it('returns false without setting a target when opening the branch fails or does not activate the conversation', async () => {
+      const f = await fixture()
+      f.openTask.mockRejectedValueOnce(new Error('TASK_BRANCH_UNAVAILABLE'))
+      await expect(f.navigation.openSearchHit(messageHit({ branchId: 'missing-branch' }), 'needle')).resolves.toBe(false)
+      expect(f.navigation.notificationTarget.value).toBeNull()
+      expect(f.errors).toHaveLength(1)
+
+      const inactive = await fixture()
+      inactive.openTask.mockImplementationOnce(async () => {})
+      await expect(inactive.navigation.openSearchHit(messageHit(), 'needle')).resolves.toBe(false)
+      expect(inactive.navigation.notificationTarget.value).toBeNull()
+      expect(inactive.errors).toEqual([])
+    })
+
+    it('keeps notification reveal intact and cancels an unrevealed notification when a search hit opens', async () => {
+      const f = await fixture()
+      const notificationOpening = f.navigation.openNotification(notification('n1'))
+      await vi.waitFor(() => expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'n1', messageId: 'message-n1' }))
+
+      await expect(f.navigation.openSearchHit(
+        messageHit({ conversationId: 's1', branchId: 'search-branch', messageId: 'search-message' }),
+        'needle',
+      )).resolves.toBe(true)
+      await expect(notificationOpening).resolves.toBe('cancelled')
+      expect(f.markSeen).not.toHaveBeenCalled()
+      expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 's1', messageId: 'search-message', query: 'needle' })
+      f.navigation.completeNotificationReveal('s1', 'search-message')
+      expect(f.navigation.notificationTarget.value).toBeNull()
+
+      const secondNotification = f.navigation.openNotification(notification('n2'))
+      await vi.waitFor(() => expect(f.navigation.notificationTarget.value).toEqual({ conversationId: 'n2', messageId: 'message-n2' }))
+      f.navigation.completeNotificationReveal('n2', 'message-n2')
+      await expect(secondNotification).resolves.toBe('opened')
+      expect(f.markSeen).toHaveBeenCalledTimes(1)
+      expect(f.markSeen).toHaveBeenCalledWith(expect.objectContaining({ id: 'n2' }))
+      expect(f.getRun).toHaveBeenCalledTimes(2)
+      expect(f.getRun).toHaveBeenNthCalledWith(1, 'n1')
+      expect(f.getRun).toHaveBeenNthCalledWith(2, 'n2')
+    })
   })
 })

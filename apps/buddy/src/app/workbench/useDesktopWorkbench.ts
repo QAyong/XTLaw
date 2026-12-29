@@ -69,6 +69,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
   const dialogs = useWorkbenchDialogs(language)
   const readingPositions: ChatReadingPositions = new Map()
   const backupError = shallowRef(false)
+  const chatFind = shallowRef<{ viewId: string } | null>(null)
   const fileToolbarTargets = shallowReactive(new Map<string, HTMLElement>())
   const openingFiles = new Map<string, { tabId?: string, result: Promise<string | null | undefined> }>()
   const documents = new ExtensionDocumentRouter(api.extensions, options.fileOpening)
@@ -488,6 +489,17 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
       if (taskWindows.returnView(view!.id))
         await router.push('/tasks')
     } })
+    scope.command({
+      id: 'chat.find',
+      label: () => translateBuddy(language.value, 'desktop.search.inConversation'),
+      keybinding: 'Mod+F',
+      shortcutScope: 'main',
+      enabled: ({ view }) => view?.resource.scheme === 'task' && view.state.viewMode !== 'canvas'
+        && !!pool.peek(view.resource)?.workspace.session.activeBranchId.value,
+      execute: ({ view }) => {
+        chatFind.value = { viewId: view!.id }
+      },
+    })
     scope.command({ id: 'task.new', label: () => labels().newTask, keybinding: 'Mod+N', execute: context => newTask({ paneId: context.pane?.id }) })
     scope.command({
       id: 'task.newInSpace',
@@ -706,7 +718,7 @@ export function useDesktopWorkbench(options: { beforeExtensionClose?: (viewId: s
     const provider = options.fileOpening?.resolve(target.path, 'standalone').provider
     return revealOpenOfficeDocument(controller, options.resources(), target, { provider, source })
   }
-  return { taskWindows, revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextViews, readingPositions, discardTask, prepareTaskDeletion, activeViewId: activity.viewId, activeTask, readableTask: activity.readable, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, revealTask, openRecoveredDraft, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
+  return { chatFind, taskWindows, revealOpenOfficeDocument: revealOpenDocument, selectionReferences, documents, api, renderers, autoSave, fileOperations, fileToolbarTargets, fileView, documentSelections, closeContextViews, readingPositions, discardTask, prepareTaskDeletion, activeViewId: activity.viewId, activeTask, readableTask: activity.readable, activeTaskId, activeResource: activity.resource, backupError, controller, copies, models, editors, pool, persistence, initialize, ensureInitialDraft, flush, dispose, openTask, revealTask, openRecoveredDraft, newTask, prepareNewTaskInput, showTaskInput, showReferencePage, startTaskWithSkill, openFile, dropResource, language, get initialized() {
     return initialized.value
   }, get navigationVersion() {
     return navigation.version

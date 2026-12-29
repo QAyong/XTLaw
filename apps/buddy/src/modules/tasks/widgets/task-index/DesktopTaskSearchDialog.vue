@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { LocalConversationSummary } from '@buddy-shared/conversation/conversationApi'
+import type { HistorySearchHit } from '@buddy-shared/conversation/historySearchApi'
 import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 import type { TaskIndex } from '../../contracts'
 
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { TaskListSquareLtr20Regular } from '@vicons/fluent'
-import { NButton, NInput, NModal, useMessage } from 'naive-ui'
+import { NButton, NInput, NModal, NSelect } from 'naive-ui'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
@@ -19,25 +19,35 @@ const props = defineProps<{
   show: boolean
 }>()
 const emit = defineEmits<{
-  'openTask': [conversation: LocalConversationSummary]
+  'openTask': [hit: HistorySearchHit, query: string]
   'openSpace': [spaceId: string]
   'update:show': [show: boolean]
 }>()
 
 const { t } = useBuddyI18n(() => props.language)
-const message = useMessage()
 const resultsElement = useTemplateRef<HTMLElement>('resultsElement')
 const historySearch = useTaskHistorySearch({
   show: () => props.show,
-  search: (query, cursor) => props.search(query, cursor),
-  onError: () => message.error(t('desktop.search.failed')),
+  search: input => props.search(input),
 })
-const { query, normalizedQuery, items, loading, failed, nextCursor } = historySearch
+const { query, spaceId, normalizedQuery, items, total, loading, failed, indexing, nextCursor } = historySearch
 const activeSpaces = computed(() => props.spaces.filter(space => space.revokedAt === null))
 const spaceNames = computed(() => new Map(activeSpaces.value.map(space => [space.id, space.name])))
-const matchingConversations = computed(() => items.value.map(item => item.conversation))
+const spaceFilter = computed({
+  get: () => spaceId.value === undefined ? 'all' : spaceId.value === null ? 'unbound' : `space:${spaceId.value}`,
+  set: (value: string) => {
+    spaceId.value = value === 'all' ? undefined : value === 'unbound' ? null : value.slice(6)
+  },
+})
+const spaceFilterOptions = computed(() => [
+  { value: 'all', label: t('desktop.archive.allSpaces') },
+  ...[...activeSpaces.value]
+    .sort((a, b) => a.name.localeCompare(b.name, props.language))
+    .map(space => ({ value: `space:${space.id}`, label: space.name })),
+  { value: 'unbound', label: t('desktop.archive.unbound') },
+])
 const matchingSpaces = computed(() => {
-  if (!normalizedQuery.value)
+  if (!normalizedQuery.value || spaceId.value !== undefined)
     return []
   const query = normalizedQuery.value.toLocaleLowerCase()
   return activeSpaces.value.filter(space => (
@@ -46,10 +56,13 @@ const matchingSpaces = computed(() => {
     || space.additionalDirectories.some(directory => directory.root.toLocaleLowerCase().includes(query))
   ))
 })
-const hasResults = computed(() => matchingConversations.value.length > 0 || matchingSpaces.value.length > 0)
+const hasResults = computed(() => items.value.length > 0 || matchingSpaces.value.length > 0)
+const taskCount = computed(() => Math.max(total.value, items.value.length))
 watch(() => props.show, (show) => {
-  if (show)
+  if (show) {
     query.value = ''
+    spaceId.value = undefined
+  }
 }, { flush: 'sync' })
 
 async function loadMore(event: MouseEvent) {
@@ -62,14 +75,43 @@ async function loadMore(event: MouseEvent) {
   }
 }
 
-function formatTaskTitle(conversation: LocalConversationSummary) {
-  return conversation.title?.trim() || t('desktop.tasks.untitled')
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function taskContext(conversation: LocalConversationSummary) {
-  return conversation.spaceId === null
-    ? t('desktop.search.taskContext')
-    : spaceNames.value.get(conversation.spaceId) ?? t('desktop.search.spaceContext')
+function highlightParts(text: string): Array<{ text: string, matched: boolean }> {
+  if (!text)
+    return []
+  const needle = normalizedQuery.value
+  if (!needle)
+    return [{ text, matched: false }]
+
+  const parts: Array<{ text: string, matched: boolean }> = []
+  const pattern = new RegExp(escapeRegExp(needle), 'giu')
+  let cursor = 0
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > cursor)
+      parts.push({ text: text.slice(cursor, match.index), matched: false })
+    parts.push({ text: match[0], matched: true })
+    cursor = match.index + match[0].length
+  }
+  if (cursor < text.length)
+    parts.push({ text: text.slice(cursor), matched: false })
+  return parts
+}
+
+function formatHitTitle(hit: HistorySearchHit) {
+  return hit.title?.trim() || t('desktop.tasks.untitled')
+}
+
+function hitSnippet(hit: HistorySearchHit) {
+  return hit.kind === 'message' ? hit.snippet.trim() : ''
+}
+
+function hitSpaceName(hit: HistorySearchHit) {
+  return hit.spaceId === null
+    ? t('desktop.archive.unbound')
+    : spaceNames.value.get(hit.spaceId) ?? t('desktop.archive.unknownSpace')
 }
 </script>
 
@@ -82,17 +124,29 @@ function taskContext(conversation: LocalConversationSummary) {
     :title="t('desktop.search.title')"
     @update:show="emit('update:show', $event)"
   >
-    <NInput
-      v-model:value="query"
-      clearable
-      :maxlength="512"
-      size="large"
-      :placeholder="t('desktop.search.placeholder')"
-    >
-      <template #prefix>
-        <DesktopIcon name="toolSearch" :size="18" />
-      </template>
-    </NInput>
+    <div class="desktop-task-search-dialog__toolbar">
+      <NInput
+        v-model:value="query"
+        autofocus
+        clearable
+        :maxlength="200"
+        size="large"
+        :placeholder="t('desktop.search.placeholder')"
+      >
+        <template #prefix>
+          <DesktopIcon name="toolSearch" :size="18" />
+        </template>
+      </NInput>
+      <NSelect
+        v-model:value="spaceFilter"
+        class="desktop-task-search-dialog__space-filter"
+        size="large"
+        :options="spaceFilterOptions"
+        :aria-label="t('desktop.archive.filterSpace')"
+        :consistent-menu-width="false"
+        data-testid="task-search-space-filter"
+      />
+    </div>
 
     <div v-if="!normalizedQuery" class="desktop-task-search-dialog__initial">
       <span aria-hidden="true">
@@ -102,22 +156,38 @@ function taskContext(conversation: LocalConversationSummary) {
     </div>
 
     <div v-else ref="resultsElement" class="desktop-task-search-dialog__results" :aria-busy="loading || undefined">
+      <div v-if="indexing && !failed" class="desktop-task-search-dialog__status desktop-task-search-dialog__indexing" role="status">
+        {{ t('desktop.search.indexing') }}
+      </div>
+
       <template v-if="hasResults">
-        <section v-if="matchingConversations.length" class="desktop-task-search-dialog__section">
+        <section v-if="items.length" class="desktop-task-search-dialog__section">
           <h3 class="desktop-task-search-dialog__section-title">
-            {{ t('desktop.search.taskCount', { count: matchingConversations.length }) }}
+            {{ t('desktop.search.taskCount', { count: taskCount }) }}
           </h3>
           <button
-            v-for="conversation in matchingConversations"
-            :key="conversation.id"
-            class="desktop-task-search-dialog__result desktop-task-search-dialog__task"
+            v-for="hit in items"
+            :key="hit.conversationId"
+            class="desktop-task-search-dialog__result desktop-task-search-dialog__task desktop-task-search-dialog__hit"
             type="button"
-            @click="emit('openTask', conversation)"
+            @click="emit('openTask', hit, normalizedQuery)"
           >
             <DesktopIcon :component="TaskListSquareLtr20Regular" />
-            <span>
-              <strong>{{ formatTaskTitle(conversation) }}</strong>
-              <small>{{ taskContext(conversation) }}</small>
+            <span class="desktop-task-search-dialog__hit-body">
+              <strong>
+                <template v-for="(part, index) in highlightParts(formatHitTitle(hit))" :key="index">
+                  <mark v-if="part.matched">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+                </template>
+              </strong>
+              <small v-if="hitSnippet(hit)" class="desktop-task-search-dialog__snippet">
+                <template v-for="(part, index) in highlightParts(hitSnippet(hit))" :key="index">
+                  <mark v-if="part.matched">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+                </template>
+              </small>
+              <small class="desktop-task-search-dialog__meta">
+                <span>{{ hitSpaceName(hit) }}</span>
+                <span v-if="hit.matchCount" class="desktop-task-search-dialog__matches">{{ t('desktop.search.matches', { count: hit.matchCount }) }}</span>
+              </small>
             </span>
           </button>
         </section>
@@ -145,13 +215,13 @@ function taskContext(conversation: LocalConversationSummary) {
       <div v-if="loading" class="desktop-task-search-dialog__status" role="status">
         {{ t('common.loading') }}
       </div>
-      <div v-else-if="failed" class="desktop-task-search-dialog__status" role="status">
+      <div v-if="failed" class="desktop-task-search-dialog__status" role="status">
         {{ t('desktop.search.failed') }}
       </div>
       <NButton v-if="nextCursor || failed" :loading="loading" :disabled="loading" @click="loadMore">
         {{ failed ? t('desktop.tasks.retryHistory') : t('desktop.search.moreResults') }}
       </NButton>
-      <div v-else-if="!hasResults && !loading" class="desktop-task-search-dialog__no-results">
+      <div v-if="!hasResults && !loading && !indexing && !failed" class="desktop-task-search-dialog__no-results">
         <DesktopIcon name="toolSearch" :size="18" />
         <p>{{ t('desktop.search.noResults') }}</p>
       </div>
@@ -160,6 +230,22 @@ function taskContext(conversation: LocalConversationSummary) {
 </template>
 
 <style scoped lang="scss">
+.desktop-task-search-dialog__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  > .n-input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.desktop-task-search-dialog__space-filter {
+  width: min(12rem, 40%);
+  flex: none;
+}
+
 .desktop-task-search-dialog__initial,
 .desktop-task-search-dialog__results {
   height: min(22rem, calc(100vh - 13rem));
@@ -260,6 +346,58 @@ function taskContext(conversation: LocalConversationSummary) {
   small {
     color: var(--buddy-text-secondary);
     font-size: 0.72rem;
+  }
+
+  &.desktop-task-search-dialog__hit {
+    align-items: flex-start;
+
+    > .n-icon {
+      margin-top: 0.15rem;
+    }
+  }
+
+  .desktop-task-search-dialog__hit-body {
+    gap: 0.25rem;
+  }
+
+  .desktop-task-search-dialog__snippet {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--buddy-text-primary);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .desktop-task-search-dialog__meta {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+
+    > span:first-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .desktop-task-search-dialog__matches {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  mark {
+    border-radius: 2px;
+    background: var(--buddy-accent-surface);
+    color: var(--buddy-accent-on-surface);
+    font-weight: 600;
   }
 
   &:hover {

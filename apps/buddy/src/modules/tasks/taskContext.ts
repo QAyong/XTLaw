@@ -1,16 +1,20 @@
 import type { LexoraDesktopApi } from '@buddy-electron/shared/desktopApi'
+import type { HistorySearchHit } from '@buddy-shared/conversation/historySearchApi'
 import type { Ref } from 'vue'
-import type { TaskCapability, TaskResourcePanel } from './contracts'
+import type { TaskCapability, TaskIndex, TaskResourcePanel } from './contracts'
 import type { ConversationExport } from './state/conversations/conversationExport'
 import type { DesktopBrowserGuestSurfaceHost } from '@/platform/browser/browserGuestSurface'
 import { createInjectionState } from '@vueuse/core'
 
 export interface TaskEnvironment {
+  chatFind: Ref<{ viewId: string } | null>
+  searchHistory: TaskIndex['history']['search']
+  openSearchHit: (hit: HistorySearchHit, query: string) => Promise<boolean>
   browser: LexoraDesktopApi['browser']
   browserGuests: DesktopBrowserGuestSurfaceHost
   clipboard: LexoraDesktopApi['clipboard']
   conversationExport: ConversationExport
-  notificationTarget: Readonly<Ref<{ conversationId: string, messageId: string } | null>>
+  notificationTarget: Readonly<Ref<{ conversationId: string, messageId: string, query?: string } | null>>
   completeNotificationReveal?: (conversationId: string, messageId: string, result?: 'opened' | 'cancelled') => void
   resources: TaskResourcePanel
 }

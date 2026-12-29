@@ -1,4 +1,4 @@
-import type { BuddyChatMessageListHandle, ChatMessageScrollAnchor, ChatMessageScrollMetrics, ChatReadingPositions } from '@/modules/tasks/widgets/transcript/chatMessageViewport'
+import type { BuddyChatMessageListHandle, ChatMessageScrollAnchor, ChatMessageScrollMetrics, ChatReadingPositions, ChatSearchPosition } from '@/modules/tasks/widgets/transcript/chatMessageViewport'
 import type { ObserveChatScrollOptions } from '@/modules/tasks/widgets/workspace/chatScroll'
 import { computed, nextTick, onScopeDispose, shallowRef, watch } from 'vue'
 import {
@@ -35,6 +35,7 @@ interface UseChatViewportOptions {
   seekMessage?: (id: string, current: () => boolean) => Promise<boolean>
   showLatest?: () => void
   timelineItems: ValueRef<ReadonlyArray<ChatViewportTimelineItem>>
+  searchQuery?: () => string | undefined
   onRevealError?: () => void
   onRevealed?: (messageId: string) => void
   onRevealCancelled?: (messageId: string) => void
@@ -43,6 +44,7 @@ interface UseChatViewportOptions {
 interface RevealMessageOptions {
   behavior?: ScrollBehavior
   highlight?: boolean
+  search?: ChatSearchPosition
 }
 
 interface ScrollOperation {
@@ -212,7 +214,8 @@ export function useChatViewport(options: UseChatViewportOptions) {
       return true
     if (options.isLoadingOlderMessages.value || (revealOperation && isCurrent(revealOperation)))
       return true
-    const revealing = revealMessage(messageId, () => pendingRevealMessageId === messageId)
+    const query = options.searchQuery?.()
+    const revealing = revealMessage(messageId, () => pendingRevealMessageId === messageId, query ? { search: { query, index: 0 } } : {})
     const operation = { generation: operationGeneration, list: options.list.value }
     revealOperation = operation
     void revealing.then((revealed) => {
@@ -495,12 +498,13 @@ export function useChatViewport(options: UseChatViewportOptions) {
       }
     }
     catch {}
-    if (!isActive())
-      return false
     await nextTick()
-    if (!isActive())
+    if (!isActive()) {
+      if (isCurrent(operation) && revealOptions.search?.signal?.aborted)
+        finishPositioning()
       return false
-    const metrics = operation.list?.scrollToMessage(messageId, loadedHistory ? 'auto' : revealOptions.behavior)
+    }
+    const metrics = operation.list?.scrollToMessage(messageId, loadedHistory ? 'auto' : revealOptions.behavior, revealOptions.search)
     if (metrics) {
       if (revealOptions.highlight)
         operation.list?.highlightMessage(messageId)
@@ -509,6 +513,11 @@ export function useChatViewport(options: UseChatViewportOptions) {
     }
     finishPositioning()
     return Boolean(metrics)
+  }
+
+  function revealSearchMatch(messageId: string, search: ChatSearchPosition) {
+    cancelPendingReveal()
+    return revealMessage(messageId, () => !search.signal?.aborted, { search })
   }
 
   function revealOutlineMessage(messageId: string) {
@@ -538,6 +547,7 @@ export function useChatViewport(options: UseChatViewportOptions) {
     isRestoringPosition,
     resetToTail,
     revealOutlineMessage,
+    revealSearchMatch,
     revealMessage,
     returnToLatest,
     showReturnToLatest,

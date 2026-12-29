@@ -43,10 +43,12 @@ function createViewport(loadOlderMessages: () => Promise<boolean>, initial: {
   isLoading?: boolean
   listMounted?: boolean
   revealMessageId?: string
+  seekMessage?: (id: string, current: () => boolean) => Promise<boolean>
   readingPositions?: ChatReadingPositions
 } = {}) {
   const original = createList()
   const options = {
+    seekMessage: initial.seekMessage,
     onRevealError: vi.fn(),
     onRevealed: vi.fn(),
     onRevealCancelled: vi.fn(),
@@ -409,6 +411,19 @@ describe('chat viewport operations', () => {
     expect(fixture.original.metrics.scrollTop).toBe(250)
     expect(fixture.viewport.isPositioning.value).toBe(false)
     expect(fixture.viewport.showReturnToLatest.value).toBe(true)
+  })
+
+  it('cancels late search navigation when the find bar closes', async () => {
+    const pending = deferred<boolean>()
+    const fixture = createViewport(async () => false, { seekMessage: () => pending.promise })
+    const controller = new AbortController()
+    const seeking = fixture.viewport.revealSearchMatch('older', { query: 'target', index: 2, signal: controller.signal })
+    expect(fixture.viewport.isRestoringPosition.value).toBe(true)
+    controller.abort()
+    pending.resolve(true)
+    await seeking
+    expect(fixture.viewport.isRestoringPosition.value).toBe(false)
+    expect(fixture.original.revealed).toEqual([])
   })
 
   it('releases positioning when loading a notification target fails', async () => {

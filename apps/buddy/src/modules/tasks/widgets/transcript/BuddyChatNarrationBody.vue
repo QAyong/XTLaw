@@ -33,10 +33,24 @@ function handleMarkdownLink(href: string) {
 
 <style scoped lang="scss">
 .buddy-chat-narration-body {
-  margin: 6px 0;
   color: var(--buddy-text-primary);
   --buddy-chat-final-font-size: 14px;
   --buddy-chat-final-line-height: 1.6;
   --buddy-chat-final-heading-font-size: 14px;
+
+  // Keep top-level lists on the same rhythm across Markdown's mobile breakpoint.
+  :deep(.buddy-chat-markdown > .node-slot .node-content > ul.list-disc) {
+    margin-block: var(--ms-flow-list-y);
+  }
+
+  :deep(.buddy-chat-markdown > .node-slot:first-of-type .node-content > :is(ul, ol):first-child),
+  :deep(.buddy-chat-markdown > .node-slot:first-of-type .node-content > :is(ul, ol):first-child > li:first-child) {
+    margin-top: 0;
+  }
+
+  :deep(.buddy-chat-markdown > .node-slot:last-of-type .node-content > :is(ul, ol):last-child),
+  :deep(.buddy-chat-markdown > .node-slot:last-of-type .node-content > :is(ul, ol):last-child > li:last-child) {
+    margin-bottom: 0;
+  }
 }
 </style>

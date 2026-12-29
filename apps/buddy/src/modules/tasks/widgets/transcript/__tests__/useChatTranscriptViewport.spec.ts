@@ -4,6 +4,7 @@ import type { ChatTranscriptDisplayRow } from '../../../model/transcript/chatMes
 import type { ChatMessageScrollAnchor, ChatMessageScrollMetrics } from '../chatMessageViewport'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, onScopeDispose, shallowRef, watch } from 'vue'
+import { readChatTranscriptEstimateLayout } from '../chatTranscriptEstimates'
 import { useChatTranscriptViewport } from '../useChatTranscriptViewport'
 
 interface Rect {
@@ -282,6 +283,13 @@ async function mountViewport(options: { following?: () => boolean } = {}) {
     },
   }
 }
+
+it.each([['1.64', 22.96], ['24px', 24]] as const)('estimates Markdown line height for %s', (leading, expected) => {
+  const element = document.createElement('div')
+  element.style.setProperty('--buddy-chat-final-font-size', '14px')
+  element.style.setProperty('--buddy-chat-final-line-height', leading)
+  expect(readChatTranscriptEstimateLayout(element, 800).lineHeight).toBeCloseTo(expected)
+})
 
 it('does not interpret a hidden viewport as a measured empty transcript', async () => {
   const fixture = await mountViewport()

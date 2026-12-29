@@ -15,6 +15,20 @@ export interface ChatTranscriptDayDividerRow {
 
 export type ChatTranscriptDisplayRow = ChatTranscriptDayDividerRow | ChatTranscriptRow
 
+// Virtual rows can mount independently, so inspect the timeline rather than DOM siblings.
+export function isBetweenProcessRows(rows: readonly ChatTranscriptDisplayRow[], index: number): boolean {
+  const row = rows[index]
+  if (row?.kind !== 'message' || row.message.role !== 'assistant' || row.showIdentity !== false
+    || !(row.streaming || row.isIntermediate) || row.endsSpeech) {
+    return false
+  }
+  const before = rows[index - 1]
+  const after = rows[index + 1]
+  return before?.kind === 'agent-turn' && after?.kind === 'agent-turn' && after.showIdentity === false
+    && before.turn.runId === row.message.runId && after.turn.runId === row.message.runId
+    && before.turn.nodes.length > 0 && after.turn.nodes.length > 0
+}
+
 interface CachedChatTranscriptDisplayRows {
   displayIndexByRowIndex: ReadonlyArray<number>
   displayRows: ReadonlyArray<ChatTranscriptDisplayRow>

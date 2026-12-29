@@ -12,4 +12,13 @@ describe('runError', () => {
     expect(readStableRunErrorCode({ code: 500 })).toBe('AGENT_RUN_FAILED')
     expect(readStableRunErrorCode(new Error('failed'))).toBe('AGENT_RUN_FAILED')
   })
+
+  it.each([
+    'WSL_UNAVAILABLE',
+    'WSL_START_TIMEOUT',
+    'WSL_DIRECTORY_UNAVAILABLE',
+  ] as const)('preserves stable WSL run error code %s', (code) => {
+    expect(readStableRunErrorCode(new BuddyAgentRunError(code))).toBe(code)
+    expect(readStableRunErrorCode({ code })).toBe(code)
+  })
 })

@@ -82,6 +82,9 @@ export function resolveLocalChatErrorMessage(error: unknown, language: BuddyLoca
     PROVIDER_UNAVAILABLE: 'desktop.error.providerUnavailable',
     RUNTIME_PROTOCOL_ERROR: 'desktop.error.runtimeProtocol',
     RUNTIME_UNAVAILABLE: 'desktop.error.runtimeUnavailable',
+    WSL_DIRECTORY_UNAVAILABLE: 'desktop.error.wslDirectoryUnavailable',
+    WSL_START_TIMEOUT: 'desktop.error.wslStartTimeout',
+    WSL_UNAVAILABLE: 'desktop.error.wslUnavailable',
     VALIDATION_FAILED: 'desktop.error.validation',
   } as const
   return translateBuddy(language, keys[parsed.code])

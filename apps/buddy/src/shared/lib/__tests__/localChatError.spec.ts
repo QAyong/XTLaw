@@ -31,4 +31,22 @@ describe('desktopChatError', () => {
     expect(message).toBe(translateBuddy(language, 'desktop.error.authenticationRequired'))
     expect(message).not.toContain(secret)
   })
+
+  it.each([
+    ['WSL_UNAVAILABLE', 'desktop.error.wslUnavailable', 'WSL 发行版不可用，请检查发行版是否已安装。'],
+    ['WSL_START_TIMEOUT', 'desktop.error.wslStartTimeout', 'WSL 启动超时，请稍后重试。'],
+    ['WSL_DIRECTORY_UNAVAILABLE', 'desktop.error.wslDirectoryUnavailable', '无法访问 WSL 目录，请检查路径和权限。'],
+  ] as const)('maps %s to its localized WSL prompt without exposing internal diagnostics', (code, key, zhCN) => {
+    for (const retryable of [false, true]) {
+      const error = new Error(`Error invoking remote method 'lexora:buddy:chat:startTurn': Error: ${formatLocalChatPublicError({ code, retryable })}:private-wsl-diagnostic`)
+      for (const language of ['zh-CN', 'en-US'] as const) {
+        const message = resolveLocalChatErrorMessage(error, language)
+        expect(message).toBe(translateBuddy(language, key))
+        expect(message).not.toBe(translateBuddy(language, 'desktop.chat.unknownError'))
+        expect(message).not.toContain(code)
+        expect(message).not.toContain('private-wsl-diagnostic')
+      }
+      expect(resolveLocalChatErrorMessage(error, 'zh-CN')).toBe(zhCN)
+    }
+  })
 })

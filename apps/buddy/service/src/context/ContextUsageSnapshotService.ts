@@ -24,6 +24,7 @@ import { DEFAULT_RUNTIME_PREFERENCES } from '../../../shared/runtime/runtimePref
 import { createBuddySessionExtensions } from '../agent/extensions/createBuddySessionExtensions'
 import { createBuddyContextSnapshot } from '../agent/sessions/createBuddySession'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
+import { BuddyAgentRunError } from '../runs/runError'
 import { actorThreadId } from '../storage/threadBindingRepository'
 
 export interface ContextUsageModelSelection {
@@ -164,8 +165,9 @@ export class ContextUsageSnapshotService implements ContextUsageSnapshotReader {
     const approvalPolicy = conversation?.approvalPolicy ?? input.approvalPolicy
     const executionProfile = conversation?.executionProfile ?? input.executionProfile
     const branchId = followup?.branchId ?? input.branchId ?? 'context-preview'
-    const blueprint = conversation
-      ? await this.#options.blueprints.createForConversation({
+    const blueprint = await (conversation
+      ? this.#options.blueprints.createForConversation({
+          preview: true,
           approvalPolicy,
           branchId,
           conversationId: conversation.id,
@@ -175,13 +177,19 @@ export class ContextUsageSnapshotService implements ContextUsageSnapshotReader {
           spaceId: conversation.spaceId,
           sessionMode: 'interactive',
         })
-      : await this.#options.blueprints.createForDraft({
+      : this.#options.blueprints.createForDraft({
           approvalPolicy,
           draftId: input.draftId,
           actor,
           executionProfile,
           spaceId: input.spaceId,
-        })
+        })).catch((error: unknown) => {
+      if (error instanceof BuddyAgentRunError && error.code.startsWith('WSL_'))
+        return null
+      throw error
+    })
+    if (!blueprint)
+      return { ...identity, status: 'pending', reason: 'unavailable' }
     const runtimePreferences = await this.#options.getRuntimePreferences?.()
     const extensions = await createBuddySessionExtensions({
       approvalPolicy: blueprint.approvalPolicy,

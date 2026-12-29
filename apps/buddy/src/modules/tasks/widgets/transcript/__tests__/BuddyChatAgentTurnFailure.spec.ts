@@ -90,4 +90,38 @@ describe('chat agent turn failure presentation', () => {
     expect(root.querySelector('.buddy-chat-agent-turn__result')?.textContent?.trim()).toBe('请先授权这个目录')
     expect(root.querySelector('.buddy-chat-agent-turn__failure-detail')?.textContent).toContain('Workspace folder grant was revoked')
   })
+
+  it.each([
+    ['WSL_UNAVAILABLE', 'desktop.error.wslUnavailable', 'WSL 发行版不可用，请检查发行版是否已安装。', 'The WSL distribution is unavailable. Check that it is installed.'],
+    ['WSL_START_TIMEOUT', 'desktop.error.wslStartTimeout', 'WSL 启动超时，请稍后重试。', 'WSL startup timed out. Try again shortly.'],
+    ['WSL_DIRECTORY_UNAVAILABLE', 'desktop.error.wslDirectoryUnavailable', '无法访问 WSL 目录，请检查路径和权限。', 'Cannot access the WSL directory. Check the path and permissions.'],
+  ] as const)('maps and renders localized WSL prompt for %s in both languages without exposing the code', (code, messageKey, zhCN, enUS) => {
+    expect(resolveChatAgentTurnFailurePresentation(code, null)).toEqual({
+      detail: null,
+      message: null,
+      messageKey,
+    })
+    expect(resolveChatAgentTurnFailurePresentation(code, code)).toEqual({
+      detail: null,
+      message: null,
+      messageKey,
+    })
+    expect(translateBuddy('zh-CN', messageKey)).toBe(zhCN)
+    expect(translateBuddy('en-US', messageKey)).toBe(enUS)
+
+    for (const [language, expected, genericFallback] of [
+      ['zh-CN', zhCN, '本次运行失败'],
+      ['en-US', enUS, 'This run failed'],
+    ] as const) {
+      for (const failureMessage of [null, code, '   ']) {
+        const root = mountFailure(language, { failureCode: code, failureMessage })
+        const result = root.querySelector<HTMLParagraphElement>('.buddy-chat-agent-turn__result')
+        expect(result?.classList.contains('is-failure')).toBe(true)
+        expect(result?.textContent?.trim()).toBe(expected)
+        expect(root.textContent).not.toContain(code)
+        expect(root.textContent).not.toContain(genericFallback)
+        expect(root.querySelector('.buddy-chat-agent-turn__failure-detail')).toBeNull()
+      }
+    }
+  })
 })

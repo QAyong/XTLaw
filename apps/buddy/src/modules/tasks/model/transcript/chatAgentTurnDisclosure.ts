@@ -35,6 +35,9 @@ const SPECIFIC_FAILURE_MESSAGE_KEYS: Readonly<Record<string, BuddyI18nKey>> = {
   PROVIDER_RATE_LIMITED: 'desktop.chat.providerRateLimited',
   PROVIDER_UNAVAILABLE: 'desktop.error.providerUnavailable',
   SESSION_STORAGE_UNAVAILABLE: 'desktop.chat.sessionStorageUnavailable',
+  WSL_DIRECTORY_UNAVAILABLE: 'desktop.error.wslDirectoryUnavailable',
+  WSL_START_TIMEOUT: 'desktop.error.wslStartTimeout',
+  WSL_UNAVAILABLE: 'desktop.error.wslUnavailable',
 }
 
 export function resolveChatAgentTurnNotice(

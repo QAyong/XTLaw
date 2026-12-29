@@ -1084,6 +1084,7 @@ export async function startBuddyService(
     const conversationMembers = createConversationMemberRepository(options.database)
     const buddyDefinitions = new BuddyDefinitionResolver({ buddies, members: conversationMembers, providers: providerService })
     const sessionBlueprints = new BuddySessionBlueprintService({
+      report: record,
       conversationGrants: conversationDirectoryGrants,
       paths,
       spaces: spacesRepository,

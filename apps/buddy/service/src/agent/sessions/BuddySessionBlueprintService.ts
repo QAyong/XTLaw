@@ -1,4 +1,5 @@
 import type { SpaceExecutionContext } from '../../../../shared/conversation/space'
+import type { ApplicationDiagnosticReporter } from '../../../../shared/diagnostics/applicationDiagnostic'
 import type { BuddyApprovalPolicy } from '../../../../shared/permissions/approvalPolicy'
 import type { BuddyExecutionProfile } from '../../../../shared/permissions/executionProfile'
 import type { BuddySessionMode } from '../../../../shared/permissions/sessionMode'
@@ -19,7 +20,8 @@ import type {
 } from '../../storage/spaceRepository'
 import type { BuddySessionBlueprint } from './BuddySessionBlueprint'
 import { createHash } from 'node:crypto'
-import { mkdir, realpath, stat } from 'node:fs/promises'
+import { mkdir, realpath } from 'node:fs/promises'
+import { safeDiagnosticReporter } from '../../../../shared/diagnostics/applicationDiagnostic'
 import { BuddyAgentRunError } from '../../runs/runError'
 import { requireActiveSpace } from '../../spaces/requireActiveSpace'
 import {
@@ -27,8 +29,10 @@ import {
   matchesSpaceExecutionContext,
 } from '../../spaces/spaceExecutionContext'
 import { resolveBuddySessionResources } from '../resources/BuddySessionResources'
+import { sessionDirectoryVerifier } from './verifySessionDirectory'
 
 export interface CreateConversationSessionBlueprintInput {
+  preview?: boolean
   threadId?: string
   contextMode?: 'execution' | 'compaction'
   actor?: BuddyExecutionDefinition
@@ -51,6 +55,7 @@ export interface CreateDraftSessionBlueprintInput {
 }
 
 export interface BuddySessionBlueprintServiceOptions {
+  report?: ApplicationDiagnosticReporter
   conversationGrants: Pick<ConversationDirectoryGrantRepository, 'listActive'>
   paths: Pick<BuddyDataPaths, 'conversationWorkspace' | 'draftAttachments' | 'spaceWorkspace'>
   skills: Pick<SkillService, 'loadForSpace' | 'materializeForSpace'>
@@ -82,6 +87,7 @@ export class BuddySessionBlueprintService {
     return this.#create({
       actor: input.actor,
       branchId: 'context-preview',
+      preview: true,
       approvalPolicy: input.approvalPolicy,
       conversationDirectories: [],
       conversationId: input.draftId,
@@ -107,11 +113,13 @@ export class BuddySessionBlueprintService {
     ) {
       throw new BuddyAgentRunError('DIRECTORY_NOT_AUTHORIZED')
     }
+    const verify = sessionDirectoryVerifier(!!input.preview, safeDiagnosticReporter(this.#options.report))
     const directories = space
-      ? await resolveSpaceDirectories(space)
+      ? await resolveSpaceDirectories(space, verify)
       : {
           additionalDirectories: await resolveConversationDirectories(
             input.conversationDirectories,
+            verify,
           ),
           primaryDirectory: null,
         }
@@ -180,27 +188,21 @@ export class BuddySessionBlueprintService {
 
 async function resolveSpaceDirectories(
   space: SpaceRecord,
+  resolveDirectory: ReturnType<typeof sessionDirectoryVerifier>,
 ): Promise<{
   additionalDirectories: SpaceAdditionalDirectoryBindingRecord[]
   primaryDirectory: SpacePrimaryDirectoryBindingRecord | null
 }> {
   try {
-    const resolveDirectory = async <Directory extends SpaceAdditionalDirectoryBindingRecord>(
-      directory: Directory,
-    ): Promise<Directory> => {
-      const canonicalRoot = await realpath(directory.root)
-      const metadata = await stat(canonicalRoot)
-      if (canonicalRoot !== directory.canonicalRoot || !metadata.isDirectory())
-        throw new Error('Space directory identity changed')
-      return directory
-    }
     const [primaryDirectory, additionalDirectories] = await Promise.all([
       space.primaryDirectory ? resolveDirectory(space.primaryDirectory) : null,
       Promise.all(space.additionalDirectories.map(resolveDirectory)),
     ])
     return { additionalDirectories, primaryDirectory }
   }
-  catch {
+  catch (error) {
+    if (error instanceof BuddyAgentRunError)
+      throw error
     throw new BuddyAgentRunError('DIRECTORY_NOT_AUTHORIZED')
   }
 }
@@ -254,14 +256,11 @@ function createGrantRevision(
 
 async function resolveConversationDirectories(
   directories: readonly ConversationDirectoryGrantRecord[],
+  verify: ReturnType<typeof sessionDirectoryVerifier>,
 ): Promise<ConversationDirectoryGrantRecord[]> {
   const resolved = await Promise.all(directories.map(async (directory) => {
     try {
-      const canonicalRoot = await realpath(directory.root)
-      const metadata = await stat(canonicalRoot)
-      return canonicalRoot === directory.canonicalRoot && metadata.isDirectory()
-        ? directory
-        : null
+      return await verify(directory)
     }
     catch {
       return null

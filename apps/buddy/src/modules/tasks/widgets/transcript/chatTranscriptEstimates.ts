@@ -18,10 +18,12 @@ export function readChatTranscriptEstimateLayout(element: HTMLElement, width: nu
     const value = style.getPropertyValue(property).trim()
     return (Number.parseFloat(value) || fallback) * (value.endsWith('rem') ? rem : 1)
   }
+  const fontSize = pixels('--buddy-chat-final-font-size', 14)
+  const leading = style.getPropertyValue('--buddy-chat-final-line-height').trim()
   return {
     width: Math.max(80, Math.min(width - pixels('--buddy-chat-inline-gutter', 16) * 2, pixels('--buddy-chat-reading-width', 800))),
-    fontSize: pixels('--buddy-chat-final-font-size', 14),
-    lineHeight: pixels('--buddy-chat-final-line-height', 24),
+    fontSize,
+    lineHeight: Number(leading) > 0 ? Number(leading) * fontSize : pixels('--buddy-chat-final-line-height', 24),
     codeFontSize: pixels('--buddy-chat-code-font-size', 12),
     rem,
   }

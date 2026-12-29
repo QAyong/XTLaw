@@ -630,6 +630,8 @@ export default {
   'desktop.chat.progressApproval': '有操作待批准',
   'desktop.chat.progressPreparing': '准备中',
   'desktop.chat.processToolWrite': '写入文件',
+  'desktop.chat.activityWritingFile': '正在写入文件',
+  'desktop.chat.activityEditingFile': '正在编辑文件',
   'desktop.chat.processToolScript': '运行脚本',
   'desktop.chat.progressGeneratingInput': '正在生成参数',
   'desktop.chat.progressInputReady': '待执行',

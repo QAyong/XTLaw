@@ -632,6 +632,8 @@ export default {
   'desktop.chat.progressApproval': 'Approval pending',
   'desktop.chat.progressPreparing': 'Preparing',
   'desktop.chat.processToolWrite': 'Write file',
+  'desktop.chat.activityWritingFile': 'Writing file',
+  'desktop.chat.activityEditingFile': 'Editing file',
   'desktop.chat.processToolScript': 'Run script',
   'desktop.chat.progressGeneratingInput': 'Generating arguments',
   'desktop.chat.progressInputReady': 'Ready to run',

@@ -3,10 +3,10 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import { translateBuddy } from '@/i18n/buddyI18n'
 import { summarizeChatActivity, summarizeChatActivityCounts } from './chatActivitySummary'
 import { summarizeGroup } from './chatAgentActivities'
-import { describeChatTool, isChatToolActive } from './chatToolDisplay'
+import { describeChatTool, getChatToolWaitPhase, isChatToolActive } from './chatToolDisplay'
 import { isChatToolInputPhase } from './chatToolInput'
 
-export function chatActivityHeading(group: ChatAgentActivityGroup, language: BuddyLocale) {
+export function chatActivityHeading(group: ChatAgentActivityGroup, language: BuddyLocale, compactProgress = false) {
   const { nodes, icon } = group
   if (group.reasoningCount === nodes.length) {
     const key = group.status === 'interrupted'
@@ -38,5 +38,12 @@ export function chatActivityHeading(group: ChatAgentActivityGroup, language: Bud
     target = display.fullTarget
   else if (current.invocation)
     target = current.invocation.title
-  return { label: [previous, display.label, target].filter(Boolean).join(' · '), icon }
+  let operation = display.label
+  if (compactProgress && !group.closed && isChatToolActive(current) && !getChatToolWaitPhase(current) && current.status !== 'awaiting_approval') {
+    if (current.toolName === 'write')
+      operation = translateBuddy(language, 'desktop.chat.activityWritingFile')
+    else if (current.toolName === 'edit')
+      operation = translateBuddy(language, 'desktop.chat.activityEditingFile')
+  }
+  return { label: [previous, operation, target].filter(Boolean).join(' · '), icon }
 }

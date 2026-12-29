@@ -120,6 +120,54 @@ describe('activity disclosure', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('uses a single live continuation heading from thinking through write, then folds the turn', async () => {
+    const thought: ChatAgentTurnNode = { id: 'thought', kind: 'reasoning', contentIndex: 0, messageId: 'm', text: '', status: 'running' }
+    const { root, turn } = mountTurn([thought])
+    const heading = root.querySelector<HTMLButtonElement>('.buddy-chat-activity-group__header')!
+    const footer = root.querySelector('.buddy-chat-run-activity')!
+    const assertOneHeading = () => {
+      expect(root.querySelector('.buddy-chat-agent-turn__process-toggle')).toBeNull()
+      expect(root.querySelectorAll('.buddy-chat-agent-turn__flow .buddy-chat-activity-row')).toHaveLength(1)
+      expect(root.querySelector('.buddy-chat-activity-group__header')).toBe(heading)
+      expect(root.querySelector('.buddy-chat-activity-group__content, [inert]')).toBeNull()
+      expect(root.querySelector('.buddy-chat-run-activity')).toBe(footer)
+    }
+    assertOneHeading()
+    expect(heading.textContent).toContain('正在思考')
+    const toolInput = { toolCallId: 'write', target: 'docs/report.md', argumentChars: 512 }
+    const write: ChatAgentToolNode = {
+      ...readTool('write', 'tool_input_generating'),
+      toolName: 'write',
+      presentation: { card: 'generic', description: null, argumentNames: [], output: null, truncated: false },
+    }
+    for (const phase of ['tool_input_generating', 'tool_input_ready'] as const) {
+      turn.value = { ...turn.value, nodes: [{ ...write, toolInput, status: phase }], progress: { phase, toolInput, toolName: 'write' } }
+      await nextTick()
+      assertOneHeading()
+      expect(heading.textContent?.trim()).toBe('正在写入文件 · report.md')
+      expect(footer.textContent).toContain(phase === 'tool_input_generating' ? '正在生成参数' : '待执行')
+    }
+    const presentation = { card: 'diff', operation: 'created', path: 'docs/report.md', firstChangedLine: 1, diff: '+new', description: null, output: null, truncated: false } as const
+    for (const status of ['preparing', 'running', 'completed'] as const) {
+      turn.value = { ...turn.value, progress: null, nodes: [{ ...write, status, presentation }] }
+      await nextTick()
+      assertOneHeading()
+      expect(heading.textContent?.trim()).toBe(status === 'completed' ? '创建文件 · report.md' : '正在写入文件 · report.md')
+    }
+    turn.value = { ...turn.value, status: 'completed', completedAt: '2026-09-09T00:00:10Z' }
+    await nextTick()
+    const toggle = root.querySelector<HTMLButtonElement>('.buddy-chat-agent-turn__process-toggle')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(root.querySelector('.buddy-chat-run-activity')).toBeNull()
+    toggle.click()
+    await nextTick()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(root.querySelector('.buddy-chat-activity-group__header')).toBe(heading)
+    heading.click()
+    await nextTick()
+    expect(root.querySelector('[data-tool-detail-id="write"]')).not.toBeNull()
+  })
+
   it('shows live tool progress in the collapsed group header without rendering child rows below', async () => {
     const history = readTool('prior', 'completed')
     const input: ChatAgentToolNode = {

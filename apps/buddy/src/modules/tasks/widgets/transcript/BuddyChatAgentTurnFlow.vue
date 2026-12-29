@@ -52,6 +52,10 @@ function toggleDisclosure() {
     standaloneCollapsed.value = !standaloneCollapsed.value
 }
 const rows = computed(() => rowProjector.project(props.nodes, props.completed === true || props.active === false))
+// Only a running continuation can use the activity heading as its process entry.
+const showProcessToggle = computed(() => !props.topToggle && rows.value.length > 0 && (
+  props.active !== true || effectiveCollapsed.value || !rows.value.some(row => row.kind === 'activity-group')
+))
 const summary = computed(() => props.active
   ? t('desktop.chat.processReasoningRunning')
   : props.completed && props.duration
@@ -69,7 +73,7 @@ defineExpose({ revealActivity })
 <template>
   <div v-show="!topToggle || !effectiveCollapsed" class="buddy-chat-agent-turn__flow" :class="{ 'is-top-toggle': topToggle }">
     <button
-      v-if="!topToggle && rows.length"
+      v-if="showProcessToggle"
       class="buddy-chat-agent-turn__process-toggle buddy-chat-activity-row"
       type="button"
       :aria-expanded="!effectiveCollapsed"
@@ -86,6 +90,7 @@ defineExpose({ revealActivity })
           v-if="row.kind === 'activity-group'"
           :ref="view => navigation.register(row.id, view)"
           :group="row"
+          :compact-progress="active === true"
           :language="language"
           :open-entries="openEntries"
           @toggle-entry="toggleEntry"
@@ -153,11 +158,10 @@ defineExpose({ revealActivity })
   display: grid;
   min-width: 0;
   gap: 6px;
-  padding-top: 6px;
 }
 
-.buddy-chat-agent-turn__flow.is-top-toggle .buddy-chat-agent-turn__process-content {
-  padding-top: 0;
+.buddy-chat-agent-turn__process-toggle + .buddy-chat-agent-turn__process-content {
+  padding-top: 6px;
 }
 
 .buddy-chat-agent-turn__failure-detail {

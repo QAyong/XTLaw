@@ -25,6 +25,7 @@ import { useChatTranscriptValue } from './chatTranscriptPresentation'
 
 const props = defineProps<{
   group: ChatAgentActivityGroup
+  compactProgress?: boolean
   language: BuddyLocale
   openEntries: ReadonlyMap<string, boolean>
 }>()
@@ -86,7 +87,15 @@ const layout = computed(() => expanded.value
   : { entries: [] as ReturnType<typeof presentChatActivityLayout>['entries'], compact: null })
 const showBottomCollapse = computed(() => layout.value.entries.filter(entry => entry.kind !== 'tool-details').length > 8)
 const issues = computed(() => props.group.nodes.filter(node => node.kind === 'tool' && isChatToolIssue(node)))
-const heading = computed(() => chatActivityHeading(props.group, props.language))
+// The run footer already announces transient input and execution phases.
+const showStatusText = computed(() => {
+  const node = singleTool.value
+  if (!showSingleToolStatus.value || !node)
+    return false
+  return !props.compactProgress || !!singleToolWaiting.value || node.status === 'awaiting_approval'
+    || !isChatToolActive(node) || !!node.errorCode
+})
+const heading = computed(() => chatActivityHeading(props.group, props.language, props.compactProgress))
 const headerLabel = computed(() => expanded.value && !singleNode.value
   ? summarizeChatActivityCounts(props.group, props.language, Infinity)
   : heading.value.label)
@@ -216,7 +225,7 @@ function collapseFromBottom() {
           {{ headerLabel }}
         </BuddyChatShimmerText>
         <span
-          v-if="singleTool && singleToolDisplay && showSingleToolStatus"
+          v-if="singleTool && singleToolDisplay && showStatusText"
           class="buddy-chat-activity-group__tool-status"
           :class="{ 'is-issue': singleToolIssue, 'is-failed': singleTool.status === 'failed' }"
         >

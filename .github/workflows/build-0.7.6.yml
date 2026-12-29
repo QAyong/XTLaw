@@ -1,0 +1,52 @@
+name: XTLaw 0.7.6 scheduled build
+run-name: Build XTLaw 0.7.6 for Windows, Linux and macOS
+
+on:
+  schedule:
+    # 00:00 UTC = 08:00 Asia/Shanghai. Cron has no year field.
+    - cron: '0 0 31 12 *'
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.repository == 'QAyong/XTLaw' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.validate.outputs.ready }}
+    steps:
+      - name: Limit the build to December 31, 2026 in China
+        id: date
+        run: |
+          if [ "$(TZ=Asia/Shanghai date +%F)" = '2026-12-31' ]; then
+            echo 'due=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.date.outputs.due == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the prepared sources before starting the platform builds
+        id: validate
+        if: steps.date.outputs.due == 'true'
+        run: |
+          git diff --exit-code --stat 797d73af031b4e418477adf064f1d8dc8f1f1b0c HEAD -- . ':(exclude).github/workflows/build-0.7.6.yml'
+          node packaging/release/version.mjs --check-tag xtlaw-v0.7.6
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+  packages:
+    needs: source
+    if: needs.source.outputs.ready == 'true'
+    uses: ./.github/workflows/buddy-build.yml
+    with:
+      platform: all
+      upload-artifacts: true
+
+  macos:
+    needs: source
+    if: needs.source.outputs.ready == 'true'
+    uses: ./.github/workflows/macos-verify.yml
+    with:
+      signing: ad-hoc

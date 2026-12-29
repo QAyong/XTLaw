@@ -68,6 +68,7 @@ const moduleAliases: Partial<Record<BuiltinSettingsCategory, readonly string[]>>
   prompts: ['prompt'],
   web: ['web search', '网页搜索', '联网搜索'],
   storage: ['data directory', '数据目录', 'backup', '备份'],
+  proxy: ['网络代理', 'network proxy', '镜像', 'mirror', 'mirrors'],
 }
 
 // Bridges Chinese and English queries for plugin strings that only carry one locale.

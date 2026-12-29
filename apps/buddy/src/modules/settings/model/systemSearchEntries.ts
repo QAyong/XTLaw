@@ -207,14 +207,14 @@ export const systemSearchEntries = [
     target: 'proxy.downloadsEnabled',
     title: 'desktop.settings.downloads.enabled',
     description: 'desktop.settings.downloads.description',
-    aliases: ['下载加速', 'GitHub 加速', '镜像加速', '启用镜像', 'download proxy', 'github mirror'],
+    aliases: ['下载代理', '启用下载代理', '下载加速', 'GitHub 加速', '镜像加速', '启用镜像', 'mirror acceleration', 'enable mirror', 'download proxy', 'download proxies', 'enable download proxies', 'github mirror'],
   },
   {
     category: 'proxy',
     target: 'proxy.downloadProxies',
     title: 'desktop.settings.downloads.title',
     description: 'desktop.settings.downloads.orderHelp',
-    aliases: ['下载代理列表', '添加下载代理', '代理优先级', '镜像列表', 'ghfast', 'download proxy list', 'add proxy', 'mirror priority'],
+    aliases: ['下载代理', '下载代理列表', '添加下载代理', '代理优先级', '镜像列表', '添加镜像', '编辑镜像', '删除镜像', '镜像优先级', 'ghfast', 'download mirror', 'download mirrors', 'mirror list', 'add mirror', 'download proxy list', 'add proxy', 'mirror priority'],
   },
   // logs
   {

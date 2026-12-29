@@ -76,6 +76,7 @@ export interface ExtensionCatalogSnapshot {
   plugins: ExtensionCatalogListing[]
   /** Packs whose file could be read; unreadable ones are dropped and a missing file means no packs, never an error. */
   packs: ExtensionCatalogPack[]
+  packsStale?: boolean
   invalidEntries: number
   cachedAt: string | null
   stale: boolean

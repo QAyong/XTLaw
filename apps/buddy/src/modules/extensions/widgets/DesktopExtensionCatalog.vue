@@ -7,6 +7,9 @@ import { resolvePack } from '@buddy-shared/extensions/extensionPacks'
 import { NAlert, NButton, NEmpty, NInput, NSelect, NSpin, NTag } from 'naive-ui'
 import { gt } from 'semver'
 import { computed, onMounted, shallowRef } from 'vue'
+import { useRouter } from 'vue-router'
+import { useSettingsContext } from '@/modules/settings'
+import { desktopRouteLocations } from '@/shared/navigation/desktopRoutes'
 import { useExtensionContext } from '../extensionContext'
 import { extensionLabels } from '../extensionLabels'
 import DesktopExtensionCatalogCard from './DesktopExtensionCatalogCard.vue'
@@ -55,7 +58,35 @@ const plugins = computed(() => (props.snapshot?.plugins ?? []).filter((item) => 
   const needsSetup = !!installed?.manifest.contributes.mcpConnectors.some(connector => connectorSetupState(connector, capabilityStatus?.connectors.value.find(record => record.id === connector.id)) === 'needs-setup')
   return { ...item, installed, installedVersion: version, needsSetup, available: !version || gt(item.manifest.version, version) }
 }))
-const initialLoading = computed(() => props.loading && !props.snapshot?.plugins.length && !props.snapshot?.packs?.length)
+const initialLoading = computed(() => props.loading && !props.snapshot)
+const { applicationSettings } = useSettingsContext()
+const router = useRouter()
+const downloads = computed(() => applicationSettings.config.value?.downloads)
+const mirrorsEnabled = computed(() => downloads.value?.enabled ?? true)
+const canEnableMirrors = computed(() => !mirrorsEnabled.value && (downloads.value?.proxies.some(proxy => proxy.enabled) ?? false))
+const hasCache = computed(() => props.snapshot?.cachedAt != null)
+const noCacheFailure = computed(() => (props.error || !!props.snapshot?.error) && !hasCache.value)
+const refreshWarning = computed(() => hasCache.value && !!props.snapshot?.stale && (!!props.snapshot?.error || props.error))
+const enablingMirrors = shallowRef(false)
+const enableMirrorsFailed = shallowRef(false)
+async function enableMirrorsAndRetry() {
+  if (enablingMirrors.value)
+    return
+  enablingMirrors.value = true
+  enableMirrorsFailed.value = false
+  try {
+    if (await applicationSettings.updateSettings({ downloads: { enabled: true } }))
+      emit('refresh')
+    else
+      enableMirrorsFailed.value = true
+  }
+  finally {
+    enablingMirrors.value = false
+  }
+}
+function openNetworkSettings() {
+  void router.push({ ...desktopRouteLocations.settings('proxy'), query: { target: 'proxy.downloadsEnabled' } })
+}
 onMounted(() => void capabilityStatus?.loadConnectors())
 </script>
 
@@ -70,15 +101,39 @@ onMounted(() => void capabilityStatus?.loadConnectors())
         {{ en ? 'Refresh' : '刷新' }}
       </NButton>
     </div>
-    <NAlert v-if="error" type="warning" :title="en ? 'Could not refresh the market' : '暂时无法刷新市场'">
-      {{ snapshot?.plugins.length ? (en ? 'Showing the last saved catalog.' : '正在显示上次缓存的插件目录。') : (en ? 'Try again later, or install a local package.' : '请稍后重试，也可以先安装本地插件包。') }}
+    <NAlert v-if="noCacheFailure" type="warning" :title="labels.catalogLoadFailed" data-testid="catalog-load-error">
+      <div class="extension-catalog__notice">
+        <p>{{ mirrorsEnabled ? labels.catalogLoadFailedHint : labels.catalogLoadFailedMirrorsOffHint }}</p>
+        <div class="extension-catalog__actions">
+          <NButton size="small" :type="canEnableMirrors ? 'default' : 'primary'" :loading="loading" data-testid="catalog-retry" @click="emit('refresh')">
+            {{ labels.catalogRetry }}
+          </NButton>
+          <NButton v-if="canEnableMirrors" size="small" type="primary" :loading="enablingMirrors" data-testid="catalog-enable-mirrors" @click="enableMirrorsAndRetry">
+            {{ labels.enableMirrorsRetry }}
+          </NButton>
+          <NButton size="small" data-testid="catalog-network-settings" @click="openNetworkSettings">
+            {{ labels.networkSettings }}
+          </NButton>
+        </div>
+        <p v-if="enableMirrorsFailed" class="text-danger" role="alert">
+          {{ labels.enableMirrorsFailed }}
+        </p>
+      </div>
+    </NAlert>
+    <NAlert v-if="refreshWarning" type="warning" data-testid="catalog-refresh-warning">
+      {{ labels.catalogRefreshFailedHint }}
+    </NAlert>
+    <NAlert v-if="snapshot?.packsStale" type="warning" data-testid="catalog-packs-warning">
+      {{ labels.packsRefreshFailedHint }}
     </NAlert>
     <NAlert v-if="snapshot?.invalidEntries" type="warning">
       {{ en ? 'Some plugin information could not be read. Other plugins remain available.' : '部分插件信息无法读取，其他插件仍可正常使用。' }}
     </NAlert>
     <NSpin :show="initialLoading">
-      <div v-if="initialLoading" class="extension-catalog__loading" data-testid="catalog-loading" />
-      <NEmpty v-else-if="!plugins.length && !packs.length" class="extension-catalog__empty" :description="en ? 'Nothing to display' : '暂无可展示的内容'" />
+      <div v-if="initialLoading" class="extension-catalog__loading" data-testid="catalog-loading" role="status">
+        {{ labels.catalogLoading }}
+      </div>
+      <NEmpty v-else-if="!plugins.length && !packs.length && !noCacheFailure" class="extension-catalog__empty" :description="en ? 'Nothing to display' : '暂无可展示的内容'" />
       <template v-else>
         <section v-if="packs.length" class="extension-catalog__shelf" data-testid="catalog-packs">
           <header class="extension-catalog__heading">
@@ -125,7 +180,10 @@ onMounted(() => void capabilityStatus?.loadConnectors())
 .extension-catalog { display: grid; gap: 18px; }
 .extension-catalog__search { display: flex; gap: 10px; align-items: center; }
 .extension-catalog__search :deep(.n-select) { width: 130px; flex: none; }
-.extension-catalog__loading { min-height: 240px; }
+.extension-catalog__loading { min-height: 240px; padding-top: 140px; box-sizing: border-box; text-align: center; color: var(--buddy-text-secondary); font-size: 13px; }
+.extension-catalog__notice { display: grid; gap: 10px; }
+.extension-catalog__notice p { margin: 0; }
+.extension-catalog__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .extension-catalog__empty { padding: 100px 0; }
 .extension-catalog__shelf { display: grid; gap: 12px; }
 .extension-catalog__shelf + .extension-catalog__shelf { margin-top: 28px; }

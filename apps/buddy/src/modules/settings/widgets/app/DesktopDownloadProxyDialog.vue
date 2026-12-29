@@ -43,6 +43,9 @@ function submit() {
         <small :id="`${id}-url-help`" class="text-xs leading-relaxed text-muted">{{ t('desktop.settings.downloads.urlHelp') }}</small>
         <small v-if="invalidUrl" class="text-danger" role="alert">{{ t('desktop.settings.downloads.invalidUrl') }}</small>
       </div>
+      <p class="m-0 text-[0.75rem] leading-relaxed text-muted" data-testid="mirror-dialog-trust-notice">
+        {{ t('desktop.settings.downloads.trustNotice') }}
+      </p>
       <div class="mt-2 flex justify-end gap-2">
         <NButton :disabled="pending" @click="emit('close')">
           {{ t('desktop.settings.downloads.cancel') }}

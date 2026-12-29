@@ -91,6 +91,11 @@ describe('settings registry', () => {
       expect(route.meta.settingsModule).toBe(module.id)
       expect(settingsText(module.description, 'en-US')).not.toContain('desktop.')
     }
+    const proxyModule = registry.modules.find(module => module.id === 'settings.proxy')!
+    expect(settingsText(proxyModule.title, 'zh-CN')).toBe('网络设置')
+    expect(settingsText(proxyModule.description, 'zh-CN')).toBe('设置应用连接方式和镜像加速。')
+    expect(settingsText(proxyModule.title, 'en-US')).toBe('Network settings')
+    expect(settingsText(proxyModule.description, 'en-US')).toBe('Configure app connection mode and mirror acceleration.')
     for (const [group, module] of Object.entries(publicSettingsGroups))
       expect(registry.modules.find(entry => entry.id === module)!.groups.some(entry => entry.id === group)).toBe(true)
     expect(router.resolve('/settings/models/example').meta.settingsModule).toBe('settings.models')

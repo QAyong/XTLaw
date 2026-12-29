@@ -118,6 +118,16 @@ const zh = {
   packShelf: '能力包',
   packShelfHint: '按场景配好的一组内容，缺哪项装哪项。',
   allItems: '全部内容',
+  catalogLoading: '正在加载市场内容…',
+  catalogLoadFailed: '暂时无法加载市场',
+  catalogLoadFailedHint: '请检查网络连接，或尝试更换镜像后重试。',
+  catalogLoadFailedMirrorsOffHint: '当前未启用镜像加速，开启后可尝试通过镜像站获取市场内容。',
+  catalogRetry: '重试',
+  enableMirrorsRetry: '开启镜像加速并重试',
+  enableMirrorsFailed: '未能开启镜像，请前往网络设置手动开启。',
+  networkSettings: '网络设置',
+  catalogRefreshFailedHint: '暂时无法刷新市场，当前显示上次加载的内容。',
+  packsRefreshFailedHint: '能力包列表暂时无法刷新，不影响插件浏览与安装。',
 }
 const en: typeof zh = {
   title: 'Market',
@@ -236,6 +246,16 @@ const en: typeof zh = {
   packShelf: 'Packs',
   packShelfHint: 'Sets arranged by scenario. Only what is missing gets installed.',
   allItems: 'All items',
+  catalogLoading: 'Loading market content…',
+  catalogLoadFailed: 'Market is unavailable right now',
+  catalogLoadFailedHint: 'Check your network connection, or try a different mirror and retry.',
+  catalogLoadFailedMirrorsOffHint: 'Mirror acceleration is off. Turn it on to try fetching market content through a mirror site.',
+  catalogRetry: 'Retry',
+  enableMirrorsRetry: 'Turn on mirror acceleration and retry',
+  enableMirrorsFailed: 'Could not turn on mirrors. Enable them in network settings.',
+  networkSettings: 'Network settings',
+  catalogRefreshFailedHint: 'Could not refresh the market. Showing the last loaded content.',
+  packsRefreshFailedHint: 'Packs could not be refreshed. Browsing and installing plugins is unaffected.',
 }
 export function extensionLabels(language: string) {
   return language === 'en-US' ? en : zh

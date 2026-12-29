@@ -117,6 +117,18 @@ it('filters an existing water reminder cache before displaying it', async () => 
   expect(requests()).toBe(0)
 })
 
+it('returns an expired snapshot before network access and keeps it if the refresh fails', async () => {
+  const { service, store, catalog, value, offline, requests } = await fixture()
+  const cachedAt = new Date(0).toISOString()
+  await writeFile(join(store.root, 'catalog.json'), JSON.stringify({ cachedAt, catalog }))
+  offline()
+  expect(await service.list()).toMatchObject({ stale: true, error: null, cachedAt, plugins: [{ manifest: { id: value.id } }] })
+  expect(requests()).toBe(0)
+  expect(await service.list(true)).toMatchObject({ stale: true, error: 'EXTENSION_CATALOG_UNAVAILABLE', cachedAt })
+  expect(requests()).toBeGreaterThan(0)
+  expect(JSON.parse(await readFile(join(store.root, 'catalog.json'), 'utf8')).cachedAt).toBe(cachedAt)
+})
+
 it('rejects direct catalog downloads of the water reminder without making network requests', async () => {
   const { service, value, requests } = await fixture()
   await expect(service.download('lexora.water-reminder', value.version, new AbortController().signal)).rejects.toThrow('EXTENSION_CATALOG_ENTRY_UNAVAILABLE')
@@ -140,7 +152,7 @@ it('reads packs from their own file and keeps the saved ones when the file canno
   })
   expect(await service.list()).toMatchObject({ error: null, packs: [{ id: 'office', name: 'Office', source: 'official', includes: ['tests.docx'] }] })
   status = 404
-  expect(await service.list(true)).toMatchObject({ stale: false, error: null, packs: [{ id: 'office' }] })
+  expect(await service.list(true)).toMatchObject({ stale: false, error: null, packsStale: true, packs: [{ id: 'office' }] })
   const restarted = new ExtensionCatalogService(store.root, store.appVersion, async () => {
     throw new Error('Offline')
   })

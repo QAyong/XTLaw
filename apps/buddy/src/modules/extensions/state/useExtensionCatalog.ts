@@ -15,14 +15,25 @@ export function useExtensionCatalog(api: Pick<ExtensionApi, 'catalog'>) {
     error.value = false
     try {
       const next = await api.catalog(force)
-      if (!disposed && revision === current) {
-        snapshot.value = next
-        error.value = !!next.error
+      if (disposed || revision !== current)
+        return
+      snapshot.value = next
+      error.value = !!next.error
+      // catalog(false) returns an expired cache right away (stale without error); keep showing it and refresh in the background.
+      if (!force && next.stale && !next.error) {
+        const refreshed = await api.catalog(true)
+        if (disposed || revision !== current)
+          return
+        snapshot.value = refreshed
+        error.value = !!refreshed.error
       }
     }
     catch {
-      if (!disposed && revision === current)
+      if (!disposed && revision === current) {
         error.value = true
+        if (snapshot.value)
+          snapshot.value = { ...snapshot.value, stale: true, error: snapshot.value.error ?? 'EXTENSION_CATALOG_UNAVAILABLE' }
+      }
     }
     finally {
       if (!disposed && revision === current)

@@ -9,9 +9,10 @@ import { EXTENSION_CATALOG_URL, extensionCatalogEntrySchema, extensionCatalogLis
 import { ExtensionCompatibilityError, extensionCompatibilityIssue } from '../../shared/extensions/extensionCompatibility'
 import { downloadRoutes } from '../../shared/network/downloadMirrors'
 import { downloadBytes, DownloadRouteError } from '../network/downloadBytes'
-import { publicWebUrl, readResponseBytes } from '../network/publicWebTransport'
+import { publicWebUrl } from '../network/publicWebTransport'
 import { catalogEntrySource } from './BundledExtensionCatalog'
 import { readExtensionJson, sha256, writeExtensionJson } from './extensionFiles'
+import { fetchMarketFile } from './marketFetch'
 
 const cacheSchema = z.object({ cachedAt: z.string(), catalog: extensionCatalogSchema }).strict()
 const packsCacheSchema = z.object({ cachedAt: z.string(), packs: z.array(z.unknown()).max(200) }).strict()
@@ -47,6 +48,7 @@ export class ExtensionCatalogService {
   #loadingBundles: Promise<void> | undefined
   #cache: z.infer<typeof cacheSchema> | null = null
   #packs: ExtensionCatalogPack[] = []
+  #packsStale = false
   #loading: Promise<void> | null = null
   #refreshing: Promise<ExtensionCatalogSnapshot> | null = null
   readonly #abort = new AbortController()
@@ -82,8 +84,10 @@ export class ExtensionCatalogService {
         this.#packs = validPacks(packsCacheSchema.parse(raw).packs)
       }).catch(() => {}),
     ]).then(() => {}))
-    if (!refresh && this.#cache && Date.now() - Date.parse(this.#cache.cachedAt) < 3600000)
-      return this.#snapshot(false, null)
+    if (!refresh && this.#cache) {
+      const age = Date.now() - Date.parse(this.#cache.cachedAt)
+      return this.#snapshot(!Number.isFinite(age) || age >= 3600000, null)
+    }
     return this.#refreshing ??= this.#refresh().finally(() => {
       this.#refreshing = null
     })
@@ -92,7 +96,9 @@ export class ExtensionCatalogService {
   async download(id: string, version: string, signal: AbortSignal): Promise<{ entry: ExtensionCatalogEntry, bytes: Uint8Array }> {
     if (excludedCatalogIds.has(id))
       throw new Error('EXTENSION_CATALOG_ENTRY_UNAVAILABLE')
-    await this.list()
+    const current = await this.list()
+    if (current.stale && !current.error)
+      await this.list(true)
     const owned = this.#bundledEntries.filter(item => item.manifest.id === id)
     let entry: ExtensionCatalogEntry
     let bytes: Uint8Array
@@ -123,7 +129,7 @@ export class ExtensionCatalogService {
       if (!parsed.success || !('url' in parsed.data.artifact))
         throw new Error('EXTENSION_MANIFEST_INVALID')
       entry = parsed.data
-      // The size and sha256 come from the catalog fetched straight from GitHub, so a mirror only carries bytes: a package it alters fails the check and the next route is tried.
+      // Integrity metadata comes from the origin or a publisher-signed catalog, independently of package mirrors.
       bytes = await this.#downloadVerified(entry, signal)
     }
     if (bytes.byteLength !== entry.artifact.size || sha256(bytes) !== entry.artifact.sha256)
@@ -139,29 +145,30 @@ export class ExtensionCatalogService {
     try {
       if (!this.#catalogUrl)
         throw new Error('EXTENSION_CATALOG_UNAVAILABLE')
-      const bytes = await this.#fetch(this.#catalogUrl, 2 * 1024 * 1024, this.#abort.signal)
-      const catalog = filterCatalog(extensionCatalogSchema.parse(JSON.parse(new TextDecoder().decode(bytes))))
+      const settings = this.#getDownloadSettings?.()
+      const signal = AbortSignal.any([this.#abort.signal, AbortSignal.timeout(20_000)])
+      const [catalog, packs] = await Promise.all([
+        fetchMarketFile(this.#get, this.#catalogUrl, settings, signal, json => filterCatalog(extensionCatalogSchema.parse(json))),
+        fetchMarketFile(this.#get, extensionPacksUrl(this.#catalogUrl), settings, signal, json => validPacks(extensionPacksSchema.parse(json).packs)).catch(() => null),
+      ])
+      this.#abort.signal.throwIfAborted()
       const next = { catalog, cachedAt: new Date().toISOString() }
       await writeExtensionJson(this.#path, next, () => this.#abort.signal.throwIfAborted())
       this.#cache = next
-      await this.#refreshPacks(this.#catalogUrl)
+      this.#packsStale = true
+      if (packs) {
+        try {
+          await writeExtensionJson(this.#packsPath, { cachedAt: next.cachedAt, packs }, () => this.#abort.signal.throwIfAborted())
+          this.#packs = packs
+          this.#packsStale = false
+        }
+        catch { /* Keep the previous optional shelf if saving it failed. */ }
+      }
       return this.#snapshot(false, null)
     }
     catch {
       return this.#snapshot(true, 'EXTENSION_CATALOG_UNAVAILABLE')
     }
-  }
-
-  // Packs are an optional shelf on top of the catalog: a missing or unreadable file keeps what was saved and never fails the refresh.
-  async #refreshPacks(catalogUrl: string): Promise<void> {
-    try {
-      const bytes = await this.#fetch(extensionPacksUrl(catalogUrl), 1024 * 1024, this.#abort.signal)
-      const parsed = extensionPacksSchema.parse(JSON.parse(new TextDecoder().decode(bytes)))
-      const packs = validPacks(parsed.packs)
-      await writeExtensionJson(this.#packsPath, { cachedAt: new Date().toISOString(), packs }, () => this.#abort.signal.throwIfAborted())
-      this.#packs = packs
-    }
-    catch {}
   }
 
   #snapshot(stale: boolean, error: string | null): ExtensionCatalogSnapshot {
@@ -185,7 +192,7 @@ export class ExtensionCatalogService {
       if (!previous)
         selected.set(entry.manifest.id, { ...entry, compatible, incompatibility })
     }
-    return { plugins: [...selected.values()], packs: this.#catalogUrl === null ? [] : this.#packs, invalidEntries, cachedAt: this.#catalogUrl === null ? null : this.#cache?.cachedAt ?? null, stale, error }
+    return { plugins: [...selected.values()], ...(this.#packsStale && { packsStale: true }), packs: this.#catalogUrl === null ? [] : this.#packs, invalidEntries, cachedAt: this.#catalogUrl === null ? null : this.#cache?.cachedAt ?? null, stale, error }
   }
 
   async #downloadVerified(entry: ExtensionCatalogEntry, signal: AbortSignal): Promise<Uint8Array> {
@@ -229,30 +236,5 @@ export class ExtensionCatalogService {
       }
     }
     throw failure
-  }
-
-  async #fetch(raw: string, limit: number, signal: AbortSignal): Promise<Uint8Array> {
-    let url = raw
-    const bounded = AbortSignal.any([signal, this.#abort.signal, AbortSignal.timeout(30000)])
-    for (let redirects = 0; redirects < 5; redirects++) {
-      const parsed = publicWebUrl(url)
-      if (parsed.protocol !== 'https:')
-        throw new Error('EXTENSION_DOWNLOAD_URL_DENIED')
-      const response = await this.#get(parsed.href, { signal: bounded })
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        await response.body?.cancel()
-        const location = response.headers.get('location')
-        if (!location)
-          break
-        url = new URL(location, parsed).href
-        continue
-      }
-      if (!response.ok) {
-        await response.body?.cancel()
-        throw new Error('EXTENSION_DOWNLOAD_FAILED')
-      }
-      return readResponseBytes(response, limit)
-    }
-    throw new Error('EXTENSION_DOWNLOAD_FAILED')
   }
 }

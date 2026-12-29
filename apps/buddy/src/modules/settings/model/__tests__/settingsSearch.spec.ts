@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { builtinSettings } from '../builtinSettings'
 import { SettingsRegistry } from '../settingsRegistry'
 import { searchSettings } from '../settingsSearch'
+import { systemSearchEntries } from '../systemSearchEntries'
 
 const entryMockState = vi.hoisted(() => ({ override: undefined as readonly unknown[] | undefined }))
 
@@ -212,7 +213,7 @@ describe('settings search', () => {
       target: 'proxy-manual-address',
     })
     expect(aliasHit).not.toHaveProperty('groupId')
-    expect(aliasHit?.path).toBe('系统 › 网络代理')
+    expect(aliasHit?.path).toBe('系统 › 网络设置')
 
     const optionEn = searchSettings(modules, 'en-US', 'Direct').find(entry => entry.target === 'proxy-manual-address')
     expect(optionEn?.title).toBe('Proxy address')
@@ -287,6 +288,39 @@ describe('settings search', () => {
     }
   })
 
+  it('keeps proxy.downloadsEnabled and legacy download-proxy search terms on mirror acceleration', () => {
+    entryMockState.override = systemSearchEntries
+    try {
+      const modules = createModules()
+      const enabledHits = searchSettings(modules, 'zh-CN', '启用镜像加速')
+      expect(enabledHits[0]).toMatchObject({
+        title: '启用镜像加速',
+        target: 'proxy.downloadsEnabled',
+        module: expect.objectContaining({ id: 'settings.proxy' }),
+      })
+      expect(searchSettings(modules, 'en-US', 'Enable mirror acceleration')[0]).toMatchObject({
+        title: 'Enable mirror acceleration',
+        target: 'proxy.downloadsEnabled',
+      })
+      expect(searchSettings(modules, 'zh-CN', '镜像加速').some(entry => entry.module.id === 'settings.proxy')).toBe(true)
+      expect(searchSettings(modules, 'zh-CN', '添加镜像').some(entry => entry.target === 'proxy.downloadProxies')).toBe(true)
+
+      for (const query of ['下载代理', '启用下载代理', '下载加速', 'GitHub 加速', 'download proxy', 'download proxies']) {
+        expect(searchSettings(modules, 'zh-CN', query).some(entry => entry.target === 'proxy.downloadsEnabled'), query).toBe(true)
+      }
+      for (const query of ['下载代理列表', '添加下载代理', '代理优先级', 'download proxy list', 'add proxy']) {
+        expect(searchSettings(modules, 'zh-CN', query).some(entry => entry.target === 'proxy.downloadProxies'), query).toBe(true)
+      }
+
+      // App connection and system proxy search entries stay intact.
+      expect(searchSettings(modules, 'zh-CN', '系统代理').some(entry => entry.target === 'proxy.mode')).toBe(true)
+      expect(searchSettings(modules, 'zh-CN', '代理服务器').some(entry => entry.target === 'proxy.server')).toBe(true)
+    }
+    finally {
+      entryMockState.override = undefined
+    }
+  })
+
   it('never indexes plugin defaults or raw option values', () => {
     const modules = createModules()
     expect(searchSettings(modules, 'zh-CN', 'sk-private-default-98765')).toEqual([])
@@ -303,9 +337,13 @@ describe('settings search', () => {
     expect(searchSettings(modules, 'zh-CN', '最小化 触发符').some(entry => entry.target === 'settings.general.minimizeToTrayOnClose')).toBe(false)
 
     // Exact module title beats results that merely mention the phrase in options/descriptions.
-    const exactTitle = searchSettings(modules, 'zh-CN', '网络代理')
+    const exactTitle = searchSettings(modules, 'zh-CN', '网络设置')
     expect(exactTitle[0]?.module.id).toBe('settings.proxy')
-    expect(exactTitle[0]?.title).toBe('网络代理')
+    expect(exactTitle[0]?.title).toBe('网络设置')
+
+    // Legacy module titles still land on the renamed network settings module.
+    expect(searchSettings(modules, 'zh-CN', '网络代理')[0]?.module.id).toBe('settings.proxy')
+    expect(searchSettings(modules, 'en-US', 'Network proxy')[0]?.module.id).toBe('settings.proxy')
 
     // Curated alias for a settingsSearchEntries item outranks incidental text matches.
     const aliasFirst = searchSettings(modules, 'zh-CN', 'socks5')

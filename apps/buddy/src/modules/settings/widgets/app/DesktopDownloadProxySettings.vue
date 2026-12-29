@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DownloadProxy, DownloadSettings } from '@buddy-shared/network/downloadSettings'
 import type { ApplicationSettingsProps } from './typing'
+import type { BuddyI18nKey } from '@/i18n/buddyI18n'
 import { downloadSettingsSchema } from '@buddy-shared/network/downloadSettings'
 import { Add20Regular } from '@vicons/fluent'
 import { NButton, NSwitch, useMessage } from 'naive-ui'
@@ -21,6 +22,16 @@ const { pending: pendingFields, save: updateSetting } = useSettingMutation<'down
   () => message.error(t('desktop.settings.saveFailed')),
 )
 const pending = computed(() => pendingFields.value.has('downloads'))
+const statusHintKey = computed<BuddyI18nKey>(() => {
+  const downloads = props.config?.downloads
+  if (!downloads || !downloads.enabled)
+    return 'desktop.settings.downloads.pausedHelp'
+  if (downloads.proxies.length === 0)
+    return 'desktop.settings.downloads.emptyHelp'
+  if (!downloads.proxies.some(proxy => proxy.enabled))
+    return 'desktop.settings.downloads.allDisabledHelp'
+  return 'desktop.settings.downloads.orderHelp'
+})
 const editing = shallowRef<DownloadProxy | null>(null)
 const isNew = shallowRef(false)
 
@@ -93,9 +104,14 @@ function move(index: number, direction: -1 | 1) {
         {{ t('desktop.settings.downloads.empty') }}
       </p>
     </DesktopSettingsGroup>
-    <p class="m-0 text-[0.7rem] leading-relaxed text-muted" role="status">
-      {{ t(config.downloads.enabled ? 'desktop.settings.downloads.orderHelp' : 'desktop.settings.downloads.pausedHelp') }}
-    </p>
+    <div class="grid gap-1">
+      <p class="m-0 text-[0.7rem] leading-relaxed text-muted" role="status" data-testid="mirror-status-hint">
+        {{ t(statusHintKey) }}
+      </p>
+      <p class="m-0 text-[0.7rem] leading-relaxed text-muted" data-testid="mirror-trust-notice">
+        {{ t('desktop.settings.downloads.trustNotice') }}
+      </p>
+    </div>
     <DesktopDownloadProxyDialog v-if="editing" :proxy="editing" :is-new="isNew" :language="language" :pending="pending" @save="submit" @close="editing = null" />
   </section>
 </template>

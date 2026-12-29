@@ -43,6 +43,9 @@ export function useContextPanelTabs(options: {
   function selectionFor(scope: ContextPanelScope, mode = options.mode.value) {
     return contextPanelSelectionScope(mode, scope, options.scopeSpaceIds.value)
   }
+  function resolveScope(scope: ContextPanelScope) {
+    return discardedScopes.has(scope) ? null : scope
+  }
   function adoptDraft(draftId: string, conversationId: string) {
     const draftScope: ContextPanelScope = `draft:${draftId}`
     const destination = taskContextPanelScope(conversationId)
@@ -268,5 +271,5 @@ export function useContextPanelTabs(options: {
     }
   }
 
-  return { place, acceptsSlot: slots.acceptsSlot, originOf: slots.originOf, openEmptyGroup: slots.openEmptyGroup, closeEmptyGroup, groupOf, groupTabs, groupActiveTab, groupIds, focusGroup: (id: string) => focusedGroup.value = id, focusedTab: computed(() => groupActiveTab(focusedGroup.value)), restoreGroups, snapshot, restoreSelections, restoreOpenStates, getOpen, setOpen, activeTab: readonly(activeTab), tabs: readonly(tabs), resources: readonly(resources), scope: readonly(scope), selectionScope: readonly(selectionScope), select, put, insertAfter, close, setPinned, move, update, retain, discard, discardDraft, adoptDraft }
+  return { place, resolveScope, acceptsSlot: slots.acceptsSlot, originOf: slots.originOf, openEmptyGroup: slots.openEmptyGroup, closeEmptyGroup, groupOf, groupTabs, groupActiveTab, groupIds, focusGroup: (id: string) => focusedGroup.value = id, focusedTab: computed(() => groupActiveTab(focusedGroup.value)), restoreGroups, snapshot, restoreSelections, restoreOpenStates, getOpen, setOpen, activeTab: readonly(activeTab), tabs: readonly(tabs), resources: readonly(resources), scope: readonly(scope), selectionScope: readonly(selectionScope), select, put, insertAfter, close, setPinned, move, update, retain, discard, discardDraft, adoptDraft }
 }

@@ -521,6 +521,7 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     fileSpaces: readonly(fileSpaces),
     canAddChanges: readonly(canAddChanges),
     scope: store.scope,
+    resolveScope: store.resolveScope,
     replaceTerminal(id: string, tab: TaskTerminalContextTab) {
       const source = store.resources.value.find(item => item.id === id)
       if (source?.kind !== 'terminal' || source.scope !== tab.scope)

@@ -38,12 +38,9 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
   const detailReads = new Map<string, Promise<void>>()
   let nextDetailRead = Promise.resolve()
   const isLoadingOlderMessages = shallowRef(false)
-  const settledScopeKey = shallowRef<string | null>(null)
-  const scopeKey = computed(() => options.activeConversationId.value && options.activeBranchId.value
-    ? `${options.activeConversationId.value}:${options.activeBranchId.value}`
-    : null)
-  const isLoadingConversation = computed(() => options.activeConversationId.value !== null
-    && (scopeKey.value === null || settledScopeKey.value !== scopeKey.value))
+  const firstPage = shallowRef<'loading' | 'ready' | 'failed'>('loading')
+  const isLoadingConversation = computed(() => options.activeConversationId.value !== null && firstPage.value === 'loading')
+  const conversationLoadFailed = computed(() => options.activeConversationId.value !== null && firstPage.value === 'failed')
   let loadedBranchId: string | null = null
   let loadedConversationId: string | null = null
   let generation = 0
@@ -56,7 +53,10 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
 
   const stopScopeWatch = watch(
     [options.activeConversationId, options.activeBranchId],
-    invalidatePendingWork,
+    () => {
+      invalidatePendingWork()
+      firstPage.value = 'loading'
+    },
     { flush: 'sync' },
   )
   onScopeDispose(dispose, true)
@@ -81,7 +81,7 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
     if (loadedConversationId === conversationId && loadedBranchId === branchId)
       return
     invalidatePendingWork()
-    settledScopeKey.value = null
+    firstPage.value = 'loading'
     projection.clear()
     loadedConversationId = conversationId
     loadedBranchId = branchId
@@ -101,6 +101,8 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
       refreshFlight.dirty = true
       return waitForEvents ? refreshFlight.promise : waitForSnapshot(refreshFlight)
     }
+    if (firstPage.value === 'failed')
+      firstPage.value = 'loading'
     const flight: RefreshFlight = {
       dirty: false,
       snapshot: Promise.withResolvers<void | { error: unknown }>(),
@@ -215,15 +217,26 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
       if (isCurrent(request)) {
         projection.applySnapshot(page, approvals)
         flight.snapshot.resolve()
-        await loadEventWindows(page, request)
-        if (isCurrent(request))
-          settledScopeKey.value = `${request.conversationId}:${request.branchId}`
+        try {
+          await loadEventWindows(page, request)
+        }
+        catch (error) {
+          if (isCurrent(request))
+            (options.onEventLoadError ?? options.onError)(error)
+        }
+        finally {
+          if (isCurrent(request))
+            firstPage.value = 'ready'
+        }
       }
     }
     catch (error) {
       if (isCurrent(request)) {
         flight.snapshot.resolve({ error })
-        options.onError(error)
+        if (firstPage.value === 'ready')
+          options.onError(error)
+        else
+          firstPage.value = 'failed'
       }
     }
     finally {
@@ -422,7 +435,7 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
     projection.upsertRuns([turn.run])
     if (turn.userMessage)
       projection.upsertMessage(turn.userMessage)
-    settledScopeKey.value = `${turn.conversationId}:${turn.branchId}`
+    firstPage.value = 'ready'
     scheduleRefresh()
   }
 
@@ -435,7 +448,7 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
       projection.upsertMessage(turn.userMessage)
     loadedConversationId = turn.conversationId
     loadedBranchId = turn.branchId
-    settledScopeKey.value = `${turn.conversationId}:${turn.branchId}`
+    firstPage.value = 'ready'
     scheduleRefresh()
   }
 
@@ -455,7 +468,7 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
     invalidatePendingWork()
     loadedConversationId = null
     loadedBranchId = null
-    settledScopeKey.value = null
+    firstPage.value = 'loading'
     projection.clear()
   }
 
@@ -501,6 +514,7 @@ export function useChatRunSync(options: ChatRunSyncOptions): ChatRunSync {
     handleRunEvent,
     isLoadingOlderMessages,
     isLoadingConversation,
+    conversationLoadFailed,
     loadActivityDetail,
     loadOlderMessages,
     loadNewerMessages,

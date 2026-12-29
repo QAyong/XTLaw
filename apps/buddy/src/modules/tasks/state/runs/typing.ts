@@ -15,6 +15,7 @@ export interface ChatRunSyncOptions {
     conversations: Pick<LocalChatApi['conversations'], 'listTimeline' | 'readEventPage'>
   }
   onError: (error: unknown) => void
+  onEventLoadError?: (error: unknown) => void
 }
 
 export interface ChatRunProjectionState {
@@ -36,6 +37,7 @@ export interface ChatRunSync extends ChatRunProjectionState {
   cancelRunPresentation: (runId: string) => void
   restoreRunPresentation: (runId: string) => void
   isLoadingConversation: Readonly<Ref<boolean>>
+  conversationLoadFailed: Readonly<Ref<boolean>>
   isLoadingOlderMessages: Readonly<Ref<boolean>>
   applyEditedTurn: (turn: LocalTurnStart, userMessageId: string) => void
   applyRegeneratedTurn: (turn: LocalTurnStart) => void

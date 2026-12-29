@@ -790,6 +790,49 @@ describe('useChatRunSync', () => {
     }
   })
 
+  it('keeps the transcript and clears loading when initial event detail reads fail, then recovers on refresh', async () => {
+    const active = run('run-a', 'conversation-a')
+    const message = timelineMessage('message-a', active.conversationId, active.branchId, 1)
+    const events = [event(active.id, 1)]
+    const detailError = new Error('EVENT_DETAIL_UNAVAILABLE')
+    const api = createApi({ listTimeline: async () => ({
+      ...timelinePage([message], null, [active]),
+      eventWindows: [{ runId: active.id, throughSequence: 1, count: 1 }],
+    }) })
+    api.conversations.readEventPage = vi.fn()
+      .mockRejectedValueOnce(detailError)
+      .mockResolvedValue({ events, nextSequence: null })
+    const onError = vi.fn()
+    const sync = useChatRunSync({
+      activeBranchId: ref(active.branchId),
+      activeConversationId: ref(active.conversationId),
+      api,
+      onError,
+    })
+    try {
+      await sync.refreshActiveConversation()
+
+      expect(sync.messages.value.map(item => item.id)).toEqual([message.id])
+      expect(sync.isLoadingConversation.value).toBe(false)
+      expect(sync.conversationLoadFailed.value).toBe(false)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError).toHaveBeenCalledWith(detailError)
+      expect(sync.runEventBuckets.value.get(active.id)?.events ?? []).toEqual([])
+
+      await sync.refreshActiveConversation()
+
+      expect(sync.isLoadingConversation.value).toBe(false)
+      expect(sync.conversationLoadFailed.value).toBe(false)
+      expect(sync.messages.value.map(item => item.id)).toEqual([message.id])
+      expect(sync.runEventBuckets.value.get(active.id)?.events).toEqual(events)
+      expect(api.conversations.readEventPage).toHaveBeenCalledTimes(2)
+      expect(onError).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      sync.dispose()
+    }
+  })
+
   it('loads only the missing suffix and retains a terminal run until its compacted page arrives', async () => {
     stubAnimationFrameWindow()
     const active = run('run-a', 'conversation-a')

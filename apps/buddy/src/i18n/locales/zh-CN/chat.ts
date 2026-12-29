@@ -536,6 +536,7 @@ export default {
   'desktop.chat.greeting.night': '夜深了',
   'desktop.chat.welcome.planning': '今天想从哪里开始？',
   'desktop.chat.welcome.writing': '今天想一起完成什么？',
+  'desktop.chat.eventLoadFailed': '部分执行记录加载失败，仍可查看对话正文。',
   'desktop.chat.runTerminated': '运行已终止，已提交的内容保留在对话中。',
   'desktop.chat.runCancelled': '运行已取消',
   'desktop.chat.runFailed': '本次运行失败，请重试；若问题持续，请检查模型服务与本地运行时',

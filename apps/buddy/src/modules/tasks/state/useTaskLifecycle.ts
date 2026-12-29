@@ -15,7 +15,7 @@ interface TaskLifecycleOptions {
   clearError: () => void
   onError: (error: unknown) => void
   refreshBranches: () => Promise<void>
-  runSync: Pick<ChatRunSync, 'clearConversationState' | 'handleRunEvent' | 'refreshActiveConversation'>
+  runSync: Pick<ChatRunSync, 'clearConversationState' | 'conversationLoadFailed' | 'handleRunEvent' | 'refreshActiveConversation'>
   session: ChatSession
   taskIndex: TaskIndexData
   taskModels: TaskModelSelection
@@ -129,8 +129,16 @@ export function useTaskLifecycle(options: TaskLifecycleOptions) {
   }
 
   async function refreshTimeline(navigation: number) {
-    if (!isDisposed && options.session.isCurrent(navigation) && options.session.activeBranchId.value)
+    if (isDisposed || !options.session.isCurrent(navigation) || !options.session.activeBranchId.value)
+      return
+    try {
       await options.runSync.refreshActiveConversation({ waitForEvents: false })
+    }
+    catch (error) {
+      // Keep the workspace and its draft mounted for a local retry.
+      if (!options.runSync.conversationLoadFailed.value)
+        throw error
+    }
   }
 
   async function refreshConversationContent(navigation: number) {

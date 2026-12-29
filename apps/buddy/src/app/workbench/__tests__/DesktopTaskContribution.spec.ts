@@ -82,6 +82,7 @@ function createTask(id: string, loading: boolean) {
     workspace: {
       status: {
         isLoading,
+        conversationLoadFailed: shallowRef(false),
         errorMessage: shallowRef<string | null>(null),
         dismissError: vi.fn(),
       },

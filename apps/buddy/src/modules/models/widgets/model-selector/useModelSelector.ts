@@ -8,8 +8,6 @@ import { computed, shallowRef, watch } from 'vue'
 import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import { resolveConcreteEffort } from '../../model/modelSelection'
 
-type EffortTransitionDirection = 'decreasing' | 'increasing'
-
 export interface ModelSelectorInput {
   busy?: boolean
   clearable: boolean
@@ -34,8 +32,6 @@ export function useModelSelector(props: ModelSelectorInput, root: Readonly<Shall
   const activePanel = shallowRef<ModelSelectorPanel>('main')
   const secondaryPanel = shallowRef<'model' | 'reasoning' | null>(null)
   const previewEffort = shallowRef<BuddyThinkingLevel | null>(null)
-  const isMeterDragging = shallowRef(false)
-  const effortTransitionDirection = shallowRef<EffortTransitionDirection>('increasing')
   const controlsDisabled = computed(() => props.disabled || props.busy === true)
   const canClearModel = computed(() => (
     props.clearable
@@ -87,7 +83,6 @@ export function useModelSelector(props: ModelSelectorInput, root: Readonly<Shall
     activePanel.value = panel
     secondaryPanel.value = secondary
     previewEffort.value = null
-    isMeterDragging.value = false
   }
 
   function toggle(panel?: ModelSelectorPanel) {
@@ -128,17 +123,7 @@ export function useModelSelector(props: ModelSelectorInput, root: Readonly<Shall
   function previewMeterEffort(value: BuddyThinkingLevel | null) {
     if (value && controlsDisabled.value)
       return
-    if (value) {
-      const currentIndex = reasoningLevelOptions.value.findIndex(option => option.value === displayedEffort.value)
-      const nextIndex = reasoningLevelOptions.value.findIndex(option => option.value === value)
-      if (currentIndex >= 0 && nextIndex >= 0 && currentIndex !== nextIndex)
-        effortTransitionDirection.value = nextIndex > currentIndex ? 'increasing' : 'decreasing'
-    }
     previewEffort.value = value
-  }
-
-  function updateMeterDragging(value: boolean) {
-    isMeterDragging.value = value
   }
 
   function selectModel(modelId: string) {
@@ -183,15 +168,12 @@ export function useModelSelector(props: ModelSelectorInput, root: Readonly<Shall
     isOpen,
     activePanel,
     secondaryPanel,
-    isMeterDragging,
-    effortTransitionDirection,
     canClearModel,
     canOpen,
     controlsDisabled,
     reasoningLevelOptions,
     selectedEffortValue,
     isEffortUnavailable,
-    displayedEffort,
     selectedEffortLabel,
     displayedEffortLabel,
     supportsFastMode,
@@ -207,6 +189,5 @@ export function useModelSelector(props: ModelSelectorInput, root: Readonly<Shall
     selectEffort,
     selectMeterEffort,
     previewMeterEffort,
-    updateMeterDragging,
   }
 }

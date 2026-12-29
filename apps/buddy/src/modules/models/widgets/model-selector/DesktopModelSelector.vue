@@ -82,15 +82,12 @@ const {
   isOpen,
   activePanel,
   secondaryPanel,
-  isMeterDragging,
-  effortTransitionDirection,
   canClearModel,
   canOpen,
   controlsDisabled,
   reasoningLevelOptions,
   selectedEffortValue,
   isEffortUnavailable,
-  displayedEffort,
   selectedEffortLabel,
   displayedEffortLabel,
   supportsFastMode,
@@ -106,7 +103,6 @@ const {
   selectEffort,
   selectMeterEffort,
   previewMeterEffort,
-  updateMeterDragging,
 } = useModelSelector(props, root, {
   clearModel: () => emit('clearModel'),
   updateEffort: value => emit('updateEffort', value),
@@ -227,37 +223,22 @@ defineExpose({
               <DesktopIcon :component="ChevronRight16Regular" />
             </button>
             <span class="desktop-model-selector__heading-status">
-              <Transition name="desktop-model-selector__status" mode="out-in">
-                <span
-                  v-if="isMeterDragging"
-                  key="reasoning-level"
-                  class="desktop-model-selector__dragging-effort"
-                  :class="`is-${effortTransitionDirection}`"
-                >
-                  <Transition :name="`desktop-model-selector__effort-${effortTransitionDirection}`">
-                    <span
-                      :key="displayedEffort ?? 'none'"
-                      class="desktop-model-selector__dragging-effort-label"
-                    >
-                      {{ displayedEffortLabel }}
-                    </span>
-                  </Transition>
-                </span>
-                <button
-                  v-else-if="supportsFastMode"
-                  key="fast-toggle"
-                  class="desktop-model-selector__fast-toggle"
-                  :class="{ 'is-active': isFastMode }"
-                  type="button"
-                  :disabled="controlsDisabled"
-                  role="switch"
-                  :aria-checked="isFastMode"
-                  :aria-label="t('desktop.chat.fastMode')"
-                  @click="toggleFastMode"
-                >
-                  <DesktopIcon :component="Flash20Filled" />
-                </button>
-              </Transition>
+              <span v-if="reasoningLevelOptions.length && !isEffortUnavailable && displayedEffortLabel" class="desktop-model-selector__effort-label">
+                {{ displayedEffortLabel }}
+              </span>
+              <button
+                v-if="supportsFastMode"
+                class="desktop-model-selector__fast-toggle"
+                :class="{ 'is-active': isFastMode }"
+                type="button"
+                :disabled="controlsDisabled"
+                role="switch"
+                :aria-checked="isFastMode"
+                :aria-label="t('desktop.chat.fastMode')"
+                @click="toggleFastMode"
+              >
+                <DesktopIcon :component="Flash20Filled" />
+              </button>
             </span>
           </div>
 
@@ -278,7 +259,6 @@ defineExpose({
                 :label="t('desktop.chat.effort')"
                 :options="reasoningLevelOptions"
                 :selected-effort="selectedEffortValue"
-                @dragging="updateMeterDragging"
                 @preview="previewMeterEffort"
                 @select="selectMeterEffort"
               />
@@ -612,76 +592,20 @@ defineExpose({
 }
 
 .desktop-model-selector__heading-status {
-  display: grid;
-  min-width: 1.75rem;
+  display: flex;
+  min-width: 0;
   min-height: 1.75rem;
   align-items: center;
-  justify-items: end;
 }
 
-.desktop-model-selector__dragging-effort {
-  display: grid;
+.desktop-model-selector__effort-label {
+  overflow: hidden;
+  padding-inline: 0.4rem;
   color: var(--buddy-text-secondary);
   font-size: 0.76rem;
-  line-height: 1;
-  padding-inline: 0.4rem;
-}
-
-.desktop-model-selector__dragging-effort-label {
-  grid-area: 1 / 1;
-  justify-self: end;
+  line-height: 1.4;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.desktop-model-selector__effort-increasing-enter-active,
-.desktop-model-selector__effort-increasing-leave-active,
-.desktop-model-selector__effort-decreasing-enter-active,
-.desktop-model-selector__effort-decreasing-leave-active {
-  transition:
-    filter 100ms ease,
-    opacity 90ms ease,
-    transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  will-change: filter, opacity, transform;
-}
-
-.desktop-model-selector__effort-increasing-enter-from,
-.desktop-model-selector__effort-decreasing-leave-to {
-  filter: blur(1px);
-  opacity: 0;
-  transform: translateX(-0.22rem);
-}
-
-.desktop-model-selector__effort-increasing-leave-to,
-.desktop-model-selector__effort-decreasing-enter-from {
-  filter: blur(1px);
-  opacity: 0;
-  transform: translateX(0.22rem);
-}
-
-.desktop-model-selector__status-enter-active,
-.desktop-model-selector__status-leave-active {
-  transition:
-    opacity 90ms ease,
-    transform 120ms ease;
-}
-
-.desktop-model-selector__status-enter-from {
-  opacity: 0;
-  transform: translateY(0.2rem);
-}
-
-.desktop-model-selector__status-leave-to {
-  opacity: 0;
-  transform: translateY(-0.2rem);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .desktop-model-selector__effort-increasing-enter-active,
-  .desktop-model-selector__effort-increasing-leave-active,
-  .desktop-model-selector__effort-decreasing-enter-active,
-  .desktop-model-selector__effort-decreasing-leave-active {
-    transition: none;
-  }
 }
 
 .desktop-model-selector__advanced,

@@ -12,13 +12,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  dragging: [value: boolean]
   preview: [value: BuddyThinkingLevel | null]
   select: [value: BuddyThinkingLevel]
 }>()
 
 const previewIndex = shallowRef<number | null>(null)
-const isDragging = shallowRef(false)
 const selectedIndex = computed(() => Math.max(
   0,
   props.options.findIndex(option => option.value === props.selectedEffort),
@@ -55,23 +53,12 @@ function commitSelection(event: Event) {
 
 function clearPreview() {
   previewIndex.value = null
-  updateDragging(false)
   emit('preview', null)
 }
 
-function updateDragging(value: boolean) {
-  if (isDragging.value === value)
-    return
-  isDragging.value = value
-  emit('dragging', value)
-}
-
-function startDragging(event: PointerEvent) {
-  if (props.disabled) {
+function guardPointerDown(event: PointerEvent) {
+  if (props.disabled)
     event.preventDefault()
-    return
-  }
-  updateDragging(true)
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -88,7 +75,6 @@ function readSliderIndex(event: Event): number {
 <template>
   <div
     class="desktop-reasoning-meter"
-    :class="{ 'is-dragging': isDragging }"
   >
     <div class="desktop-reasoning-meter__stage" aria-hidden="true">
       <span class="desktop-reasoning-meter__track">
@@ -130,9 +116,8 @@ function readSliderIndex(event: Event): number {
       :aria-label="label"
       :aria-disabled="disabled"
       :aria-valuetext="visualOption?.label ?? ''"
-      @pointerdown="startDragging"
+      @pointerdown="guardPointerDown"
       @keydown="handleKeydown"
-      @pointerup="updateDragging(false)"
       @pointercancel="clearPreview"
       @input="previewSelection"
       @change="commitSelection"

@@ -32,7 +32,7 @@ jobs:
         id: validate
         if: steps.date.outputs.due == 'true'
         run: |
-          git diff --exit-code --stat 797d73af031b4e418477adf064f1d8dc8f1f1b0c HEAD -- . ':(exclude).github/workflows/build-0.7.6.yml'
+          git diff --exit-code --stat 9dfeca31be2e50b25cf386781063644f693696cd HEAD -- . ':(exclude).github/workflows/build-0.7.6.yml'
           node packaging/release/version.mjs --check-tag xtlaw-v0.7.6
           echo 'ready=true' >> "$GITHUB_OUTPUT"
 

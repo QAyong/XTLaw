@@ -24,7 +24,7 @@ export function useTaskSpaces(options: UseTaskSpacesOptions) {
   })
 
   async function activateSpaceDraft(spaceId: string) {
-    const space = options.index.data.spaces.value.find(item => item.id === spaceId && item.revokedAt === null)
+    const space = options.index.data.spaces.value.find(item => item.id === spaceId && item.revokedAt === null && !item.archivedAt)
     if (!space)
       return
     options.activateDraftScope(space.id)

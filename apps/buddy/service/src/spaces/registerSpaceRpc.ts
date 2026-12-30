@@ -17,10 +17,12 @@ export function registerSpaceRpc(options: RegisterSpaceRpcOptions): () => void {
     ? { ...space, workspaceDirectory: options.workspaces.get(space) }
     : space
 
+  disposers.push(registerRuntimeRequest(options.rpc, spacesRpc.archive, async input => present(await options.service.archive(input.spaceId))))
   disposers.push(registerRuntimeRequest(options.rpc, spacesRpc.create, async (params) => {
     return present(await options.service.create(params))
   }))
   disposers.push(registerRuntimeRequest(options.rpc, spacesRpc.update, async input => present(await options.service.update(input))))
+  disposers.push(registerRuntimeRequest(options.rpc, spacesRpc.restore, async input => present(await options.service.restore(input.spaceId))))
   disposers.push(registerRuntimeRequest(options.rpc, spacesRpc.delete, async (input) => {
     await options.service.delete(input.spaceId)
     return ok()

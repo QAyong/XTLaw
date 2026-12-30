@@ -22,6 +22,7 @@ export const spacePrimaryDirectorySchema = spaceDirectorySchema.safeExtend({
 
 export const spaceSchema = z.object({
   activeRunCount: z.number().int().nonnegative(),
+  archivedAt: nullableTimestampSchema.optional(),
   icon: spaceIconSchema,
   iconColor: spaceIconColorSchema,
   additionalDirectories: z.array(spaceDirectorySchema).max(32),
@@ -124,9 +125,11 @@ export const spacesResponseSchemas = {
 } as const
 
 export const spacesRpc = {
+  archive: { method: 'spaces.archive', input: spacesRequestSchemas.spaceId, response: spacesResponseSchemas.space },
   create: { method: 'spaces.create', input: spacesRequestSchemas.spaceCreate.extend({ primaryDirectorySelectionVerified: z.boolean(), additionalDirectorySelectionsVerified: z.boolean().optional() }).strict(), response: spacesResponseSchemas.space },
   delete: { method: 'spaces.delete', input: spacesRequestSchemas.spaceId, response: validationResponseSchemas.mutation },
   list: { method: 'spaces.list', input: validationRequestSchemas.limit, response: spacesResponseSchemas.spaces },
+  restore: { method: 'spaces.restore', input: spacesRequestSchemas.spaceId, response: spacesResponseSchemas.space },
   searchFiles: { method: 'spaces.searchFiles', input: spacesRequestSchemas.spaceFileSearch, response: spacesResponseSchemas.spaceFiles },
   update: { method: 'spaces.update', input: spacesRequestSchemas.spaceUpdate.extend({ primaryDirectorySelectionVerified: z.boolean(), additionalDirectorySelectionsVerified: z.boolean().optional() }).strict(), response: spacesResponseSchemas.space },
 } as const satisfies Record<string, RuntimeRequestContract>

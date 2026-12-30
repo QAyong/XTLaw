@@ -288,6 +288,45 @@ describe('useTaskCapability', () => {
     scope.stop()
   })
 
+  it('keeps an archived space readable while blocking new drafts and turns', async () => {
+    const api = createBranchingDesktopApi()
+    const timestamp = '2026-08-14T00:00:00.000Z'
+    vi.mocked(api.localChat.spaces.list).mockResolvedValue([{
+      id: 'archived-space',
+      name: 'Case',
+      archivedAt: timestamp,
+      revokedAt: null,
+      activeRunCount: 0,
+      icon: 'folder',
+      iconColor: 'default',
+      memoryScope: 'personal_and_space',
+      primaryDirectory: null,
+      additionalDirectories: [],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }])
+    vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
+    const scope = effectScope()
+    const chat = scope.run(() => createTestTask(api, { conversationId: 'conversation-1', branchId: 'branch-root', spaceId: null }))!
+    try {
+      await chat.initialize()
+      await chat.session.startTask('archived-space')
+      expect(chat.session.activeTaskId.value).toBe('conversation-1')
+      const current = chat.session.activeTask.value!
+      for (const [listener] of vi.mocked(api.localChat.conversations.onChanged).mock.calls)
+        listener({ ...current, spaceId: 'archived-space' })
+      expect(chat.session.activeSpace.value?.archivedAt).toBe(timestamp)
+      expect(chat.session.activeTask.value?.archivedAt).toBeFalsy()
+      expect(chat.workspace.composer.canUpdatePermissionSettings.value).toBe(false)
+      await expect(chat.workspace.execution.send('hello')).resolves.toBe(false)
+      expect(api.localChat.chat.startTurn).not.toHaveBeenCalled()
+    }
+    finally {
+      chat.dispose()
+      scope.stop()
+    }
+  })
+
   it('updates the loaded conversation scope after a move without replacing its composer draft', async () => {
     const api = createBranchingDesktopApi()
     vi.stubGlobal('window', Object.assign(globalThis, { lexoraDesktop: api }))
@@ -1515,9 +1554,11 @@ function createDesktopApi() {
       },
       spaces: {
         onChanged: () => () => {},
+        archive: vi.fn(),
         create: vi.fn(),
         delete: vi.fn(),
         list: vi.fn(async () => []),
+        restore: vi.fn(),
         searchFiles: vi.fn(async () => []),
         selectDirectory: vi.fn(async () => null),
         update: vi.fn(),

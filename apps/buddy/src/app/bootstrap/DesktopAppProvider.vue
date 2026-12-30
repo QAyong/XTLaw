@@ -515,6 +515,7 @@ useProvideSettingsContext({
   writeClipboardText: text => api.clipboard.writeText(text),
   taskArchive: taskIndex.index.archive,
   taskArchiveSpaces: taskIndex.index.spaces,
+  restoreSpace: taskIndex.index.restoreSpace,
   openTask: navigation.openTask,
 })
 useProvideSkillsContext({

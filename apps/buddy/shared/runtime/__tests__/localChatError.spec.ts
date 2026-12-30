@@ -33,3 +33,20 @@ describe('localChatError WSL codes', () => {
     expect(parseLocalChatPublicError('LEXORA_LOCAL_CHAT_ERROR:WSL_INTERNAL:0')).toBeNull()
   })
 })
+
+describe('localChatError space archive codes', () => {
+  const SPACE_ARCHIVE_CODES = ['SPACE_ARCHIVED', 'SPACE_HAS_ENABLED_AUTOMATIONS'] as const
+
+  it.each(SPACE_ARCHIVE_CODES)('recognizes and round-trips %s through public error formatting', (code) => {
+    expect(isLocalChatErrorCode(code)).toBe(true)
+    expect(formatLocalChatPublicError({ code, retryable: false })).toBe(`LEXORA_LOCAL_CHAT_ERROR:${code}:0`)
+    const wrapped = `Error invoking remote method 'lexora:buddy:spaces:archive': Error: ${formatLocalChatPublicError({ code, retryable: false })}`
+    expect(parseLocalChatPublicError(wrapped)).toEqual({ code, retryable: false })
+  })
+
+  it.each(SPACE_ARCHIVE_CODES)('reads %s from direct code, JSON-RPC error data and cause chains', (code) => {
+    expect(readLocalChatErrorCode({ code })).toBe(code)
+    expect(readLocalChatErrorCode({ code: -32_000, data: { code, retryable: false } })).toBe(code)
+    expect(readLocalChatErrorCode(new Error('rpc failed', { cause: { data: { code } } }))).toBe(code)
+  })
+})

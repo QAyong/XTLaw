@@ -7,6 +7,7 @@ import { isAsyncFunction } from 'node:util/types'
 import { completeClassifierModelTypeSchema } from './migrations/classifierModelTypeSchema'
 import { completeMutationCallIdentitySchema } from './migrations/mutationCallIdentitySchema'
 import { completeProviderAuthenticationSchema } from './migrations/providerAuthenticationSchema'
+import { completeSpaceArchiveSchema } from './migrations/spaceArchiveSchema'
 import { BUDDY_V15_CAPABILITY_OVERRIDES_SCHEMA_SQL, BUDDY_V15_CATALOG_MODEL_ID_SCHEMA_SQL, BUDDY_V15_CATALOG_SELECTION_SCHEMA_SQL, BUDDY_V15_PROVIDER_INSTANCES_SCHEMA_SQL, BUDDY_V15_REQUEST_HEADERS_SCHEMA_SQL } from './migrations/v15ModelServices'
 import { BUDDY_RUN_EVENT_CHECKPOINT_TRIGGER_NAMES } from './migrations/v23RunEventCheckpoints'
 import { BUDDY_PROVIDER_RESOLUTION_TRIGGER_NAMES } from './migrations/v39ProviderResolution'
@@ -174,6 +175,7 @@ function migrateBuddyDatabase(database: DatabaseSync, currentVersion: number): v
   completeProviderAuthenticationSchema(database)
   completeClassifierModelTypeSchema(database)
   completeMutationCallIdentitySchema(database)
+  completeSpaceArchiveSchema(database)
   assertCurrentSchema(database)
 }
 

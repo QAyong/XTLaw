@@ -131,6 +131,73 @@ describe('local chat IPC lifecycle and host authorization', () => {
     }])
   })
 
+  it('bridges space archive/restore with validated payloads, updated notices and public error codes', async () => {
+    const archivedSpace = {
+      activeRunCount: 0,
+      archivedAt: '2026-09-21T00:00:00.000Z',
+      icon: 'folder',
+      iconColor: 'default',
+      additionalDirectories: [],
+      createdAt: '2026-09-20T00:00:00.000Z',
+      id: 'space-1',
+      memoryScope: 'space_only',
+      name: 'Fixture',
+      primaryDirectory: null,
+      revokedAt: null,
+      updatedAt: '2026-09-21T00:00:00.000Z',
+    }
+    const calls: Array<{ method: string, input: unknown }> = []
+    let failure: unknown = null
+    let responseOverride: unknown
+    const { event, notificationListeners, sent } = setup(async (method, input) => {
+      calls.push({ method, input })
+      if (failure)
+        throw failure
+      if (responseOverride !== undefined)
+        return responseOverride
+      return method === 'spaces.restore' ? { ...archivedSpace, archivedAt: null } : archivedSpace
+    })
+
+    await expect(electron.handlers.get(LOCAL_CHAT_IPC_CHANNELS.spacesArchive)!(event, { spaceId: 'space-1' })).resolves.toEqual(archivedSpace)
+    await expect(electron.handlers.get(LOCAL_CHAT_IPC_CHANNELS.spacesRestore)!(event, { spaceId: 'space-1' })).resolves.toEqual({ ...archivedSpace, archivedAt: null })
+    expect(calls).toEqual([
+      { method: 'spaces.archive', input: { spaceId: 'space-1' } },
+      { method: 'spaces.restore', input: { spaceId: 'space-1' } },
+    ])
+
+    for (const [channel, code] of [
+      [LOCAL_CHAT_IPC_CHANNELS.spacesArchive, 'SPACE_HAS_ENABLED_AUTOMATIONS'],
+      [LOCAL_CHAT_IPC_CHANNELS.spacesRestore, 'SPACE_ARCHIVED'],
+      [LOCAL_CHAT_IPC_CHANNELS.spacesUpdate, 'SPACE_ARCHIVED'],
+    ] as const) {
+      failure = Object.assign(new Error('XTLaw runtime request failed'), { code: -32_000, data: { code, retryable: false } })
+      const payload = channel === LOCAL_CHAT_IPC_CHANNELS.spacesUpdate
+        ? { spaceId: 'space-1', memoryScope: 'space_only', name: 'Fixture', primaryDirectory: null }
+        : { spaceId: 'space-1' }
+      await expect(electron.handlers.get(channel)!(event, payload)).rejects.toThrow(`LEXORA_LOCAL_CHAT_ERROR:${code}:0`)
+    }
+
+    failure = null
+    responseOverride = { ...archivedSpace, archivedAt: 'not-a-timestamp' }
+    await expect(electron.handlers.get(LOCAL_CHAT_IPC_CHANNELS.spacesArchive)!(event, { spaceId: 'space-1' }))
+      .rejects
+      .toThrow('LEXORA_LOCAL_CHAT_ERROR:RUNTIME_PROTOCOL_ERROR:0')
+
+    responseOverride = undefined
+    calls.length = 0
+    await expect(electron.handlers.get(LOCAL_CHAT_IPC_CHANNELS.spacesArchive)!(event, { spaceId: '', extra: true }))
+      .rejects
+      .toThrow('LEXORA_LOCAL_CHAT_ERROR:VALIDATION_FAILED:0')
+    expect(calls).toEqual([])
+
+    const notice = { kind: 'updated', revision: 3, sourceId: crypto.randomUUID(), spaceId: 'space-1' }
+    for (const listener of notificationListeners) {
+      listener({ method: 'spaces.changed', params: notice })
+      listener({ method: 'spaces.changed', params: { ...notice, kind: 'archived' } })
+    }
+    expect(sent).toEqual([[LOCAL_CHAT_IPC_CHANNELS.spacesChanged, notice]])
+  })
+
   it('stops forwarding runtime notifications and removes all channels on disposal', () => {
     const { dispose, notificationListeners, stateListeners, sent } = setup(async () => ({}))
     const state = { lastError: null, pid: 123, restartAttempt: 0, status: 'ready' }

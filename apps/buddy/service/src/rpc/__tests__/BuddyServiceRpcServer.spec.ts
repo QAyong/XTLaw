@@ -11,6 +11,7 @@ import {
   notifyBuddyServiceFailure,
   notifyBuddyServiceReady,
 } from '../BuddyServiceRpcServer'
+import { BuddyServiceError } from '../runtimeRequest'
 
 class FakeParentPort extends EventEmitter {
   readonly sent: unknown[] = []
@@ -76,6 +77,33 @@ describe('runtimeRpcServer', () => {
       errorCode: diagnosticCode,
     })
     expect(JSON.stringify({ diagnostics, messages: port.sent })).not.toContain('private-provider-diagnostic')
+    server.close(new Error('test completed'))
+  })
+
+  it.each([
+    ['spaces.archive', 'SPACE_HAS_ENABLED_AUTOMATIONS', 'service-error'],
+    ['spaces.archive', 'SPACE_HAS_ENABLED_AUTOMATIONS', 'coded-error'],
+    ['spaces.restore', 'SPACE_ARCHIVED', 'service-error'],
+    ['spaces.restore', 'SPACE_ARCHIVED', 'coded-error'],
+  ] as const)('passes %s %s failure (%s) over RPC and into diagnostics', async (method, code, kind) => {
+    const port = new FakeParentPort()
+    const diagnostics: ApplicationDiagnostic[] = []
+    const server = createBuddyService({ announceReady: false, port, recordDiagnostic: event => diagnostics.push(event) })
+    server.onRequest(method, () => {
+      if (kind === 'service-error')
+        throw new BuddyServiceError(code)
+      throw Object.assign(new Error('private-space-archive-detail'), { code })
+    })
+
+    port.receive({ jsonrpc: '2.0', id: 'space-archive-1', method, params: { spaceId: 'space-1' } })
+    await vi.waitFor(() => expect(port.sent).toHaveLength(1))
+
+    expect(port.sent[0]).toMatchObject({
+      id: 'space-archive-1',
+      error: { code: -32_000, data: { code, retryable: false } },
+    })
+    expect(diagnostics).toContainEqual(expect.objectContaining({ event: 'rpc.handler.failed', method, errorCode: code }))
+    expect(JSON.stringify(port.sent)).not.toContain('private-space-archive-detail')
     server.close(new Error('test completed'))
   })
 

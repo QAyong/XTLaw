@@ -179,6 +179,47 @@ describe('task index presentation', () => {
     expect([...sidebar.collapsedSpaceIds.value]).toEqual([])
   })
 
+  it('hides archived Spaces from sidebar rows without clearing pin or fold preferences and restores them', async () => {
+    const spaceA = space('a')
+    const spaces = shallowRef<readonly LocalSpace[]>([spaceA, space('b')])
+    const pins = shallowRef<readonly DesktopTaskPinnedItem[]>([
+      { kind: 'space', id: 'a' },
+      { kind: 'conversation', id: 'task-a-pinned' },
+      { kind: 'conversation', id: 'task-global-pinned' },
+    ])
+    const tasks = shallowRef<readonly LocalConversationSummary[]>([
+      { id: 'task-a', spaceId: 'a', title: 'task-a', activity: 'idle', updatedAt: '2026-09-08T00:00:00.000Z' } as LocalConversationSummary,
+      { id: 'task-a-pinned', spaceId: 'a', title: 'task-a-pinned', activity: 'idle', updatedAt: '2026-09-08T00:00:00.000Z' } as LocalConversationSummary,
+      { id: 'task-b', spaceId: 'b', title: 'task-b', activity: 'idle', updatedAt: '2026-09-08T00:00:00.000Z' } as LocalConversationSummary,
+      { id: 'task-global-pinned', spaceId: null, title: 'task-global-pinned', activity: 'idle', updatedAt: '2026-09-08T00:00:00.000Z' } as LocalConversationSummary,
+    ])
+    const { sidebar } = createSidebarFixture([])
+    const controller = createController({ pins, sidebar, spaces, tasks })
+    controller.toggleSpace('a')
+    await flushWrites()
+    expect(controller.isSpaceExpanded('a')).toBe(false)
+    const rowLabels = (rows: readonly TaskIndexRow[]) => rows.map(row => row.kind === 'space' ? `space:${row.space.id}` : row.kind === 'task' ? `task:${row.task.id}` : `expand:${row.groupKey}`)
+    expect(rowLabels(controller.pinnedRows.value)).toEqual(['space:a', 'task:task-a-pinned', 'task:task-global-pinned'])
+    expect(rowLabels(controller.spaceRows.value)).toEqual(['space:b', 'task:task-b'])
+
+    spaces.value = [{ ...spaceA, archivedAt: '2026-11-01T00:00:00.000Z' }, space('b')]
+    await nextTick()
+    expect(controller.pinnedRows.value.map(row => row.key)).toEqual(['pinned:conversation:task-global-pinned'])
+    expect(rowLabels(controller.spaceRows.value)).toEqual(['space:b', 'task:task-b'])
+    expect(controller.pinnedItems.value.map(item => item.id)).toEqual(['a', 'task-a-pinned', 'task-global-pinned'])
+    expect([...sidebar.collapsedSpaceIds.value]).toEqual(['a'])
+
+    const original = tasks.value
+    tasks.value = original.filter(task => task.spaceId !== 'a')
+    controller.pinSpace('b')
+    controller.unpinItem('space:b')
+    tasks.value = original
+    spaces.value = [spaceA, space('b')]
+    await nextTick()
+    expect(rowLabels(controller.pinnedRows.value)).toEqual(['space:a', 'task:task-a-pinned', 'task:task-global-pinned'])
+    expect(controller.isSpaceExpanded('a')).toBe(false)
+  })
+
   it('restores folded Spaces onto a rebuilt sidebar from persisted preferences', async () => {
     const spaces = shallowRef<readonly LocalSpace[]>([space('a'), space('b')])
     const pins = shallowRef<readonly DesktopTaskPinnedItem[]>([])

@@ -35,7 +35,7 @@ const panelOpen = shallowRef(false)
 const spaceDialogOpen = shallowRef(false)
 const query = shallowRef('')
 const searchInput = useTemplateRef<InputInst>('searchInput')
-const activeSpaces = computed(() => props.spaces.filter(space => space.revokedAt === null))
+const activeSpaces = computed(() => props.spaces.filter(space => space.revokedAt === null && !space.archivedAt))
 const visibleSpaces = computed(() => {
   const normalizedQuery = query.value.trim().toLocaleLowerCase()
   if (!normalizedQuery)

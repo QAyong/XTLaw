@@ -8,6 +8,7 @@ import type { TaskSpaceMenuAction } from '@/modules/tasks/widgets/task-index/use
 import { useDragDropMonitor, useDroppable } from '@dnd-kit/vue'
 import {
   Add16Regular,
+  Archive20Regular,
   ChevronDown16Regular,
   ChevronRight16Regular,
   FolderOpen20Regular,
@@ -83,6 +84,11 @@ const menuOptions = computed<DropdownOption[]>(() => [
     label: t('common.edit'),
   },
   {
+    icon: () => h(DesktopIcon, { component: Archive20Regular, size: 14 }),
+    key: 'archive',
+    label: t('desktop.archive.archive'),
+  },
+  {
     icon: () => h(DesktopIcon, { name: 'delete', size: 14 }),
     key: 'delete',
     label: t('common.delete'),
@@ -103,7 +109,7 @@ function handleMenuAction(action: string | number): void {
     emit('pin')
     return
   }
-  if (action === 'new-task' || action === 'open-directory' || action === 'edit' || action === 'delete')
+  if (action === 'new-task' || action === 'open-directory' || action === 'edit' || action === 'archive' || action === 'delete')
     emit('menu', action)
 }
 

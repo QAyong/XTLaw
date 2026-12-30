@@ -39,6 +39,24 @@ function ids(page: ReturnType<ReturnType<typeof createConversationRepository>['l
 }
 
 describe('bounded conversation history index', () => {
+  it('filters archived spaces before pagination without changing search or individual archives', () => {
+    const { database, conversations, marks } = fixture(12)
+    marks.setRead({ ...marks.getState(taskId(1)), read: false })
+    database.prepare('UPDATE conversations SET archived_at = ? WHERE id = ?').run(now, taskId(2))
+    const setArchive = database.prepare('UPDATE spaces SET archived_at = ? WHERE id = ?')
+    setArchive.run(now, 'archive')
+    const ordinary = conversations.listHistory({ kind: 'ordinary', spaceId: 'archive', limit: 2 })
+    expect(ids(ordinary)).toEqual([])
+    expect(ordinary.nextCursor).toBeNull()
+    expect(ids(conversations.listHistory({ kind: 'attention' }))).toEqual([])
+    expect(conversations.listRecent(100).map(task => task.id)).toEqual([11, 10].map(taskId))
+    expect(ids(conversations.listHistory({ kind: 'search', query: 'Legacy' }))).toEqual([taskId(0)])
+    setArchive.run(null, 'archive')
+    expect(ids(conversations.listHistory({ kind: 'attention' }))).toEqual([taskId(1)])
+    expect(conversations.listRecent(100)).toHaveLength(11)
+    expect(conversations.listRecent(100).map(task => task.id)).not.toContain(taskId(2))
+  })
+
   it('queries 10,000 tasks with complete pagination and metadata-only search', () => {
     const f = fixture(10_000)
     const mark = f.marks.create({ name: 'Review', description: '', color: '#3979d6' })

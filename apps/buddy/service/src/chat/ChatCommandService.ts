@@ -20,7 +20,7 @@ import { Emitter } from '../../../shared/events/Emitter'
 import { copyEventSnapshot } from '../../../shared/events/eventSnapshot'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
 import { toPublicRun } from '../runs/publicRun'
-import { requireActiveSpace } from '../spaces/requireActiveSpace'
+import { requireExecutableSpace } from '../spaces/spaceExecutionGuard'
 
 export type ExecuteChatCommandInput = BuddyComposerDraftSend
 
@@ -125,9 +125,11 @@ export class ChatCommandService {
       throw new BuddyServiceError('VALIDATION_FAILED')
     }
     if (conversation.spaceId)
-      requireActiveSpace(this.#options.spaces.findById(conversation.spaceId))
+      requireExecutableSpace(this.#options.spaces.findById(conversation.spaceId))
     this.#options.availability?.assertConversationWritable(conversation.id)
     const runId = randomUUID()
+    if (conversation.spaceId)
+      requireExecutableSpace(this.#options.spaces.findById(conversation.spaceId))
     const prepared = this.#options.commands.prepare({
       approvalPolicy: conversation.approvalPolicy,
       arguments: command.arguments,

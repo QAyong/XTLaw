@@ -120,11 +120,17 @@ export function createConversationIndexRepository(
   const visiblePredicate = database.prepare('PRAGMA table_info(conversations)').all().some(column => column.name === 'archived_at')
     ? 'conversations.deleted_at IS NULL AND conversations.archived_at IS NULL'
     : 'conversations.deleted_at IS NULL'
+  // Apply before pagination. Explicit lookups and search still resolve archived spaces.
+  const historyPredicate = database.prepare('PRAGMA table_info(spaces)').all().some(column => column.name === 'archived_at')
+    ? `${visiblePredicate} AND NOT EXISTS (
+        SELECT 1 FROM spaces s WHERE s.id = conversations.space_id AND s.archived_at IS NOT NULL
+      )`
+    : visiblePredicate
   const marks = createTaskMarkRepository(database)
   const activitySql = taskActivitySql(database)
   const listRecent = database.prepare(`
     ${summarySelect(activitySql)}
-    WHERE ${visiblePredicate}
+    WHERE ${historyPredicate}
       AND (? = 0 OR conversations.space_id IS ?)
       AND instr(lower(COALESCE(conversations.title, '')), lower(?)) > 0
       AND (? IS NULL OR conversations.id != ?)
@@ -146,7 +152,7 @@ export function createConversationIndexRepository(
       const identity = queryIdentity(query)
       const cursor = query.cursor ? parseHistoryCursor(query.cursor, identity) : null
       const indexed = taskHistoryReady(database)
-      const conditions = [visiblePredicate]
+      const conditions = [query.kind === 'search' ? visiblePredicate : historyPredicate]
       const parameters: SQLInputValue[] = []
       if (query.spaceId !== undefined) {
         conditions.push(indexed ? 'h.space_id IS ?' : 'conversations.space_id IS ?')

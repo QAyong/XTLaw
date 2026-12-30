@@ -211,11 +211,13 @@ export const LOCAL_CHAT_IPC_CHANNELS = {
   notificationsMarkAllSeen: 'lexora:buddy:notifications:mark-all-seen',
   notificationsMarkSeen: 'lexora:buddy:notifications:mark-seen',
   spacesChanged: 'lexora:buddy:spaces:changed',
+  spacesArchive: 'lexora:buddy:spaces:archive',
   spacesCreate: 'lexora:buddy:spaces:create',
   spaceDocumentRead: 'lexora:buddy:spaces:document:read',
   spaceDocumentSave: 'lexora:buddy:spaces:document:save',
   spacesDelete: 'lexora:buddy:spaces:delete',
   spacesList: 'lexora:buddy:spaces:list',
+  spacesRestore: 'lexora:buddy:spaces:restore',
   spacesSearchFiles: 'lexora:buddy:spaces:search-files',
   spacesSelectDirectory: 'lexora:buddy:spaces:select-directory',
   spacesWslDistributions: 'lexora:buddy:spaces:wsl-distributions',
@@ -464,9 +466,11 @@ export interface LocalChatApi {
     readFile: (input: FileTarget) => Promise<LocalSpaceFilePreview>
     revealFile: (input: FileTarget) => Promise<void>
     openFileExternal: (input: import('../../shared/spaces/spaceFileApi').SpaceFileOpenRequest) => Promise<ArtifactOpenResult>
+    archive: (spaceId: string) => Promise<LocalSpace>
     create: (input: LocalSpaceCreateInput) => Promise<LocalSpace>
     delete: (spaceId: string) => Promise<LocalMutationResult>
     list: (limit?: number) => Promise<ReadonlyArray<LocalSpace>>
+    restore: (spaceId: string) => Promise<LocalSpace>
     searchFiles: (spaceId: string, query: string) => Promise<ReadonlyArray<LocalSpaceFile>>
     selectDirectory: (source?: SpaceDirectorySource) => Promise<string | null>
     wslDistributions: () => Promise<string[]>

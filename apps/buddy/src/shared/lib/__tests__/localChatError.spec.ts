@@ -33,6 +33,24 @@ describe('desktopChatError', () => {
   })
 
   it.each([
+    ['SPACE_ARCHIVED', 'desktop.error.spaceArchived', '空间已归档，请先恢复空间后再操作'],
+    ['SPACE_HAS_ENABLED_AUTOMATIONS', 'desktop.error.spaceHasEnabledAutomations', '空间仍有已启用的自动化，请先停用后再归档'],
+  ] as const)('maps %s to its localized space archive prompt in zh-CN and en-US without internal details', (code, key, zhCN) => {
+    for (const retryable of [false, true]) {
+      const error = new Error(`Error invoking remote method 'lexora:buddy:spaces:archive': Error: ${formatLocalChatPublicError({ code, retryable })}:private-space-diagnostic`)
+      for (const language of ['zh-CN', 'en-US'] as const) {
+        const message = resolveLocalChatErrorMessage(error, language)
+        expect(message).toBe(translateBuddy(language, key))
+        expect(message).not.toBe(translateBuddy(language, 'desktop.chat.unknownError'))
+        expect(message).not.toContain(code)
+        expect(message).not.toContain('private-space-diagnostic')
+      }
+      expect(resolveLocalChatErrorMessage(error, 'zh-CN')).toBe(zhCN)
+      expect(resolveLocalChatErrorMessage(error, 'en-US')).toMatch(/space/i)
+    }
+  })
+
+  it.each([
     ['WSL_UNAVAILABLE', 'desktop.error.wslUnavailable', 'WSL 发行版不可用，请检查发行版是否已安装。'],
     ['WSL_START_TIMEOUT', 'desktop.error.wslStartTimeout', 'WSL 启动超时，请稍后重试。'],
     ['WSL_DIRECTORY_UNAVAILABLE', 'desktop.error.wslDirectoryUnavailable', '无法访问 WSL 目录，请检查路径和权限。'],

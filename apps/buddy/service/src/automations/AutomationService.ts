@@ -7,6 +7,7 @@ import type {
   CreateAutomationRequest,
   UpdateAutomationRequest,
 } from '../../../shared/automation'
+import type { SpaceArchiveLookup } from '../spaces/spaceExecutionGuard'
 import type { AutomationDefinitionCommit } from '../storage/automationDefinitionCommandRepository'
 import type { AutomationMutationOperation } from '../storage/automationMutationRequestRepository'
 import type { AutomationOccurrenceRecord } from '../storage/automationOccurrenceRecord'
@@ -25,6 +26,7 @@ import {
 import { Temporal } from '../../../shared/automation/temporal'
 import { Emitter } from '../../../shared/events/Emitter'
 import { copyEventSnapshot } from '../../../shared/events/eventSnapshot'
+import { assertSpaceNotArchived, isSpaceArchivedById } from '../spaces/spaceExecutionGuard'
 import { AutomationRepositoryError } from '../storage/automationRepositoryError'
 import { cancelledOccurrenceFacts, definitionFact, occurrenceFact } from './AutomationEvents'
 import {
@@ -66,6 +68,7 @@ export class AutomationService {
   readonly #definitions: AutomationRepositories['definitions']
   readonly #mutations: AutomationRepositories['mutations']
   readonly #occurrences: AutomationRepositories['occurrences']
+  readonly #spaces?: SpaceArchiveLookup
   readonly #committed: Emitter<AutomationCommit>
   readonly onDidCommit: Emitter<AutomationCommit>['event']
   #revision = 0
@@ -77,6 +80,7 @@ export class AutomationService {
     this.#definitions = options.repositories.definitions
     this.#mutations = options.repositories.mutations
     this.#occurrences = options.repositories.occurrences
+    this.#spaces = options.repositories.spaces
     this.#committed = new Emitter(options.onObserverError ?? (() => {}))
     this.onDidCommit = this.#committed.event
   }
@@ -99,6 +103,8 @@ export class AutomationService {
     ) {
       return null
     }
+    if (automation.spaceId && this.isSpaceArchived(automation.spaceId))
+      return null
     const advanceAfter = normalizeInstant(input.advanceAfter ?? input.scheduledFor)
     const next = findNextAutomationOccurrence(
       automation.timing,
@@ -167,6 +173,7 @@ export class AutomationService {
       revision: 1,
       updatedAt: now,
     })
+    this.#assertSpaceNotArchived(request.draft.spaceId)
     return this.#acceptDefinition('definition.created', this.#mapRepositoryError(() => this.#definitions.create(
       automation,
       mutation,
@@ -199,6 +206,10 @@ export class AutomationService {
 
   get(id: string): Automation | null {
     return this.#definitions.findById(id)
+  }
+
+  isSpaceArchived(spaceId: string): boolean {
+    return isSpaceArchivedById(this.#spaces, spaceId)
   }
 
   getActiveOccurrence(automationId: string): AutomationOccurrenceRecord | null {
@@ -387,6 +398,7 @@ export class AutomationService {
       revision: existing.revision + 1,
       updatedAt: now,
     })
+    this.#assertSpaceNotArchived(existing.spaceId)
     return this.#acceptDefinition('definition.resumed', this.#mapRepositoryError(() => this.#definitions.replace({
       automation: resumed,
       cancelQueued: false,
@@ -403,6 +415,8 @@ export class AutomationService {
     )
     if (replay)
       return replay
+    const existing = this.#requireAutomation(request.automationId)
+    this.#assertSpaceNotArchived(existing.spaceId)
     const committed = this.#mapRepositoryError(() => this.#occurrences.createManualOccurrence({
       automationId: request.automationId,
       expectedRevision: request.expectedRevision,
@@ -475,6 +489,7 @@ export class AutomationService {
       revision: existing.revision + 1,
       updatedAt: now,
     })
+    this.#assertSpaceNotArchived(request.draft.spaceId)
     return this.#acceptDefinition('definition.updated', this.#mapRepositoryError(() => this.#definitions.replace({
       automation: updated,
       cancelQueued: false,
@@ -563,6 +578,11 @@ export class AutomationService {
     if (!automation)
       throw new AutomationServiceError('AUTOMATION_NOT_FOUND')
     return automation
+  }
+
+  #assertSpaceNotArchived(spaceId: string | null | undefined): void {
+    if (spaceId)
+      assertSpaceNotArchived(this.#spaces?.findById(spaceId))
   }
 }
 

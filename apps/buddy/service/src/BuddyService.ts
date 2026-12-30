@@ -200,6 +200,7 @@ import { registerSpaceFileRpc } from './spaces/registerSpaceFileRpc'
 import { registerSpaceRpc } from './spaces/registerSpaceRpc'
 import { SpaceDependents } from './spaces/SpaceDependents'
 import { matchesSpaceExecutionContext } from './spaces/spaceExecutionContext'
+import { assertSpaceNotArchived } from './spaces/spaceExecutionGuard'
 import { SpaceFileService } from './spaces/SpaceFileService'
 import { SpaceService } from './spaces/SpaceService'
 import { SpaceWorkspaceDirectories } from './spaces/SpaceWorkspaceDirectories'
@@ -310,6 +311,8 @@ export async function startBuddyService(
         const conversation = conversations.findById(id)
         if (conversation?.archivedAt || conversation?.deletedAt)
           throw new BuddyServiceError('CONVERSATION_BUSY')
+        if (conversation?.spaceId)
+          assertSpaceNotArchived(spacesRepository.findById(conversation.spaceId))
         options.eventLog.assertConversationWritable(id)
       },
       assertRunExecutable: (id: string) => {
@@ -319,6 +322,8 @@ export async function startBuddyService(
           const conversation = conversations.findById(run.conversationId)
           if (conversation?.archivedAt || conversation?.deletedAt)
             throw new BuddyServiceError('CONVERSATION_BUSY')
+          if (conversation?.spaceId)
+            assertSpaceNotArchived(spacesRepository.findById(conversation.spaceId))
         }
         options.eventLog.assertRunExecutable(id)
       },
@@ -876,7 +881,7 @@ export async function startBuddyService(
       return service
     })
     const automationClock = options.automationClock ?? systemAutomationClock
-    const automationRepositories = createAutomationRepositories(options.database)
+    const automationRepositories = createAutomationRepositories(options.database, spacesRepository)
     const automationTurns = await host.start('runtime.automation_turns', ({ defer }) => {
       const service = new AutomationTurnService(createAutomationTurnRepository(options.database), () => record({ event: 'automation.turn_observer_failed', level: 'warn' }))
       const notifications = service.onDidCommit((event) => {
@@ -1503,7 +1508,7 @@ export async function startBuddyService(
     })
     questionDelivery = new UserQuestionDelivery({ database: options.database, executions: executionRecords, mailbox: createMailboxRepository(options.database), coordinator: executionCoordinator, runner, turns: chatTurnService })
     chatQueueService = await host.start('runtime.chat-queue', async ({ defer }) => {
-      const service = new ChatQueueService({ availability: conversationAvailability, queue: chatQueue, turns: chatTurnService, requests: turnRequests, launcher: turnLauncher, runner, runs, runInputs, getRunPermissionCeiling, eventLog: options.eventLog, onObserverError: () => record({ event: 'queue.observer_failed', level: 'error' }) })
+      const service = new ChatQueueService({ availability: conversationAvailability, queue: chatQueue, spaces: spacesRepository, turns: chatTurnService, requests: turnRequests, launcher: turnLauncher, runner, runs, runInputs, getRunPermissionCeiling, eventLog: options.eventLog, onObserverError: () => record({ event: 'queue.observer_failed', level: 'error' }) })
       const sourceId = randomUUID()
       let revision = 0
       const notification = service.onDidChange((event) => {
@@ -1625,7 +1630,7 @@ export async function startBuddyService(
         }, target, actorModel),
         resolveSpace: async (spaceId, executionContext) => {
           const space = spacesRepository.findById(spaceId)
-          if (!space || space.revokedAt !== null)
+          if (!space || space.revokedAt !== null || space.archivedAt != null)
             return null
           if (!matchesSpaceExecutionContext(space, executionContext))
             return { status: 'context_changed' }

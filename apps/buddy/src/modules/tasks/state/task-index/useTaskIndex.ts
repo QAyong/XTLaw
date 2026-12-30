@@ -28,7 +28,10 @@ interface TaskIndexOptions {
 export function useTaskIndex(options: TaskIndexOptions) {
   const { api, applicationSettings } = options
   const data = useTaskIndexData({ api })
-  const visibleConversations = computed(() => data.conversations.value.filter(conversation => !conversation.archivedAt && !conversation.deletedAt))
+  const archivedSpaceIds = computed(() => new Set(data.spaces.value.filter(space => space.archivedAt).map(space => space.id)))
+  const visibleConversations = computed(() => data.conversations.value.filter(conversation =>
+    !conversation.archivedAt && !conversation.deletedAt && (!conversation.spaceId || !archivedSpaceIds.value.has(conversation.spaceId)),
+  ))
   const errorMessage = shallowRef<string | null>(null)
   let disposed = false
   function setError(error: unknown) {
@@ -38,6 +41,7 @@ export function useTaskIndex(options: TaskIndexOptions) {
   const activity = useTaskActivities({ api: api.executions, tasks: visibleConversations, onError: setError })
   const stopConversationChanges = api.conversations.onChanged(conversation => data.applyConversation(conversation))
   const refreshSpaces = useDebounceFn(() => disposed ? undefined : data.refreshSpaces().catch(setError), 50, { maxWait: 250 })
+  const refreshSpaceAndHistory = useDebounceFn(() => disposed ? undefined : data.refreshIndex().catch(setError), 50, { maxWait: 250 })
   const changedIds = new Set<string>()
   const refreshChanged = useDebounceFn(() => {
     if (disposed)
@@ -121,6 +125,34 @@ export function useTaskIndex(options: TaskIndexOptions) {
         return false
       }
     },
+    async archiveSpace(id) {
+      try {
+        const space = await api.spaces.archive(id)
+        if (!disposed) {
+          data.applySpace(space)
+          await refreshAfterMutation()
+        }
+        return true
+      }
+      catch (error) {
+        setError(error)
+        return false
+      }
+    },
+    async restoreSpace(id) {
+      try {
+        const space = await api.spaces.restore(id)
+        if (!disposed) {
+          data.applySpace(space)
+          await refreshAfterMutation()
+        }
+        return true
+      }
+      catch (error) {
+        setError(error)
+        return false
+      }
+    },
     async deleteTask(id, expectedRevision) {
       if (!options.ready.value || expectedRevision === undefined)
         return
@@ -187,7 +219,7 @@ export function useTaskIndex(options: TaskIndexOptions) {
     spaceRevisions.set(event.sourceId, event.revision)
     if (spaceRevisions.size > 16)
       spaceRevisions.delete(spaceRevisions.keys().next().value!)
-    void refreshSpaces()
+    void (event.kind === 'updated' ? refreshSpaceAndHistory() : refreshSpaces())
   })
   function dispose() {
     disposed = true

@@ -21,9 +21,11 @@ export function createSpacesApi(): Pick<LocalChatApi, 'spaces'> {
       readFile: input => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spaceFilesRead, { ...input }),
       revealFile: input => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spaceFilesReveal, { ...input }),
       openFileExternal: input => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spaceFilesOpenExternal, { ...input }),
+      archive: spaceId => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesArchive, { spaceId }),
       create: input => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesCreate, input),
       delete: spaceId => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesDelete, { spaceId }),
       list: limit => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesList, { limit }),
+      restore: spaceId => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesRestore, { spaceId }),
       searchFiles: (spaceId, query) =>
         ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesSearchFiles, { spaceId, query }),
       selectDirectory: source => ipcRenderer.invoke(LOCAL_CHAT_IPC_CHANNELS.spacesSelectDirectory, source ? { source } : undefined),

@@ -300,6 +300,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     createSpace,
     activateSpaceDraft,
   } = taskSpaces
+  const archived = computed(() => !!activeConversation.value?.archivedAt || !!activeSpace.value?.archivedAt)
   watch(activeSpace, (space, previous) => {
     if (!activeConversationId.value && previous && !previous.revokedAt && (!space || space.revokedAt))
       void activateGlobalDraft().catch(setError)
@@ -384,7 +385,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     resolvingApprovalIds,
   } = useChatApprovals({
     api: api.localChat,
-    approvals: computed(() => activeConversation.value?.archivedAt ? [] : approvals.value),
+    approvals: computed(() => archived.value ? [] : approvals.value),
     onError: setError,
     refresh: runSync.refreshActiveConversation,
   })
@@ -470,7 +471,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     selection: taskModels,
   })
   const execution = useChatExecution({
-    archived: computed(() => !!activeConversation.value?.archivedAt),
+    archived,
     branchActiveRun: computed(() => runSync.executionRuns.value.find(run => run.status === 'queued' || run.status === 'running') ?? null),
     actorInput,
     getNewBuddyId: () => activeConversationId.value ? undefined : draftBuddyId.value ?? undefined,
@@ -478,7 +479,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     activeRun,
     approvalPolicy: permissionSettingsState.approvalPolicy,
     api: api.localChat,
-    canSendDraft: computed(() => !activeConversation.value?.archivedAt && !isSelectingBuddy.value && !isClosing.value && workspacePersistence.restorationState.value === 'ready' && composerModelInputIssue.value === null),
+    canSendDraft: computed(() => !archived.value && !isSelectingBuddy.value && !isClosing.value && workspacePersistence.restorationState.value === 'ready' && composerModelInputIssue.value === null),
     taskIndexData,
     session: chatSession,
     drafts,
@@ -532,7 +533,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     return pending
   })
   const canUpdatePermissionSettings = computed(() => (
-    !activeConversation.value?.archivedAt
+    !archived.value
     && permissionSettingsState.canUpdate.value
     && !isSending.value
     && !isMutatingBranch.value

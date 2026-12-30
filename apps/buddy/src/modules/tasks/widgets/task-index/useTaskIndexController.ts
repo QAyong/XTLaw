@@ -6,7 +6,7 @@ import type { LocalSpace } from '@buddy-shared/spaces/spaceApi'
 import type { Ref } from 'vue'
 import type { TaskIndex, TaskSidebarActivity } from '../../contracts'
 import type { TaskIndexManagementOptions } from './useTaskIndexManagement'
-import type { DesktopTaskPinnedDropPosition } from '@/modules/tasks/widgets/task-index/taskPinnedItems'
+import type { DesktopTaskPinnedDropPosition, TaskIndexRow } from '@/modules/tasks/widgets/task-index/taskPinnedItems'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, shallowRef, watch } from 'vue'
 import {
@@ -36,6 +36,19 @@ interface DesktopTaskPinnedDropTarget {
   position: DesktopTaskPinnedDropPosition
 }
 
+export function filterArchivedSpaceRows(rows: readonly TaskIndexRow[], archivedSpaceIds: ReadonlySet<string>): TaskIndexRow[] {
+  if (archivedSpaceIds.size === 0)
+    return [...rows]
+  const archivedGroupKeys = new Set([...archivedSpaceIds].map(spaceConversationGroupKey))
+  return rows.filter((row) => {
+    if (row.kind === 'space')
+      return !archivedSpaceIds.has(row.space.id)
+    if (row.kind === 'task')
+      return !row.task.spaceId || !archivedSpaceIds.has(row.task.spaceId)
+    return !archivedGroupKeys.has(row.groupKey)
+  })
+}
+
 export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
   const management = useTaskIndexManagement(options)
   const relativeTimeNow = shallowRef(Date.now())
@@ -60,9 +73,12 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
       .filter(state => state.unread)
       .map(state => state.conversationId)),
   }))
+  const archivedSpaceIds = computed(() => new Set(options.spaces.value
+    .filter(space => space.revokedAt === null && space.archivedAt)
+    .map(space => space.id)))
   const pinnedItems = computed(() => projection.value.pinnedItems)
-  const pinnedRows = computed(() => projection.value.pinnedRows)
-  const spaceRows = computed(() => projection.value.spaceRows)
+  const pinnedRows = computed(() => filterArchivedSpaceRows(projection.value.pinnedRows, archivedSpaceIds.value))
+  const spaceRows = computed(() => filterArchivedSpaceRows(projection.value.spaceRows, archivedSpaceIds.value))
   const taskRows = computed(() => projection.value.taskRows)
   const taskActivities = computed(() => options.activities?.() ?? new Map())
   const spaceActivities = computed(() => resolveSpaceActivities(options.tasks.value, taskActivities.value))
@@ -126,22 +142,23 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
 
   const scrollAnchors = computed(() => options.sidebar().scrollAnchors.value)
 
+  // Edit the saved order so pinning elsewhere cannot discard unloaded or archived tasks.
   function pinSpace(spaceId: string) {
     options.onUpdatePinnedItems(prependDesktopTaskPinnedItem(
-      pinnedItems.value,
+      options.pinnedItems.value,
       { id: spaceId, kind: 'space' },
     ))
   }
 
   function pinTask(conversationId: string) {
     options.onUpdatePinnedItems(prependDesktopTaskPinnedItem(
-      pinnedItems.value,
+      options.pinnedItems.value,
       { id: conversationId, kind: 'conversation' },
     ))
   }
 
   function unpinItem(pinKey: string) {
-    options.onUpdatePinnedItems(removeDesktopTaskPinnedItem(pinnedItems.value, pinKey))
+    options.onUpdatePinnedItems(removeDesktopTaskPinnedItem(options.pinnedItems.value, pinKey))
   }
 
   function beginPinnedDrag(pinKey: string) {
@@ -163,7 +180,7 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
   }
 
   function reorderPinnedItem(source: string, target: string, position: DesktopTaskPinnedDropPosition) {
-    options.onUpdatePinnedItems(reorderDesktopTaskPinnedItems(pinnedItems.value, source, target, position))
+    options.onUpdatePinnedItems(reorderDesktopTaskPinnedItems(options.pinnedItems.value, source, target, position))
   }
 
   function dropPinnedItem(pinKey: string, position: DesktopTaskPinnedDropPosition) {

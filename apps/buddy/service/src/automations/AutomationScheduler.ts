@@ -159,7 +159,7 @@ export class AutomationScheduler {
     automation: Automation,
     now: Temporal.Instant,
   ): void {
-    if (!automation.nextRunAt)
+    if (!automation.nextRunAt || (automation.spaceId && this.#automationService.isSpaceArchived(automation.spaceId)))
       return
     const earliest = Temporal.Instant.from(automation.nextRunAt)
     const isOnce = automation.timing.schedule.kind === 'once'
@@ -231,6 +231,17 @@ export class AutomationScheduler {
       owner: this.#owner,
     })
     for (const occurrence of leased) {
+      const spaceId = occurrence.executionSnapshot.spaceId
+      if (spaceId && this.#automationService.isSpaceArchived(spaceId)) {
+        this.#automationService.finishQueuedAndBlock({
+          automationId: occurrence.automationId,
+          expectedRevision: occurrence.automationRevision,
+          id: occurrence.id,
+          leaseOwner: occurrence.leaseOwner ?? this.#owner,
+          reason: 'AUTOMATION_SPACE_UNAVAILABLE',
+        })
+        continue
+      }
       const dispatch = Promise.resolve()
         .then(() => this.#disposed ? undefined : this.#dispatch(occurrence))
         .catch((error) => {

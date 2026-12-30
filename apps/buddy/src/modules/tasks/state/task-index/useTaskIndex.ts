@@ -23,6 +23,7 @@ interface TaskIndexOptions {
   beforeTaskMove?: (id: string) => Promise<boolean>
   onTaskRemoved?: (id: string, source: 'history' | 'archive') => void | Promise<void>
   onSpaceCreated?: (id: string) => Promise<void>
+  onSpaceArchived?: (id: string) => Promise<void>
 }
 
 export function useTaskIndex(options: TaskIndexOptions) {
@@ -130,6 +131,7 @@ export function useTaskIndex(options: TaskIndexOptions) {
         const space = await api.spaces.archive(id)
         if (!disposed) {
           data.applySpace(space)
+          await options.onSpaceArchived?.(id).catch(setError)
           await refreshAfterMutation()
         }
         return true

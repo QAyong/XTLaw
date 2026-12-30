@@ -122,7 +122,9 @@ function fixture(initialSpace?: LocalSpace) {
   const onTaskRemoved = vi.fn((id: string, _source: 'history' | 'archive') => {
     deleted.push(id)
   })
+  const onSpaceArchived = vi.fn(async (_id: string) => {})
   const index = scope.run(() => useTaskIndex({
+    onSpaceArchived,
     api,
     applicationSettings: { config: shallowRef(null), language: shallowRef('zh-CN') } as unknown as ApplicationSettings,
     ready: shallowRef(true),
@@ -141,7 +143,7 @@ function fixture(initialSpace?: LocalSpace) {
     selectDefaultModel() {},
     spaceId,
   }))!
-  return { index, archive, archiveSpaceApi, restoreSpaceApi, listCalls, historyCalls, notifyConversation(conversation: LocalConversation) {
+  return { index, archive, onSpaceArchived, archiveSpaceApi, restoreSpaceApi, listCalls, historyCalls, notifyConversation(conversation: LocalConversation) {
     conversationListeners.forEach(listener => listener(conversation))
   }, reviseTask() {
     savedTasks = savedTasks.map(task => ({ ...task, metadataRevision: 5 }))
@@ -172,6 +174,7 @@ describe('shared task index ownership', () => {
     const historyReadsBefore = f.listCalls.length
     expect(await f.index.index.archiveSpace('created')).toBe(true)
     expect(f.archiveSpaceApi).toHaveBeenCalledWith('created')
+    expect(f.onSpaceArchived).toHaveBeenCalledExactlyOnceWith('created')
     expect(f.index.index.spaces.value[0]?.archivedAt).toBe('2026-11-01T00:00:00.000Z')
     expect(f.listCalls.length).toBeGreaterThan(historyReadsBefore)
 
@@ -188,6 +191,7 @@ describe('shared task index ownership', () => {
     const f = fixture(space())
     f.archiveSpaceApi.mockRejectedValueOnce(new Error('space has active runs'))
     expect(await f.index.index.archiveSpace('created')).toBe(false)
+    expect(f.onSpaceArchived).not.toHaveBeenCalled()
     expect(f.index.errorMessage.value).not.toBeNull()
     f.index.dismissError()
     expect(f.index.errorMessage.value).toBeNull()

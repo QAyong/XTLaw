@@ -99,6 +99,7 @@ const taskIndex = useTaskIndex({
   beforeTaskDelete,
   beforeTaskMove,
   onSpaceCreated,
+  onSpaceArchived,
 })
 const diagnostics = createRendererDiagnostics(api.app.logs)
 const fileOpening = useProvideFileOpening(api.extensions)
@@ -303,6 +304,10 @@ useProvideExtensionContext({ data: createWorkbenchDataPort({ api: api.localChat,
 } })
 function onSpaceCreated(id: string) {
   return workbench.newTask({ spaceId: id })
+}
+async function onSpaceArchived(id: string) {
+  if (router.currentRoute.value.path === '/tasks' && selectedTask.value?.session.spaceId.value === id)
+    await workbench.newTask({ spaceId: null })
 }
 async function beforeTaskMove(id: string) {
   return await workbench.pool.peek({ scheme: 'task', id, data: {} })?.flushDrafts() ?? true

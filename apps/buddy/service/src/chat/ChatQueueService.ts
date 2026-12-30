@@ -6,6 +6,7 @@ import type { BuddyAgentRunner } from '../agent/execution/BuddyAgentRunner'
 import type { BuddyTurnLauncher } from '../agent/execution/BuddyTurnLauncher'
 import type { BuddyStartTurnInput } from '../BuddyRuntime'
 import type { RunEventAvailability, RunEventObservation } from '../events/RunEventPorts'
+import type { SpaceArchiveLookup } from '../spaces/spaceExecutionGuard'
 import type { ChatQueueRepository, QueuedTurnRequestInput } from '../storage/chatQueueRepository'
 import type { RunInputRepository } from '../storage/runInputRepository'
 import type { RunRecord } from '../storage/runRecord'
@@ -21,11 +22,13 @@ import { getAttachmentLabels } from '../attachments/attachmentLabels'
 import { buddyExecutionFingerprint } from '../buddies/BuddyExecutionDefinition'
 import { RunEventCorruptionError } from '../events/RunEventFailure'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
+import { assertSpaceNotArchived, isSpaceArchivedById } from '../spaces/spaceExecutionGuard'
 
 export interface ChatQueueServiceOptions {
   availability?: Pick<RunEventAvailability, 'assertConversationWritable' | 'assertRunExecutable'>
   getRunPermissionCeiling: (runId: string) => BuddyExecutionProfile | undefined
   queue: ChatQueueRepository
+  spaces?: SpaceArchiveLookup
   turns: Pick<ChatTurnService, 'cancel' | 'prepareStart' | 'refreshQueuedInput' | 'validatePreparedInput'>
   requests: Pick<TurnRequestRepository, 'prepare'>
   launcher: Pick<BuddyTurnLauncher, 'launch'>
@@ -155,6 +158,8 @@ export class ChatQueueService {
       const target = this.#options.queue.validateDelivery(prepared)
       if (prepared.delivery?.mode === 'current' && target && !this.#canFollowUp(target.run, prepared))
         throw new BuddyServiceError('INPUT_DELIVERY_INCOMPATIBLE')
+      if (prepared.spaceId)
+        assertSpaceNotArchived(this.#options.spaces?.findById(prepared.spaceId))
       result = this.#options.queue.enqueue({ ...prepared, requestFingerprint: fingerprint })
     }
     catch (error) {
@@ -327,8 +332,12 @@ export class ChatQueueService {
   }
 
   #deliver(input: QueuedTurnRequestInput, runId: string, mode: 'steer' | 'followUp', promoteNext = false) {
+    if (input.spaceId)
+      assertSpaceNotArchived(this.#options.spaces?.findById(input.spaceId))
     this.#options.availability?.assertRunExecutable(runId)
     return this.#options.runner[mode](runId, () => {
+      if (input.spaceId)
+        assertSpaceNotArchived(this.#options.spaces?.findById(input.spaceId))
       this.#options.availability?.assertRunExecutable(runId)
       const documents = input.attachmentBindings.flatMap(binding => isDocumentMimeType(binding.mimeType)
         ? [{ attachmentId: binding.id, mimeType: binding.mimeType }]
@@ -410,6 +419,8 @@ export class ChatQueueService {
   }
 
   #canDispatch(scope: QueuedTurnRequestInput): boolean {
+    if (isSpaceArchivedById(this.#options.spaces, scope.spaceId))
+      return false
     try {
       this.#options.availability?.assertConversationWritable(scope.conversationId)
     }

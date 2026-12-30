@@ -54,6 +54,8 @@ export function registerSpacesIpc(context: LocalChatIpcContext): void {
     if (error)
       throw new Error(error)
   })
+  handle(LOCAL_CHAT_IPC_CHANNELS.spacesArchive, (_event, input) => request(spacesRpc.archive, spacesRequestSchemas.spaceId.parse(input)))
+
   handle(LOCAL_CHAT_IPC_CHANNELS.spacesCreate, (_event, input) => {
     const parsed = spacesRequestSchemas.spaceCreate.parse(input)
     return request(spacesRpc.create, withSpaceDirectorySelection(parsed, spaceDirectorySelections))
@@ -62,6 +64,8 @@ export function registerSpacesIpc(context: LocalChatIpcContext): void {
   handle(LOCAL_CHAT_IPC_CHANNELS.spacesDelete, (_event, input) => request(spacesRpc.delete, spacesRequestSchemas.spaceId.parse(input)))
 
   handle(LOCAL_CHAT_IPC_CHANNELS.spacesList, (_event, input) => request(spacesRpc.list, validationRequestSchemas.limit.parse(input)))
+
+  handle(LOCAL_CHAT_IPC_CHANNELS.spacesRestore, (_event, input) => request(spacesRpc.restore, spacesRequestSchemas.spaceId.parse(input)))
 
   handle(LOCAL_CHAT_IPC_CHANNELS.spacesSearchFiles, (_event, input) => request(spacesRpc.searchFiles, spacesRequestSchemas.spaceFileSearch.parse(input)))
 

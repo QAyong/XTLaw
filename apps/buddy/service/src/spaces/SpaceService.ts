@@ -128,6 +128,8 @@ export class SpaceService {
 
   async #update(input: UpdateSpaceInput): Promise<SpaceRecord> {
     const space = requireActiveSpace(this.#spaces.findById(input.spaceId))
+    if (space.archivedAt != null)
+      throw new SpaceArchivedError()
     const name = requireSpaceName(input.name)
     if (
       input.primaryDirectory
@@ -191,10 +193,14 @@ export class SpaceService {
   }
 
   async #grantAdditionalDirectory(input: { root: string, spaceId: string }): Promise<DirectoryGrantMutation> {
-    requireActiveSpace(this.#spaces.findById(input.spaceId))
+    const current = requireActiveSpace(this.#spaces.findById(input.spaceId))
+    if (current.archivedAt != null)
+      throw new SpaceArchivedError()
     const resolved = await resolveSpaceDirectory(input.root, { create: true })
     this.#requireOpen()
     const space = requireActiveSpace(this.#spaces.findById(input.spaceId))
+    if (space.archivedAt != null)
+      throw new SpaceArchivedError()
 
     const existing = [...getSpaceDirectories(space)]
       .sort((left, right) => right.canonicalRoot.length - left.canonicalRoot.length)
@@ -279,6 +285,58 @@ export class SpaceService {
     }
   }
 
+  archive(spaceId: string): Promise<SpaceRecord> {
+    return this.#serialize(spaceId, () => this.#archive(spaceId))
+  }
+
+  #archive(spaceId: string): SpaceRecord {
+    const space = requireActiveSpace(this.#spaces.findById(spaceId))
+    if (space.archivedAt != null)
+      return space
+    if (this.#spaces.hasEnabledAutomations(spaceId))
+      throw new SpaceHasEnabledAutomationsError()
+    if (this.#spaces.hasActiveRuns(spaceId) || this.#spaces.hasRunningAutomations(spaceId))
+      throw new SpaceHasActiveRunsError()
+    const archivedAt = new Date().toISOString()
+    const archived = this.#spaces.archive(spaceId, archivedAt, {
+      createdAt: archivedAt,
+      eventType: 'space.config.updated',
+      id: randomUUID(),
+      payload: {
+        changes: {
+          archivedAt: { from: space.archivedAt ?? null, to: archivedAt },
+        },
+      },
+      spaceId: space.id,
+    })
+    this.#publish('updated', space, archived)
+    return archived
+  }
+
+  restore(spaceId: string): Promise<SpaceRecord> {
+    return this.#serialize(spaceId, () => this.#restore(spaceId))
+  }
+
+  #restore(spaceId: string): SpaceRecord {
+    const space = requireActiveSpace(this.#spaces.findById(spaceId))
+    if (space.archivedAt == null)
+      return space
+    const restoredAt = new Date().toISOString()
+    const restored = this.#spaces.restore(spaceId, restoredAt, {
+      createdAt: restoredAt,
+      eventType: 'space.config.updated',
+      id: randomUUID(),
+      payload: {
+        changes: {
+          archivedAt: { from: space.archivedAt, to: null },
+        },
+      },
+      spaceId: space.id,
+    })
+    this.#publish('updated', space, restored)
+    return restored
+  }
+
   delete(spaceId: string): Promise<SpaceRecord> {
     return this.#serialize(spaceId, () => this.#delete(spaceId))
   }
@@ -350,7 +408,7 @@ export class SpaceService {
     }))
     if (!before || JSON.stringify(getSpaceDirectories(before)) !== JSON.stringify(getSpaceDirectories(current)))
       facets.push('directories')
-    if (!before || before.revokedAt !== current.revokedAt)
+    if (!before || before.revokedAt !== current.revokedAt || (before.archivedAt ?? null) !== (current.archivedAt ?? null))
       facets.push('availability')
     this.#changes.fire(copyEventSnapshot({
       sourceId: this.#sourceId,
@@ -627,5 +685,23 @@ export class SpaceHasActiveRunsError extends Error {
   constructor() {
     super('XTLaw cannot change space directories or delete a space with active runs')
     this.name = 'SpaceHasActiveRunsError'
+  }
+}
+
+export class SpaceHasEnabledAutomationsError extends Error {
+  readonly code = 'SPACE_HAS_ENABLED_AUTOMATIONS'
+
+  constructor() {
+    super('XTLaw cannot archive a space with enabled automations')
+    this.name = 'SpaceHasEnabledAutomationsError'
+  }
+}
+
+export class SpaceArchivedError extends Error {
+  readonly code = 'SPACE_ARCHIVED'
+
+  constructor() {
+    super('XTLaw space is archived')
+    this.name = 'SpaceArchivedError'
   }
 }

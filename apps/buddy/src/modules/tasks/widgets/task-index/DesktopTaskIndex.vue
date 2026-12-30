@@ -10,7 +10,7 @@ import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { SpaceDirectorySource, TaskSpaceInput } from '@/modules/tasks/state/task-index/typing'
 import { Tag20Regular } from '@vicons/fluent'
 import { NAlert, NButton, NInput, NModal, NTooltip, useMessage } from 'naive-ui'
-import { computed, shallowRef, toRef, useTemplateRef } from 'vue'
+import { computed, onScopeDispose, shallowRef, toRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopSpaceDialog from '@/modules/tasks/widgets/task-index/DesktopSpaceDialog.vue'
 import DesktopTaskRow from '@/modules/tasks/widgets/task-index/DesktopTaskRow.vue'
@@ -31,6 +31,7 @@ import { useTaskEnvironment } from '../../taskContext'
 import DesktopTaskArchiveAction from './DesktopTaskArchiveAction.vue'
 import DesktopTaskMarkManager from './DesktopTaskMarkManager.vue'
 import DesktopTaskMoveToSpaceDialog from './DesktopTaskMoveToSpaceDialog.vue'
+import { showArchiveMessage } from './showArchiveMessage'
 import { pinnedHistoryInsertion } from './taskHistoryInsertion'
 
 const props = defineProps<{
@@ -45,6 +46,8 @@ const props = defineProps<{
   spaces: ReadonlyArray<LocalSpace>
   selectSpaceDirectory: (source?: SpaceDirectorySource) => Promise<string | null>
   createSpace: (input: TaskSpaceInput) => Promise<boolean>
+  archiveSpace: (spaceId: string) => Promise<boolean>
+  restoreSpace: (spaceId: string) => Promise<boolean>
   moveTaskToSpace: (taskId: string, spaceId: string) => Promise<boolean>
   updateSpace: (input: TaskSpaceInput & { spaceId: string }) => Promise<boolean>
   tasks: ReadonlyArray<LocalConversationSummary>
@@ -88,7 +91,7 @@ const taskMoveTarget = computed(() => props.tasks.find(task => task.id === taskM
 const taskMoveBusy = computed(() => Boolean(taskMoveTargetId.value && props.pendingConversationIds?.includes(taskMoveTargetId.value)))
 const sidebarElement = useTemplateRef<HTMLElement>('sidebarElement')
 const moveTargets = computed(() => props.spaces
-  .filter(space => space.revokedAt === null)
+  .filter(space => space.revokedAt === null && !space.archivedAt)
   .map(space => ({ id: space.id, name: space.name })))
 function taskMenuBindings(task: LocalConversationSummary) {
   const archiveBindings = {
@@ -149,7 +152,6 @@ const {
   openSpaceCreator,
   pinTask,
   pinSpace,
-  pinnedItems: visiblePinnedItems,
   pinnedRows,
   recordScrollAnchor,
   reorderPinnedItem,
@@ -176,6 +178,7 @@ const {
 } = useTaskIndexController({
   getUntitledLabel: () => t('desktop.tasks.untitled'),
   markStates: () => props.marks.states.value,
+  onArchiveSpace: spaceId => void archiveSpace(spaceId),
   onCreateSpace: input => props.createSpace(input),
   onDeleteTask: (conversationId, expectedRevision) => emit('deleteTask', conversationId, expectedRevision),
   onDeleteSpace: spaceId => emit('deleteSpace', spaceId),
@@ -211,9 +214,96 @@ async function openSearchTask(hit: HistorySearchHit, query: string) {
     message.error(t('desktop.search.unavailable'))
 }
 
+const pendingArchives = new Set<string>()
+const undoSpace = shallowRef<{ id: string, archivedAt: string } | null>(null)
+let undoMessage: ReturnType<typeof showArchiveMessage> | undefined
+let disposed = false
+function clearSpaceUndo() {
+  undoSpace.value = null
+  undoMessage?.destroy()
+  undoMessage = undefined
+}
+onScopeDispose(() => {
+  disposed = true
+  clearSpaceUndo()
+})
+watch(() => props.spaces, (spaces) => {
+  const receipt = undoSpace.value
+  if (receipt && !spaces.some(space => space.id === receipt.id && space.archivedAt === receipt.archivedAt && !space.revokedAt))
+    clearSpaceUndo()
+})
+async function archiveSpace(id: string) {
+  if (pendingArchives.has(id))
+    return
+  pendingArchives.add(id)
+  try {
+    if (!await props.archiveSpace(id) || disposed)
+      return
+    const archivedAt = props.spaces.find(space => space.id === id)?.archivedAt
+    if (!archivedAt)
+      return
+    clearSpaceUndo()
+    const receipt = { id, archivedAt }
+    undoSpace.value = receipt
+    const busy = shallowRef(false)
+    undoMessage = showArchiveMessage(message, {
+      label: () => t('desktop.tasks.spaceArchived'),
+      undoLabel: () => t('desktop.archive.undo'),
+      disabled: () => busy.value || undoSpace.value !== receipt,
+      async undo() {
+        if (busy.value || undoSpace.value !== receipt)
+          return
+        busy.value = true
+        try {
+          if (await props.restoreSpace(id) && undoSpace.value === receipt)
+            clearSpaceUndo()
+        }
+        finally {
+          busy.value = false
+        }
+      },
+      onAfterLeave() {
+        if (undoSpace.value === receipt) {
+          undoSpace.value = null
+          undoMessage = undefined
+        }
+      },
+    })
+  }
+  finally {
+    pendingArchives.delete(id)
+  }
+}
+
+const spaceRestoreTargetId = shallowRef<string | null>(null)
+const spaceRestoreBusy = shallowRef(false)
+const spaceRestoreTarget = computed(() => props.spaces.find(space => space.id === spaceRestoreTargetId.value && space.revokedAt === null && space.archivedAt) ?? null)
+
 function openSearchSpace(spaceId: string) {
   searchOpen.value = false
+  const space = props.spaces.find(item => item.id === spaceId)
+  if (space?.archivedAt) {
+    spaceRestoreTargetId.value = spaceId
+    return
+  }
   emit('newTask', spaceId)
+}
+
+async function confirmSearchSpaceRestore() {
+  const spaceId = spaceRestoreTargetId.value
+  if (!spaceId || spaceRestoreBusy.value)
+    return
+  spaceRestoreBusy.value = true
+  try {
+    if (await props.restoreSpace(spaceId) && spaceRestoreTargetId.value === spaceId)
+      spaceRestoreTargetId.value = null
+  }
+  catch (error) {
+    message.error(resolveLocalChatErrorMessage(error, props.language))
+  }
+  finally {
+    spaceRestoreBusy.value = false
+  }
 }
 </script>
 
@@ -245,7 +335,7 @@ function openSearchSpace(spaceId: string) {
     <div class="desktop-task-sidebar__content">
       <nav :style="sidebarLayoutStyle">
         <DesktopTaskSidebarSection
-          v-if="visiblePinnedItems.length > 0"
+          v-if="pinnedRows.length > 0"
           :expanded="isSectionExpanded('pinned')"
           :items="pinnedRows"
           :unread-label="pinnedRows.some(row => row.hasUnread) ? unreadLabel : undefined"
@@ -481,6 +571,29 @@ function openSearchSpace(spaceId: string) {
           @click="confirmSpaceDelete"
         >
           {{ t('common.delete') }}
+        </NButton>
+      </template>
+    </NModal>
+
+    <NModal
+      :show="spaceRestoreTarget !== null"
+      data-testid="space-restore-confirm"
+      preset="dialog"
+      :title="t('desktop.tasks.restoreSpace')"
+      :mask-closable="!spaceRestoreBusy"
+      :closable="!spaceRestoreBusy"
+      :close-on-esc="!spaceRestoreBusy"
+      @update:show="!$event && !spaceRestoreBusy && (spaceRestoreTargetId = null)"
+    >
+      <p class="m-0 leading-relaxed">
+        {{ t('desktop.tasks.restoreSpaceConfirmMessage', { name: spaceRestoreTarget?.name ?? '' }) }}
+      </p>
+      <template #action>
+        <NButton :disabled="spaceRestoreBusy" @click="spaceRestoreTargetId = null">
+          {{ t('common.cancel') }}
+        </NButton>
+        <NButton type="primary" :loading="spaceRestoreBusy" :disabled="spaceRestoreBusy" @click="confirmSearchSpaceRestore">
+          {{ t('desktop.tasks.restoreSpace') }}
         </NButton>
       </template>
     </NModal>

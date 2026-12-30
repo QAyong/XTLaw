@@ -92,6 +92,8 @@ export interface TaskIndex {
   tasks: State<readonly LocalConversationSummary[]>
   createSpace: (input: TaskSpaceInput) => Promise<boolean>
   updateSpace: (input: TaskSpaceInput & { spaceId: string }) => Promise<boolean>
+  archiveSpace: (spaceId: string) => Promise<boolean>
+  restoreSpace: (spaceId: string) => Promise<boolean>
   deleteSpace: (spaceId: string) => Promise<boolean>
   deleteTask: (taskId: string, expectedRevision: number) => Promise<void>
   renameTask: (taskId: string, title: string) => Promise<boolean>

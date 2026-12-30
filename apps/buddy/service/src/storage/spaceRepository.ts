@@ -24,6 +24,7 @@ export type SpaceAdditionalDirectoryBindingRecord = SpaceDirectoryBindingRecordB
 
 export interface SpaceRecord {
   activeRunCount: number
+  archivedAt?: string | null
   icon: SpaceIcon
   iconColor: SpaceIconColor
   additionalDirectories: readonly SpaceAdditionalDirectoryBindingRecord[]
@@ -81,16 +82,21 @@ export interface UpdateSpaceRecordInput {
 }
 
 export interface SpaceRepository {
+  archive: (id: string, archivedAt: string, event: SpaceEventInput) => SpaceRecord
   create: (input: CreateSpaceRecordInput) => SpaceRecord
   delete: (id: string, deletedAt: string, event: SpaceEventInput) => SpaceRecord
   findById: (id: string) => SpaceRecord | null
   hasActiveRuns: (id: string) => boolean
+  hasEnabledAutomations: (id: string) => boolean
+  hasRunningAutomations: (id: string) => boolean
   list: () => SpaceRecord[]
+  restore: (id: string, restoredAt: string, event: SpaceEventInput) => SpaceRecord
   update: (input: UpdateSpaceRecordInput) => SpaceRecord
 }
 
 interface SpaceRow {
   active_run_count: number
+  archived_at: string | null
   icon: SpaceIcon
   icon_color: SpaceIconColor
   created_at: string
@@ -169,7 +175,15 @@ export function createSpaceRepository(database: DatabaseSync): SpaceRepository {
     UPDATE spaces
     SET name = ?, memory_scope = ?, icon = COALESCE(?, icon),
         icon_color = COALESCE(?, icon_color), updated_at = ?
-    WHERE id = ? AND revoked_at IS NULL
+    WHERE id = ? AND revoked_at IS NULL AND archived_at IS NULL
+  `)
+  const archiveSpace = database.prepare(`
+    UPDATE spaces SET archived_at = ?, updated_at = ?
+    WHERE id = ? AND revoked_at IS NULL AND archived_at IS NULL
+  `)
+  const restoreSpace = database.prepare(`
+    UPDATE spaces SET archived_at = NULL, updated_at = ?
+    WHERE id = ? AND revoked_at IS NULL AND archived_at IS NOT NULL
   `)
   const deleteSpace = database.prepare(`
     UPDATE spaces SET revoked_at = ?, updated_at = ?
@@ -192,6 +206,25 @@ export function createSpaceRepository(database: DatabaseSync): SpaceRepository {
     WHERE conversations.space_id = ? AND runs.status IN ('queued', 'running')
     LIMIT 1
   `)
+  const findEnabledAutomation = database.prepare(`
+    SELECT 1
+    FROM automations
+    WHERE space_id = ? AND deleted_at IS NULL AND status = 'active'
+    LIMIT 1
+  `)
+  const findRunningAutomation = database.prepare(`
+    SELECT 1
+    FROM automation_occurrences
+    INNER JOIN automations ON automations.id = automation_occurrences.automation_id
+    LEFT JOIN runs ON runs.id = automation_occurrences.run_id
+    WHERE automations.space_id = ?
+      AND automation_occurrences.deleted_at IS NULL
+      AND (
+        (automation_occurrences.status = 'queued' AND automation_occurrences.run_id IS NULL)
+        OR (automation_occurrences.status = 'bound' AND runs.status IN ('queued', 'running'))
+      )
+    LIMIT 1
+  `)
 
   const readDirectoryRows = (spaceId: string): SpaceDirectoryBindingRow[] => {
     return listDirectories.all(spaceId) as unknown as SpaceDirectoryBindingRow[]
@@ -202,6 +235,18 @@ export function createSpaceRepository(database: DatabaseSync): SpaceRepository {
   }
 
   return {
+    archive(id, archivedAt, event) {
+      return withTransaction(database, () => {
+        if (Number(archiveSpace.run(archivedAt, archivedAt, id).changes) === 1) {
+          persistSpaceEvent(insertEvent, event)
+          return requireSpace(readSpace(id), id)
+        }
+        const current = requireSpace(readSpace(id), id)
+        if (current.revokedAt !== null)
+          throw new Error(`XTLaw space was not archived: ${id}`)
+        return current
+      })
+    },
     create(input) {
       return withTransaction(database, () => {
         validateDirectorySet(input.primaryDirectory, input.additionalDirectories)
@@ -233,12 +278,33 @@ export function createSpaceRepository(database: DatabaseSync): SpaceRepository {
     hasActiveRuns(id) {
       return Boolean(findActiveRun.get(id))
     },
+    hasEnabledAutomations(id) {
+      return Boolean(findEnabledAutomation.get(id))
+    },
+    hasRunningAutomations(id) {
+      return Boolean(findRunningAutomation.get(id))
+    },
     list() {
       return (list.all() as unknown as SpaceRow[])
         .map(row => toSpace(row, readDirectoryRows(row.id)))
     },
+    restore(id, restoredAt, event) {
+      return withTransaction(database, () => {
+        if (Number(restoreSpace.run(restoredAt, id).changes) === 1) {
+          persistSpaceEvent(insertEvent, event)
+          return requireSpace(readSpace(id), id)
+        }
+        const current = requireSpace(readSpace(id), id)
+        if (current.revokedAt !== null)
+          throw new Error(`XTLaw space was not restored: ${id}`)
+        return current
+      })
+    },
     update(input) {
       return withTransaction(database, () => {
+        const existingSpace = find.get(input.id) as SpaceRow | undefined
+        if (existingSpace?.archived_at != null)
+          throw spaceArchivedError()
         validateDirectorySet(input.primaryDirectory, input.additionalDirectories)
         const directories = withDirectoryRoles(input.primaryDirectory, input.additionalDirectories)
         const current = readDirectoryRows(input.id)
@@ -358,6 +424,10 @@ function validateDirectorySet(
     throw new Error('XTLaw space has duplicate directory roots')
 }
 
+function spaceArchivedError(): Error {
+  return Object.assign(new Error('XTLaw space is archived'), { code: 'SPACE_ARCHIVED' })
+}
+
 function requireSpace(value: SpaceRecord | null, id: string): SpaceRecord {
   if (!value)
     throw new Error(`XTLaw space was not persisted: ${id}`)
@@ -371,6 +441,7 @@ function toSpace(
   const primaryDirectory = directories.find(directory => directory.is_primary === 1) ?? null
   return {
     activeRunCount: row.active_run_count,
+    archivedAt: row.archived_at ?? null,
     icon: row.icon,
     iconColor: row.icon_color,
     additionalDirectories: directories

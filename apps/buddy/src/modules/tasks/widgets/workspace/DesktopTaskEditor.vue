@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ChatReadingPositions } from '../transcript/chatMessageViewport'
+import { NAlert, NButton } from 'naive-ui'
 import { computed, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
@@ -52,6 +53,19 @@ const { t } = useBuddyI18n(language)
 const { workspace } = tasks
 const { spaces, ...indexActions } = tasks.index
 const { activeSpace, activeTaskId, currentTitle } = tasks.session
+const restoringSpace = shallowRef(false)
+async function restoreSpace() {
+  const space = activeSpace.value
+  if (!space?.archivedAt || restoringSpace.value)
+    return
+  restoringSpace.value = true
+  try {
+    await tasks.index.restoreSpace(space.id)
+  }
+  finally {
+    restoringSpace.value = false
+  }
+}
 const { actions: taskActions, select: selectTaskAction } = useTaskMenuActions({
   task: () => ({
     taskId: activeTaskId.value,
@@ -142,7 +156,13 @@ useProvideChatContent({
         <slot name="actions" :options="taskActions" :select="selectTaskAction" :label="t('desktop.tasks.moreActions')" />
       </template>
     </DesktopChatWorkspaceHeader>
-    <DesktopTaskArchiveNotice v-if="tasks.session.activeTask.value?.archivedAt" :task="tasks.session.activeTask.value" :actions="tasks.index.archive" :language="language" />
+    <NAlert v-if="activeSpace?.archivedAt" :show-icon="false" type="info">
+      {{ t('desktop.tasks.spaceArchivedReadOnly') }}
+      <NButton text :loading="restoringSpace" @click="restoreSpace">
+        {{ t('desktop.tasks.restoreSpace') }}
+      </NButton>
+    </NAlert>
+    <DesktopTaskArchiveNotice v-else-if="tasks.session.activeTask.value?.archivedAt" :task="tasks.session.activeTask.value" :actions="tasks.index.archive" :language="language" />
     <DesktopChatWorkspace
       :active="active"
       :view-id="viewId"

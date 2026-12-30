@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto'
 import { Emitter } from '../../../shared/events/Emitter'
 import { copyEventSnapshot } from '../../../shared/events/eventSnapshot'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
-import { requireActiveSpace } from '../spaces/requireActiveSpace'
 import { createSpaceExecutionContext, matchesSpaceExecutionContext } from '../spaces/spaceExecutionContext'
+import { requireExecutableSpace } from '../spaces/spaceExecutionGuard'
 
 export type ConversationMetadataCommit = EventSnapshot<{
   commitId: string
@@ -144,7 +144,7 @@ export class ConversationMetadataService {
     this.#options.assertWritable?.(input.id)
     return moves.mutations.run(input.id, async () => {
       const current = this.#requireActive(input.id)
-      requireActiveSpace(spaces.findById(input.spaceId))
+      requireExecutableSpace(spaces.findById(input.spaceId))
       if (current.spaceId === input.spaceId)
         return current
       if (current.spaceId !== null)
@@ -156,7 +156,7 @@ export class ConversationMetadataService {
           throw new BuddyServiceError('CONVERSATION_QUEUE_NOT_EMPTY')
       }
       assertIdle()
-      const target = createSpaceExecutionContext(requireActiveSpace(spaces.findById(input.spaceId)))
+      const target = createSpaceExecutionContext(requireExecutableSpace(spaces.findById(input.spaceId)))
       await moves.validateTarget(current, input.spaceId)
       const result = await this.#options.sessions.invalidateConversation(input.id)
       if (result.degraded)
@@ -165,7 +165,7 @@ export class ConversationMetadataService {
         throw new BuddyServiceError('CONVERSATION_BUSY')
       this.#requireActive(input.id)
       assertIdle()
-      if (!matchesSpaceExecutionContext(requireActiveSpace(spaces.findById(input.spaceId)), target))
+      if (!matchesSpaceExecutionContext(requireExecutableSpace(spaces.findById(input.spaceId)), target))
         throw new BuddyServiceError('DIRECTORY_NOT_AUTHORIZED')
       const conversation = this.#options.repository.setSpace({ ...input, updatedAt: new Date().toISOString() })
       if (!conversation)

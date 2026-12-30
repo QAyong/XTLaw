@@ -86,7 +86,7 @@ export function createAutomationTurnRepository(database: DatabaseSync): Automati
   const findConversation = database.prepare(`SELECT *, ${CONVERSATION_CURRENT_MODEL_SELECTION_SQL} AS actor_model_selection_json FROM conversations WHERE id = ?`)
   const findRun = database.prepare('SELECT * FROM runs WHERE id = ?')
   const findActiveSpace = database.prepare(`
-    SELECT id FROM spaces WHERE id = ? AND revoked_at IS NULL
+    SELECT id FROM spaces WHERE id = ? AND revoked_at IS NULL AND archived_at IS NULL
   `)
   const listSpaceDirectories = database.prepare(`
     SELECT id, revision, is_primary

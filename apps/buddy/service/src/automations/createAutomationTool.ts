@@ -24,6 +24,7 @@ import {
 } from '../../../shared/automation'
 
 import { createToolClassificationFailure } from '../approvals/toolClassification'
+import { isSpaceArchivedError } from '../spaces/spaceExecutionGuard'
 import { AutomationServiceError } from './AutomationService'
 import { AUTOMATION_TOOL_NAME, AUTOMATION_TOOLS } from './automationToolContract'
 
@@ -369,9 +370,9 @@ function failure(operation: AutomationToolDetails['operation'], code: string) {
 }
 
 function readAutomationErrorCode(error: unknown): string {
-  return error instanceof AutomationServiceError
-    ? error.code
-    : 'AUTOMATION_OPERATION_FAILED'
+  if (error instanceof AutomationServiceError)
+    return error.code
+  return isSpaceArchivedError(error) ? 'SPACE_ARCHIVED' : 'AUTOMATION_OPERATION_FAILED'
 }
 
 function readOperation(input: unknown): AutomationToolDetails['operation'] {

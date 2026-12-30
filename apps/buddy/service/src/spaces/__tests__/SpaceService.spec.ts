@@ -349,6 +349,201 @@ describe('spaceService', () => {
 
     expect(binding.resources_trusted_at).toBe('2026-09-01T00:00:00.000Z')
   }, MIGRATION_TEST_TIMEOUT)
+
+  it('archives and restores with persisted archivedAt, space_events and updated availability commits while keeping directories', async () => {
+    const fixture = await createFixture()
+    const extra = join(fixture.root, 'extra-archive')
+    await mkdir(extra)
+    const created = await fixture.service.create({
+      ...spaceInput('Archive me', fixture.directory),
+      additionalDirectoryChanges: { add: [extra], remove: [] },
+      additionalDirectorySelectionsVerified: true,
+      icon: 'star-filled',
+      iconColor: 'blue-bright',
+    })
+    expect(created.archivedAt).toBeNull()
+    const events: SpaceCommit[] = []
+    fixture.service.onDidCommit(event => events.push(event))
+
+    const archived = await fixture.service.archive(created.id)
+    expect(archived).toMatchObject({
+      id: created.id,
+      name: 'Archive me',
+      archivedAt: expect.any(String),
+      revokedAt: null,
+      primaryDirectory: created.primaryDirectory,
+      additionalDirectories: created.additionalDirectories,
+    })
+    expect(fixture.database.prepare('SELECT archived_at, revoked_at FROM spaces WHERE id = ?').get(created.id))
+      .toEqual({ archived_at: archived.archivedAt, revoked_at: null })
+    expect(createSpaceRepository(fixture.database).findById(created.id)?.archivedAt).toBe(archived.archivedAt)
+    expect(fixture.service.list()).toMatchObject([{ id: created.id, archivedAt: archived.archivedAt }])
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: 'updated', spaceId: created.id, facets: ['availability'], revokedDirectoryIds: [] })
+    expect(events[0]?.directories).toHaveLength(2)
+
+    const again = await fixture.service.archive(created.id)
+    expect(again.archivedAt).toBe(archived.archivedAt)
+    expect(events).toHaveLength(1)
+
+    const updateInput = {
+      ...spaceInput('Should not apply', fixture.directory),
+      spaceId: created.id,
+      primaryDirectory: { id: created.primaryDirectory!.id, root: fixture.directory },
+    }
+    await expect(fixture.service.update(updateInput)).rejects.toMatchObject({ code: 'SPACE_ARCHIVED' })
+    await expect(fixture.service.update({ ...updateInput, name: 'Archive me' })).rejects.toMatchObject({ code: 'SPACE_ARCHIVED' })
+    await expect(fixture.service.grantAdditionalDirectory({
+      spaceId: created.id,
+      root: join(fixture.root, 'blocked-grant'),
+    })).rejects.toMatchObject({ code: 'SPACE_ARCHIVED' })
+
+    const repository = createSpaceRepository(fixture.database)
+    expect(() => repository.update({
+      additionalDirectories: [],
+      event: {
+        createdAt: '2026-11-10T00:00:00.000Z',
+        eventType: 'space.config.updated',
+        id: 'direct-archived-update',
+        payload: {},
+        spaceId: created.id,
+      },
+      id: created.id,
+      memoryScope: 'space_only',
+      name: 'Direct write',
+      primaryDirectory: null,
+      updatedAt: '2026-11-10T00:00:00.000Z',
+    })).toThrowError(expect.objectContaining({ code: 'SPACE_ARCHIVED' }))
+
+    const afterBlocked = repository.findById(created.id)!
+    expect(afterBlocked).toMatchObject({
+      name: 'Archive me',
+      memoryScope: 'personal_and_space',
+      archivedAt: archived.archivedAt,
+      additionalDirectories: created.additionalDirectories,
+      primaryDirectory: created.primaryDirectory,
+    })
+
+    const restored = await fixture.service.restore(created.id)
+    expect(restored).toMatchObject({
+      archivedAt: null,
+      primaryDirectory: created.primaryDirectory,
+      additionalDirectories: created.additionalDirectories,
+    })
+    expect(fixture.database.prepare('SELECT archived_at FROM spaces WHERE id = ?').get(created.id)).toEqual({ archived_at: null })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toMatchObject({ kind: 'updated', spaceId: created.id, facets: ['availability'], revokedDirectoryIds: [] })
+
+    const restoredAgain = await fixture.service.restore(created.id)
+    expect(restoredAgain.archivedAt).toBeNull()
+    expect(events).toHaveLength(2)
+
+    const persistedEvents = fixture.database.prepare('SELECT event_type, payload_json FROM space_events WHERE space_id = ? ORDER BY rowid').all(created.id) as Array<{ event_type: string, payload_json: string }>
+    expect(persistedEvents.map(row => ({ eventType: row.event_type, payload: JSON.parse(row.payload_json) }))).toEqual([
+      { eventType: 'space.config.updated', payload: { changes: { archivedAt: { from: null, to: archived.archivedAt } } } },
+      { eventType: 'space.config.updated', payload: { changes: { archivedAt: { from: archived.archivedAt, to: null } } } },
+    ])
+
+    const renamed = await fixture.service.update({ ...updateInput, name: 'Editable after restore' })
+    expect(renamed).toMatchObject({ name: 'Editable after restore', archivedAt: null })
+    expect(events).toHaveLength(3)
+  })
+
+  it('rejects archive and restore for missing or deleted spaces with SPACE_UNAVAILABLE', async () => {
+    const fixture = await createFixture()
+    await expect(fixture.service.archive('missing')).rejects.toMatchObject({ code: 'SPACE_UNAVAILABLE' })
+    await expect(fixture.service.restore('missing')).rejects.toMatchObject({ code: 'SPACE_UNAVAILABLE' })
+
+    const deleted = await fixture.service.create(spaceInput('Deleted', fixture.directory))
+    await fixture.service.delete(deleted.id)
+    await expect(fixture.service.archive(deleted.id)).rejects.toMatchObject({ code: 'SPACE_UNAVAILABLE' })
+    await expect(fixture.service.restore(deleted.id)).rejects.toMatchObject({ code: 'SPACE_UNAVAILABLE' })
+  })
+
+  it('blocks archive while runs are active and allows archive after runs finish', async () => {
+    const fixture = await createFixture()
+    const space = await fixture.service.create(spaceInput('Busy', fixture.directory))
+    const events: SpaceCommit[] = []
+    fixture.service.onDidCommit(event => events.push(event))
+    seedTurn(fixture.database, space.id)
+
+    await expect(fixture.service.archive(space.id)).rejects.toMatchObject({ code: 'SPACE_HAS_ACTIVE_RUNS' })
+    expect(fixture.service.list()[0]?.archivedAt).toBeNull()
+    expect(events).toEqual([])
+    expect(fixture.database.prepare('SELECT COUNT(*) AS count FROM space_events WHERE space_id = ?').get(space.id)).toEqual({ count: 0 })
+
+    const runs = createRunRepository(fixture.database)
+    runs.markRunning('run-1', '2026-08-19T00:00:01.000Z')
+    runs.reconcileTerminal('run-1', 'completed', '2026-08-19T00:00:02.000Z', null)
+    await expect(fixture.service.archive(space.id)).resolves.toMatchObject({ archivedAt: expect.any(String) })
+    expect(events).toHaveLength(1)
+  })
+
+  it('rejects archive for enabled associated automations while ignoring paused, blocked, deleted or unrelated automations', async () => {
+    const fixture = await createFixture()
+    const target = await fixture.service.create(spaceInput('Target', fixture.directory))
+    const unrelated = await fixture.service.create(spaceInput('Unrelated', fixture.root))
+    seedAutomation(fixture.database, { id: 'auto-active', spaceId: target.id, status: 'active' })
+    seedAutomation(fixture.database, { id: 'auto-paused', spaceId: unrelated.id, status: 'paused' })
+    seedAutomation(fixture.database, { id: 'auto-blocked', spaceId: unrelated.id, status: 'blocked' })
+    seedAutomation(fixture.database, { id: 'auto-completed', spaceId: unrelated.id, status: 'completed' })
+    seedAutomation(fixture.database, { id: 'auto-deleted', spaceId: unrelated.id, status: 'active', deletedAt: '2026-08-19T01:00:00.000Z' })
+
+    await expect(fixture.service.archive(target.id)).rejects.toMatchObject({ code: 'SPACE_HAS_ENABLED_AUTOMATIONS' })
+    expect(fixture.database.prepare('SELECT archived_at FROM spaces WHERE id = ?').get(target.id)).toEqual({ archived_at: null })
+
+    fixture.database.prepare('UPDATE automations SET status = \'paused\', next_run_at = NULL WHERE id = \'auto-active\'').run()
+    await expect(fixture.service.archive(target.id)).resolves.toMatchObject({ archivedAt: expect.any(String) })
+    await expect(fixture.service.archive(unrelated.id)).resolves.toMatchObject({ archivedAt: expect.any(String) })
+
+    const runningAutomation = await createFixture()
+    const runningSpace = await runningAutomation.service.create(spaceInput('Running automation', runningAutomation.directory))
+    seedAutomation(runningAutomation.database, { id: 'auto-running-enabled', spaceId: runningSpace.id, status: 'active' })
+    seedTurn(runningAutomation.database, runningSpace.id)
+    await expect(runningAutomation.service.archive(runningSpace.id)).rejects.toMatchObject({ code: 'SPACE_HAS_ENABLED_AUTOMATIONS' })
+  })
+
+  it('blocks archive for running or queued automation occurrences even when the parent automation is paused', async () => {
+    const fixture = await createFixture()
+    const space = await fixture.service.create(spaceInput('Queued automation', fixture.directory))
+    seedAutomation(fixture.database, { id: 'auto-paused-queue', spaceId: space.id, status: 'paused' })
+    seedQueuedAutomationOccurrence(fixture.database, 'auto-paused-queue', 'occ-queued')
+
+    const repository = createSpaceRepository(fixture.database)
+    expect(repository.hasActiveRuns(space.id)).toBe(false)
+    expect(repository.hasRunningAutomations(space.id)).toBe(true)
+    await expect(fixture.service.archive(space.id)).rejects.toMatchObject({ code: 'SPACE_HAS_ACTIVE_RUNS' })
+
+    fixture.database.prepare('UPDATE automation_occurrences SET status = \'cancelled\' WHERE id = \'occ-queued\'').run()
+    expect(repository.hasRunningAutomations(space.id)).toBe(false)
+    await expect(fixture.service.archive(space.id)).resolves.toMatchObject({ archivedAt: expect.any(String) })
+  })
+
+  it('serializes concurrent update, archive and restore operations per space', async () => {
+    const fixture = await createFixture()
+    const created = await fixture.service.create(spaceInput('Concurrent', fixture.directory))
+    const input = {
+      ...spaceInput('Concurrent', fixture.directory),
+      spaceId: created.id,
+      primaryDirectory: { id: created.primaryDirectory!.id, root: fixture.directory },
+    }
+
+    const firstUpdate = fixture.service.update({ ...input, name: 'Renamed before archive' })
+    const firstArchive = fixture.service.archive(created.id)
+    const [updated, archived] = await Promise.all([firstUpdate, firstArchive])
+    expect(updated.name).toBe('Renamed before archive')
+    expect(archived).toMatchObject({ name: 'Renamed before archive', archivedAt: expect.any(String) })
+
+    const blockedUpdate = fixture.service.update({ ...input, name: 'Blocked while queued' })
+    const restoring = fixture.service.restore(created.id)
+    await expect(blockedUpdate).rejects.toMatchObject({ code: 'SPACE_ARCHIVED' })
+    await expect(restoring).resolves.toMatchObject({ archivedAt: null })
+
+    const secondArchive = fixture.service.archive(created.id)
+    const updateAfterArchive = fixture.service.update({ ...input, name: 'After archive' })
+    await expect(secondArchive).resolves.toMatchObject({ archivedAt: expect.any(String) })
+    await expect(updateAfterArchive).rejects.toMatchObject({ code: 'SPACE_ARCHIVED' })
+  })
 })
 
 async function createFixture() {
@@ -400,4 +595,37 @@ function seedTurn(database: DatabaseSync, spaceId: string): void {
     userMessageContent: { text: 'hello' },
     userMessageId: 'message-1',
   })
+}
+
+function seedAutomation(
+  database: DatabaseSync,
+  input: { id: string, spaceId: string, status: 'active' | 'paused' | 'blocked' | 'completed', deletedAt?: string },
+): void {
+  database.prepare(`
+    INSERT INTO automations (
+      id, actor_id, name, prompt, space_id, execution_profile, model_mode, provider_id, model_id, reasoning,
+      schedule_kind, schedule_json, timezone, active_from, active_until,
+      status, blocked_reason, next_run_at, last_run_at, deleted_at, revision, created_at, updated_at
+    ) VALUES (
+      ?, NULL, 'Automation', 'Run prompt', ?, 'workspace_write', 'default', NULL, NULL, NULL,
+      'calendar', '{"kind":"calendar","time":"09:00"}', 'UTC', NULL, NULL,
+      ?, ?, ?, NULL, ?, 1, '2026-08-19T00:00:00.000Z', '2026-08-19T00:00:00.000Z'
+    )
+  `).run(
+    input.id,
+    input.spaceId,
+    input.status,
+    input.status === 'blocked' ? 'AUTOMATION_SPACE_UNAVAILABLE' : null,
+    input.status === 'active' ? '2026-08-20T00:00:00.000Z' : null,
+    input.deletedAt ?? null,
+  )
+}
+
+function seedQueuedAutomationOccurrence(database: DatabaseSync, automationId: string, id: string): void {
+  database.prepare(`
+    INSERT INTO automation_occurrences (
+      id, automation_id, trigger_kind, dedupe_key, scheduled_for,
+      automation_revision, execution_snapshot_json, status, queued_at
+    ) VALUES (?, ?, 'scheduled', ?, '2026-08-19T00:00:00.000Z', 1, '{}', 'queued', '2026-08-19T00:00:00.000Z')
+  `).run(id, automationId, `dedupe-${id}`)
 }

@@ -78,6 +78,16 @@ export class AgentTaskAutomationAction implements AutomationActionExecutor {
   async execute(occurrence: AutomationOccurrenceRecord & { leaseOwner: string }, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
     const snapshot = occurrence.executionSnapshot
+    if (snapshot.spaceId && this.#automationService.isSpaceArchived(snapshot.spaceId)) {
+      this.#skipAndBlock(
+        occurrence.id,
+        occurrence.leaseOwner,
+        occurrence.automationId,
+        occurrence.automationRevision,
+        'AUTOMATION_SPACE_UNAVAILABLE',
+      )
+      return
+    }
     if (!occurrence.actorSnapshot) {
       this.#automationService.finishQueued({ id: occurrence.id, leaseOwner: occurrence.leaseOwner, errorCode: 'AUTOMATION_ACTOR_UNAVAILABLE', status: 'skipped' })
       return

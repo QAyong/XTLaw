@@ -48,7 +48,7 @@ export function useAutomationEditor(props: Readonly<AutomationEditorProps>) {
   const pageTitle = computed(() => form.name.trim() || t('desktop.automations.editor.createTitle'))
   const spaceOptions = computed(() => {
     const options = props.spaces
-      .filter(space => space.revokedAt === null)
+      .filter(space => space.revokedAt === null && !space.archivedAt)
       .map(space => ({ label: space.name, value: space.id }))
     if (!form.spaceId || options.some(option => option.value === form.spaceId))
       return options

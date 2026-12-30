@@ -168,6 +168,9 @@ describe('searchHistory', () => {
     f.database.prepare('UPDATE spaces SET name = ? WHERE id = ?').run('空间乙', 'space-a')
     expect(search(f.database, { query: '空间甲' }).total).toBe(0)
     expect(search(f.database, { query: '空间乙' }).total).toBe(1)
+    // A space archive must not move conversations into the individual archive scope.
+    f.database.prepare('UPDATE spaces SET archived_at = ? WHERE id = ?').run(at(501), 'space-a')
+    expect(search(f.database, { query: '空间乙' }).total).toBe(1)
     const active = search(f.database, { query: '违约金' })
     expect(active.total).toBe(3)
     expect(active.items).toHaveLength(3)

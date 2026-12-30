@@ -20,7 +20,7 @@ function item(id = 'task', overrides: Partial<ConversationArchiveItem> = {}): Co
 function space(id: string, name: string, revokedAt: string | null = null): LocalSpace {
   return { id, name, revokedAt, icon: 'folder', iconColor: 'default', activeRunCount: 0, additionalDirectories: [], primaryDirectory: null, memoryScope: 'space_only', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' }
 }
-async function mount(items = [item()], language: 'zh-CN' | 'en-US' = 'zh-CN', spaces: readonly LocalSpace[] = []) {
+async function mount(items = [item()], language: 'zh-CN' | 'en-US' = 'zh-CN', spaces: readonly LocalSpace[] = [], restoreSpace: (spaceId: string) => Promise<boolean> = vi.fn()) {
   const ready = shallowRef(true)
   const list = vi.fn<TaskArchiveActions['list']>().mockResolvedValue({ items, nextCursor: null })
   const remove = vi.fn<TaskArchiveActions['delete']>().mockResolvedValue(true)
@@ -43,7 +43,7 @@ async function mount(items = [item()], language: 'zh-CN' | 'en-US' = 'zh-CN', sp
   }
   const root = document.createElement('div')
   document.body.append(root)
-  const app = createApp({ render: () => h(DesktopTaskArchiveManager, { actions, spaces, language, onView }) })
+  const app = createApp({ render: () => h(DesktopTaskArchiveManager, { actions, spaces, language, onView, restoreSpace }) })
   app.mount(root)
   cleanups.push(() => app.unmount())
   await nextTick()
@@ -248,6 +248,34 @@ it('passes search to the service and appends cursor pages without claiming a glo
   await vi.waitFor(() => expect(f.root.querySelectorAll('[data-archive-id]')).toHaveLength(2))
   expect(f.list).toHaveBeenLastCalledWith({ kind: 'managed', query: 'matching', limit: 50, cursor: 'next' })
   expect(f.root.textContent).not.toContain('加载更多')
+})
+
+it('separates conversations and spaces categories and restores an archived space explicitly', async () => {
+  const spaces = [
+    { ...space('active-space', '进行中的空间'), archivedAt: null },
+    { ...space('archived-space', '已归档的空间'), archivedAt: '2026-11-02T00:00:00Z' },
+    { ...space('revoked-space', '已删除的空间'), archivedAt: '2026-11-02T00:00:00Z', revokedAt: '2026-11-03T00:00:00Z' },
+  ]
+  const restoreSpace = vi.fn(async () => true)
+  const f = await mount([item()], 'zh-CN', spaces, restoreSpace)
+  expect(f.root.querySelector('[data-testid="task-archive-manager"]')).not.toBeNull()
+  expect(f.root.querySelector('[data-testid="space-archive-panel"]')).toBeNull()
+  const tabs = [...f.root.querySelectorAll<HTMLElement>('.n-tabs-tab')]
+  expect(tabs.map(tab => tab.textContent?.trim())).toEqual(['对话', '空间'])
+
+  tabs.find(tab => tab.textContent?.trim() === '空间')!.click()
+  await nextTick()
+  expect(f.root.querySelector('[data-testid="task-archive-manager"]')).toBeNull()
+  expect([...f.root.querySelectorAll('[data-archived-space-id]')].map(row => row.getAttribute('data-archived-space-id'))).toEqual(['archived-space'])
+  expect(restoreSpace).not.toHaveBeenCalled()
+
+  button('恢复空间', f.root).click()
+  await vi.waitFor(() => expect(restoreSpace).toHaveBeenCalledExactlyOnceWith('archived-space'))
+  expect(f.restore).not.toHaveBeenCalled()
+
+  tabs.find(tab => tab.textContent?.trim() === '对话')!.click()
+  await nextTick()
+  expect(f.root.querySelector('[data-testid="task-archive-manager"]')).not.toBeNull()
 })
 
 it('distinguishes disconnected and failed reads from an empty archive', async () => {

@@ -4,11 +4,12 @@ import type { Ref } from 'vue'
 import type { TaskSpaceInput } from '../../state/task-index/typing'
 import { computed, shallowRef, watch } from 'vue'
 
-export type TaskSpaceMenuAction = 'delete' | 'edit' | 'new-task' | 'open-directory'
+export type TaskSpaceMenuAction = 'archive' | 'delete' | 'edit' | 'new-task' | 'open-directory'
 
 export interface TaskIndexManagementOptions {
   spaces: Readonly<Ref<readonly LocalSpace[]>>
   getUntitledLabel: () => string
+  onArchiveSpace?: (spaceId: string) => void
   onCreateSpace: (input: TaskSpaceInput) => Promise<boolean>
   onDeleteTask: (conversationId: string, expectedRevision: number) => void
   onDeleteSpace: (spaceId: string) => void
@@ -85,6 +86,11 @@ export function useTaskIndexManagement(options: TaskIndexManagementOptions) {
     if (action === 'edit') {
       spaceEditTarget.value = space
       spaceDialogOpen.value = true
+      return
+    }
+    if (action === 'archive') {
+      if (!space.archivedAt && !space.revokedAt)
+        options.onArchiveSpace?.(space.id)
       return
     }
     if (action === 'delete')

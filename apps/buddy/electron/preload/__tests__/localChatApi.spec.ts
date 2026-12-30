@@ -32,6 +32,26 @@ describe('local chat preload boundary', () => {
     expect(electron.invoke).toHaveBeenCalledWith(LOCAL_CHAT_IPC_CHANNELS.spaceFilesSearch, query)
   })
 
+  it('forwards space archive and restore by id and subscribes to updated space notices', async () => {
+    const api = createLocalChatApi()
+    const space = { id: 'space-1', archivedAt: '2026-09-21T00:00:00.000Z' }
+    electron.invoke.mockResolvedValueOnce(space).mockResolvedValueOnce({ ...space, archivedAt: null })
+    await expect(api.spaces.archive('space-1')).resolves.toEqual(space)
+    await expect(api.spaces.restore('space-1')).resolves.toEqual({ ...space, archivedAt: null })
+    expect(electron.invoke.mock.calls).toEqual([
+      [LOCAL_CHAT_IPC_CHANNELS.spacesArchive, { spaceId: 'space-1' }],
+      [LOCAL_CHAT_IPC_CHANNELS.spacesRestore, { spaceId: 'space-1' }],
+    ])
+
+    const received: unknown[] = []
+    const stop = api.spaces.onChanged(event => received.push(event))
+    const notice = { kind: 'updated', revision: 5, sourceId: crypto.randomUUID(), spaceId: 'space-1' }
+    for (const listener of electron.listeners.get(LOCAL_CHAT_IPC_CHANNELS.spacesChanged) ?? [])
+      listener({ privileged: true }, notice)
+    stop()
+    expect(received).toEqual([notice])
+  })
+
   it('sends an optional local branch scope without changing the legacy tree request', async () => {
     const { conversations } = createLocalChatApi()
     await conversations.getTree('task')

@@ -32,7 +32,10 @@ const historySearch = useTaskHistorySearch({
 })
 const { query, spaceId, normalizedQuery, items, total, loading, failed, indexing, nextCursor } = historySearch
 const activeSpaces = computed(() => props.spaces.filter(space => space.revokedAt === null))
-const spaceNames = computed(() => new Map(activeSpaces.value.map(space => [space.id, space.name])))
+function formatSpaceName(space: LocalSpace) {
+  return space.archivedAt ? `${space.name} · ${t('desktop.archive.archived')}` : space.name
+}
+const spaceNames = computed(() => new Map(activeSpaces.value.map(space => [space.id, formatSpaceName(space)])))
 const spaceFilter = computed({
   get: () => spaceId.value === undefined ? 'all' : spaceId.value === null ? 'unbound' : `space:${spaceId.value}`,
   set: (value: string) => {
@@ -43,7 +46,7 @@ const spaceFilterOptions = computed(() => [
   { value: 'all', label: t('desktop.archive.allSpaces') },
   ...[...activeSpaces.value]
     .sort((a, b) => a.name.localeCompare(b.name, props.language))
-    .map(space => ({ value: `space:${space.id}`, label: space.name })),
+    .map(space => ({ value: `space:${space.id}`, label: formatSpaceName(space) })),
   { value: 'unbound', label: t('desktop.archive.unbound') },
 ])
 const matchingSpaces = computed(() => {
@@ -205,7 +208,7 @@ function hitSpaceName(hit: HistorySearchHit) {
           >
             <DesktopSpaceIcon :icon="space.icon" :icon-color="space.iconColor" />
             <span>
-              <strong>{{ space.name }}</strong>
+              <strong>{{ formatSpaceName(space) }}</strong>
               <small>{{ space.primaryDirectory?.root ?? t('desktop.tasks.spaceDirectoryEmpty') }}</small>
             </span>
           </button>

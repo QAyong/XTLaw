@@ -3,7 +3,7 @@ import { conversationRequestSchemas, conversationResponseSchemas } from '../../.
 import { notificationsResponseSchemas } from '../../../shared/notifications/notificationApi'
 import { providersRequestSchemas } from '../../../shared/providers/providerApi'
 import { runsRequestSchemas, runsResponseSchemas } from '../../../shared/runs/runApi'
-import { spacesRequestSchemas, spacesResponseSchemas } from '../../../shared/spaces/spaceApi'
+import { spacesRequestSchemas, spacesResponseSchemas, spacesRpc } from '../../../shared/spaces/spaceApi'
 
 describe('localChatResponseSchemas', () => {
   it('separates conversation list activity summaries from conversation mutations', () => {
@@ -205,6 +205,36 @@ describe('localChatResponseSchemas', () => {
       revokedAt: null,
       updatedAt: '2026-08-19T00:00:00.000Z',
     })).toMatchObject({ activeRunCount: 1, memoryScope: 'personal_and_space' })
+  })
+
+  it('supports optional archivedAt on space responses and space archive/restore RPC contracts', () => {
+    const base = {
+      activeRunCount: 0,
+      icon: 'folder',
+      iconColor: 'default',
+      additionalDirectories: [],
+      createdAt: '2026-08-19T00:00:00.000Z',
+      id: 'space-1',
+      memoryScope: 'personal_and_space',
+      name: 'Lexora',
+      primaryDirectory: null,
+      revokedAt: null,
+      updatedAt: '2026-08-19T00:00:00.000Z',
+    }
+    expect(spacesResponseSchemas.space.parse(base).archivedAt).toBeUndefined()
+    expect(spacesResponseSchemas.space.parse({ ...base, archivedAt: null })).toMatchObject({ archivedAt: null })
+    expect(spacesResponseSchemas.space.parse({ ...base, archivedAt: '2026-08-20T00:00:00.000Z' })).toMatchObject({ archivedAt: '2026-08-20T00:00:00.000Z' })
+    expect(() => spacesResponseSchemas.space.parse({ ...base, archivedAt: 'not-a-date' })).toThrow()
+    expect(() => spacesResponseSchemas.space.parse({ ...base, archivedAt: null, privateNote: 'x' })).toThrow()
+
+    expect(spacesRpc.archive.method).toBe('spaces.archive')
+    expect(spacesRpc.restore.method).toBe('spaces.restore')
+    expect(spacesRpc.archive.input.parse({ spaceId: 'space-1' })).toEqual({ spaceId: 'space-1' })
+    expect(spacesRpc.restore.input.parse({ spaceId: 'space-1' })).toEqual({ spaceId: 'space-1' })
+    expect(() => spacesRpc.archive.input.parse({ spaceId: '' })).toThrow()
+    expect(() => spacesRpc.restore.input.parse({ spaceId: 'space-1', extra: true })).toThrow()
+    expect(spacesRpc.archive.response.parse({ ...base, archivedAt: '2026-08-20T00:00:00.000Z' }).archivedAt).toBe('2026-08-20T00:00:00.000Z')
+    expect(spacesRpc.restore.response.parse({ ...base, archivedAt: null }).archivedAt).toBeNull()
   })
 
   it('accepts strict cursor message pages and rejects unbounded response shapes', () => {

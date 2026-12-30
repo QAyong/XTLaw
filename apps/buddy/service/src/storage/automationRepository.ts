@@ -5,12 +5,14 @@ import type { AutomationMutationReplayRepository } from './automationMutationSto
 import type { AutomationOccurrenceCommandRepository } from './automationOccurrenceCommandRepository'
 import type { AutomationOccurrenceIndexRepository } from './automationOccurrenceIndexRepository'
 import type { AutomationOccurrenceTransactionRepository } from './automationOccurrenceTransactionRepository'
+import type { SpaceRepository } from './spaceRepository'
 import { createAutomationDefinitionCommandStore } from './automationDefinitionCommandRepository'
 import { createAutomationDefinitionIndexStore } from './automationDefinitionIndexRepository'
 import { createAutomationMutationStore } from './automationMutationStore'
 import { createAutomationOccurrenceCommandStore } from './automationOccurrenceCommandRepository'
 import { createAutomationOccurrenceIndexStore } from './automationOccurrenceIndexRepository'
 import { createAutomationOccurrenceTransactionRepository } from './automationOccurrenceTransactionRepository'
+import { createSpaceRepository } from './spaceRepository'
 
 export type AutomationDefinitionRepository
   = AutomationDefinitionCommandRepository & AutomationDefinitionIndexRepository
@@ -24,9 +26,10 @@ export interface AutomationRepositories {
   definitions: AutomationDefinitionRepository
   mutations: AutomationMutationReplayRepository
   occurrences: AutomationOccurrenceRepository
+  spaces?: Pick<SpaceRepository, 'findById'>
 }
 
-export function createAutomationRepositories(database: DatabaseSync): AutomationRepositories {
+export function createAutomationRepositories(database: DatabaseSync, spaces = createSpaceRepository(database)): AutomationRepositories {
   const definitions = createAutomationDefinitionIndexStore(database)
   const mutations = createAutomationMutationStore(database)
   const definitionCommands = createAutomationDefinitionCommandStore(
@@ -59,5 +62,6 @@ export function createAutomationRepositories(database: DatabaseSync): Automation
       ...occurrences.repository,
       ...occurrenceTransactions,
     },
+    spaces,
   }
 }

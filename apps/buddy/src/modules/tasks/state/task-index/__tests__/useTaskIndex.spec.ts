@@ -54,13 +54,23 @@ function fixture(initialSpace?: LocalSpace) {
     return true
   })
   const listSpaces = vi.fn(async () => savedSpaces)
+  const archiveSpaceApi = vi.fn(async (id: string) => {
+    const value: LocalSpace = { ...(savedSpaces.find(item => item.id === id) ?? space()), id, archivedAt: '2026-11-01T00:00:00.000Z' }
+    savedSpaces = savedSpaces.map(item => item.id === id ? value : item)
+    return value
+  })
+  const restoreSpaceApi = vi.fn(async (id: string) => {
+    const value: LocalSpace = { ...(savedSpaces.find(item => item.id === id) ?? space()), id, archivedAt: null }
+    savedSpaces = savedSpaces.map(item => item.id === id ? value : item)
+    return value
+  })
   const persistWorkspaceState = vi.fn<() => Promise<boolean>>().mockResolvedValue(true)
   const errors: unknown[] = []
   const api = {
     spaces: { onChanged: (listener: (event: SpaceChangeNotice) => void) => {
       spaceListeners.add(listener)
       return () => spaceListeners.delete(listener)
-    }, list: listSpaces, create: async () => {
+    }, list: listSpaces, archive: archiveSpaceApi, restore: restoreSpaceApi, create: async () => {
       const value = await creation.promise
       savedSpaces = [value]
       return value
@@ -112,7 +122,9 @@ function fixture(initialSpace?: LocalSpace) {
   const onTaskRemoved = vi.fn((id: string, _source: 'history' | 'archive') => {
     deleted.push(id)
   })
+  const onSpaceArchived = vi.fn(async (_id: string) => {})
   const index = scope.run(() => useTaskIndex({
+    onSpaceArchived,
     api,
     applicationSettings: { config: shallowRef(null), language: shallowRef('zh-CN') } as unknown as ApplicationSettings,
     ready: shallowRef(true),
@@ -131,7 +143,7 @@ function fixture(initialSpace?: LocalSpace) {
     selectDefaultModel() {},
     spaceId,
   }))!
-  return { index, archive, listCalls, historyCalls, notifyConversation(conversation: LocalConversation) {
+  return { index, archive, onSpaceArchived, archiveSpaceApi, restoreSpaceApi, listCalls, historyCalls, notifyConversation(conversation: LocalConversation) {
     conversationListeners.forEach(listener => listener(conversation))
   }, reviseTask() {
     savedTasks = savedTasks.map(task => ({ ...task, metadataRevision: 5 }))
@@ -154,6 +166,51 @@ describe('shared task index ownership', () => {
     expect(f.beforeDelete).not.toHaveBeenCalled()
     expect(f.deleted).toEqual([])
     expect(f.index.index.tasks.value).toEqual([])
+  })
+
+  it('archives and restores a space while refreshing the conversation history list', async () => {
+    const f = fixture(space())
+    await f.index.initialize()
+    const historyReadsBefore = f.listCalls.length
+    expect(await f.index.index.archiveSpace('created')).toBe(true)
+    expect(f.archiveSpaceApi).toHaveBeenCalledWith('created')
+    expect(f.onSpaceArchived).toHaveBeenCalledExactlyOnceWith('created')
+    expect(f.index.index.spaces.value[0]?.archivedAt).toBe('2026-11-01T00:00:00.000Z')
+    expect(f.listCalls.length).toBeGreaterThan(historyReadsBefore)
+
+    expect(f.index.index.tasks.value).toEqual([])
+    const readsAfterArchive = f.listCalls.length
+    expect(await f.index.index.restoreSpace('created')).toBe(true)
+    expect(f.restoreSpaceApi).toHaveBeenCalledWith('created')
+    expect(f.index.index.spaces.value[0]?.archivedAt).toBeNull()
+    expect(f.listCalls.length).toBeGreaterThan(readsAfterArchive)
+    expect(f.index.index.tasks.value.map(task => task.id)).toEqual(['task'])
+  })
+
+  it('surfaces space archive and restore rejections through errorMessage', async () => {
+    const f = fixture(space())
+    f.archiveSpaceApi.mockRejectedValueOnce(new Error('space has active runs'))
+    expect(await f.index.index.archiveSpace('created')).toBe(false)
+    expect(f.onSpaceArchived).not.toHaveBeenCalled()
+    expect(f.index.errorMessage.value).not.toBeNull()
+    f.index.dismissError()
+    expect(f.index.errorMessage.value).toBeNull()
+
+    f.restoreSpaceApi.mockRejectedValueOnce(new Error('space restore failed'))
+    expect(await f.index.index.restoreSpace('created')).toBe(false)
+    expect(f.index.errorMessage.value).not.toBeNull()
+    expect(f.index.index.spaces.value[0]?.archivedAt).toBeUndefined()
+  })
+
+  it('refreshes spaces and conversation history together on space updated notices', async () => {
+    vi.useFakeTimers()
+    const f = fixture(space())
+    await f.index.initialize()
+    const historyReadsBefore = f.listCalls.length
+    f.changeSpace({ ...space(), archivedAt: '2026-11-01T00:00:00.000Z' }, 2)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(f.index.index.spaces.value[0]?.archivedAt).toBe('2026-11-01T00:00:00.000Z')
+    expect(f.listCalls.length).toBeGreaterThan(historyReadsBefore)
   })
 
   it('hides an indexed task immediately when a change marks it archived', async () => {

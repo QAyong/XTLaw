@@ -79,7 +79,7 @@ import { SkillError } from '../skills/skillFiles'
 import {
   formatBuddySkillPrompt,
 } from '../skills/SkillService'
-import { requireActiveSpace } from '../spaces/requireActiveSpace'
+import { requireExecutableSpace } from '../spaces/spaceExecutionGuard'
 import { BUDDY_REVIEW_PROMPT, buildBuddyReviewPrompt, buildBuddyUpdatePrompt, isReviewUserMessage } from './buddyReviewPrompt'
 import { createConversationTitle } from './conversationTitle'
 import { combinePreparedAttachments, persistPreparedTurn } from './persistPreparedTurn'
@@ -187,6 +187,7 @@ export class ChatTurnService {
     const { prepared, stagedAttachments } = await this.prepareStart(input)
     const request = await persistPreparedTurn(stagedAttachments, () => {
       this.#stopping.signal.throwIfAborted()
+      this.#assertSpaceExecutionAllowed(prepared.spaceId)
       return this.#options.turnRequests.prepare(prepared)
     })
     return this.#launchPreparedTurn(request)
@@ -202,6 +203,7 @@ export class ChatTurnService {
     if (previous)
       return previous.runId
     const conversation = this.#requireActiveConversation(request.conversationId)
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     if (conversation.activeBranchId !== request.branchId)
       throw new BuddyServiceError('VALIDATION_FAILED')
     const resolved = await this.#options.definitions.resolve({ buddyId: owner.buddyId, kind: 'actor', conversationId: conversation.id, requestedModel: null })
@@ -213,6 +215,7 @@ export class ChatTurnService {
     const ceiling = isReviewUserMessage(this.#options.conversations.listBranchMessages(conversation.id, request.branchId).find(message => message.id === owner.triggeringMessageId)?.content)
       ? 'read_only'
       : source?.executionProfile ?? owner.executionProfile
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     const prepared = this.#options.turnRequests.prepare({
       questionReply: { requestId: request.id, sourceRunId: request.runId },
       draft: null,
@@ -271,7 +274,7 @@ export class ChatTurnService {
       throw new BuddyServiceError('INPUT_DELIVERY_INCOMPATIBLE')
     const spaceId = scope.spaceId ?? existingConversation?.spaceId ?? null
     const space = spaceId
-      ? requireActiveSpace(this.#options.spaces.findById(spaceId))
+      ? requireExecutableSpace(this.#options.spaces.findById(spaceId))
       : null
     const sessionReferences = resolveAuthorizedSessionReferences(draft.content.sessionReferences ?? [], this.#options.conversations)
     const conversationId = scope.conversationId ?? randomUUID()
@@ -414,10 +417,12 @@ export class ChatTurnService {
     const conversation = this.#options.conversations.findById(input.conversationId)
     if (!conversation || conversation.activeBranchId !== input.branchId || this.#options.conversationLifecycle.isDeleting(input.conversationId))
       throw new BuddyServiceError('VALIDATION_FAILED')
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     const buddyId = input.delivery?.actorId ?? (input.queueRouting?.mode === 'actor' ? input.queueRouting.actorId : conversation.buddyId)
     if (buddyId !== input.buddyId)
       throw new BuddyServiceError('BUDDY_CONFLICT')
     const resolved = await this.#options.definitions.resolve({ buddyId, kind: 'actor', conversationId: conversation.id, requestedModel: input.modelOverride ?? null })
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     const selection = resolved.selection
     const projection = readBuddyUserMessageContent(input.userMessageContent)?.materialProjection
     if ((projection?.deferredReferences || projection?.deferredResourceIds.length)
@@ -467,6 +472,7 @@ export class ChatTurnService {
       return this.#toTurnStart(replay.request, replay.run)
 
     const conversation = this.#requireActiveConversation(input.conversationId)
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     const parentBranchId = requireValue(conversation.activeBranchId)
     const history = this.#options.conversations.listBranchMessages(
       conversation.id,
@@ -558,6 +564,7 @@ export class ChatTurnService {
       persistenceOwnsAttachments = true
       prepared = await persistPreparedTurn(stagedAttachments, () => {
         this.#stopping.signal.throwIfAborted()
+        this.#assertSpaceExecutionAllowed(conversation.spaceId)
         return replay
           ? this.#options.turnRequests.retryInterrupted({
               createdAt: new Date().toISOString(),
@@ -627,6 +634,7 @@ export class ChatTurnService {
       return this.#toTurnStart(replay.request, replay.run)
 
     const conversation = this.#requireActiveConversation(input.conversationId)
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     const sourceRun = this.#options.runs.findById(input.sourceRunId)
     if (!sourceRun || sourceRun.conversationId !== conversation.id || sourceRun.purpose === 'conversation.compaction')
       throw new BuddyServiceError('VALIDATION_FAILED')
@@ -658,6 +666,7 @@ export class ChatTurnService {
     })
     const runId = randomUUID()
     this.#stopping.signal.throwIfAborted()
+    this.#assertSpaceExecutionAllowed(conversation.spaceId)
     const prepared = replay
       ? this.#options.turnRequests.retryInterrupted({
           createdAt: new Date().toISOString(),
@@ -836,8 +845,13 @@ export class ChatTurnService {
 
   #resolveConversationSpace(conversation: ConversationRecord): SpaceRecord | null {
     return conversation.spaceId
-      ? requireActiveSpace(this.#options.spaces.findById(conversation.spaceId))
+      ? requireExecutableSpace(this.#options.spaces.findById(conversation.spaceId))
       : null
+  }
+
+  #assertSpaceExecutionAllowed(spaceId: string | null | undefined): void {
+    if (spaceId)
+      requireExecutableSpace(this.#options.spaces.findById(spaceId))
   }
 
   async #resolveSelection(

@@ -77,7 +77,7 @@ it('measures and occludes only the owning document, retaining the new anchor aft
   }
 })
 
-it('does not present a detached guest and refreshes identical main bounds after the window closes', async () => {
+function mountGuest() {
   let detached: string[] = []
   let changed!: () => void
   const api = {
@@ -108,18 +108,37 @@ it('does not present a detached guest and refreshes identical main bounds after 
   }
   const app = createApp({ render: () => h(DesktopBrowserGuestHost, { ref: host, api: api as unknown as DesktopBrowserApi, layout, catalog }) })
   app.mount(document.createElement('div'))
+  const onPresented = vi.fn()
+  const element = document.createElement('div')
+  host.value!.show('session', { pageId: 'page', element, onPresented })
+  return {
+    api,
+    host,
+    element,
+    onPresented,
+    bounds,
+    layout,
+    setDetached(ids: string[]) { detached = ids },
+    changed: () => changed(),
+    dispose() {
+      app.unmount()
+      catalog.dispose()
+    },
+  }
+}
+
+it('does not present a detached guest and refreshes identical main bounds after the window closes', async () => {
+  const { api, host, onPresented, bounds, changed, setDetached, dispose } = mountGuest()
   try {
-    const onPresented = vi.fn()
-    host.value!.show('session', { pageId: 'page', element: document.createElement('div'), onPresented })
     await vi.waitFor(() => expect(onPresented).toHaveBeenCalledOnce())
     const first = api.present.mock.lastCall![0]
-    detached = ['session']
+    setDetached(['session'])
     changed()
     await vi.waitFor(() => expect(host.value!.presentations!.location('session')).toBe('window'))
     api.present.mockClear()
     host.value!.layout!()
     expect(api.present).not.toHaveBeenCalled()
-    detached = []
+    setDetached([])
     changed()
     await vi.waitFor(() => expect(onPresented).toHaveBeenCalledTimes(2))
     expect(api.present.mock.lastCall![0]).toEqual({ ...first, revision: expect.any(Number) })
@@ -130,7 +149,65 @@ it('does not present a detached guest and refreshes identical main bounds after 
     await vi.waitFor(() => expect(api.present.mock.lastCall![0].visible).toBe(false))
   }
   finally {
-    app.unmount()
-    catalog.dispose()
+    dispose()
+  }
+})
+
+it('paints one preview before hiding at the latest drag bounds and retains it through restore', async () => {
+  const { api, element, onPresented, bounds, layout, dispose } = mountGuest()
+  const overlay = document.createElement('div')
+  overlay.dataset.browserOccluder = ''
+  overlay.getBoundingClientRect = () => new DOMRect(100, 200, 50, 50)
+  const original = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'decode')
+  const decode = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode })
+  try {
+    await vi.waitFor(() => expect(onPresented).toHaveBeenCalledOnce())
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    const present = api.present.mockClear()
+    present.mockImplementation(async input => input.previewOnly ? 'data:image/png;base64,AA==' : null)
+    document.body.append(overlay)
+    layout.invalidate()
+    bounds.width += 20
+    layout.invalidate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(element.querySelector('img')).toBeTruthy()
+    expect(decode).toHaveBeenCalledOnce()
+    vi.advanceTimersToNextFrame()
+    expect(present).toHaveBeenCalledOnce()
+    expect(present.mock.calls[0]![0].previewOnly).toBe(true)
+    vi.advanceTimersToNextFrame()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(present.mock.lastCall![0]).toMatchObject({ visible: false, occluded: true, bounds: { width: 340 } })
+    expect(present.mock.lastCall![0].previewOnly).toBeUndefined()
+    expect(present.mock.lastCall![0].revision!).toBeGreaterThan(present.mock.calls[0]![0].revision!)
+    overlay.remove()
+    layout.invalidate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(present.mock.lastCall![0].visible).toBe(true)
+    expect(element.querySelector('img')).toBeTruthy()
+    vi.advanceTimersToNextFrame()
+    vi.advanceTimersToNextFrame()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(element.querySelector('img')).toBeNull()
+
+    // Release before the pending hide runs. It must not hide the live page later.
+    document.body.append(overlay)
+    layout.invalidate()
+    await vi.advanceTimersByTimeAsync(0)
+    overlay.remove()
+    layout.invalidate()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(present.mock.calls.filter(([input]) => input.occluded && !input.previewOnly)).toHaveLength(1)
+    expect(element.querySelector('img')).toBeNull()
+  }
+  finally {
+    dispose()
+    overlay.remove()
+    vi.useRealTimers()
+    if (original)
+      Object.defineProperty(HTMLImageElement.prototype, 'decode', original)
+    else
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode')
   }
 })

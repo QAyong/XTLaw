@@ -44,7 +44,7 @@ interface BrowserGuestEntry {
   geometry: SurfaceLayoutGeometry
   pageId: string | null
   preview?: HTMLImageElement
-  previous: { geometry: string, surface?: BrowserGuestSurface } | null
+  previous: { geometry: string, surface?: BrowserGuestSurface, previewReady?: Promise<void> } | null
 }
 
 onMounted(async () => {
@@ -197,31 +197,26 @@ async function present(entry: BrowserGuestEntry): Promise<void> {
   const geometry = JSON.stringify({ pageId, bounds, clip, visible, covered })
   if (entry.previous?.geometry === geometry && entry.previous.surface === surface)
     return
-  const request = { geometry, surface }
+  const sameSurface = entry.previous?.surface === surface && entry.pageId === pageId
+  if (!sameSurface)
+    clearPreview(entry)
+  // A continuous drag can change bounds every frame. Share one capture until uncovered.
+  const request = { geometry, surface, previewReady: covered && sameSurface ? entry.previous?.previewReady : undefined }
   entry.previous = request
   const current = () => mounted && guests.get(entry.descriptor.sessionId) === entry && entry.previous === request && surfaces.get(entry.descriptor.sessionId) === surface
   const input = { presentationId, revision: ++revision, nativeName: entry.nativeName, sessionId: entry.descriptor.sessionId, pageId, visible, occluded: covered, bounds, clip }
   try {
     entry.pageId = pageId
     if (covered) {
-      const [snapshot] = await Promise.all([props.api.present({ ...input, previewOnly: true }).catch(() => null), props.api.present(input)])
+      if (!request.previewReady) {
+        const capture = props.api.present({ ...input, previewOnly: true })
+        request.previewReady = preparePreview(entry, surface, capture, () =>
+          mounted && guests.get(input.sessionId) === entry && surfaces.get(input.sessionId) === surface
+          && entry.previous?.previewReady === request.previewReady)
+      }
+      await request.previewReady
       if (!current())
         return
-      if (snapshot) {
-        const image = doc.createElement('img')
-        image.alt = ''
-        image.className = 'absolute inset-0 block h-full w-full pointer-events-none'
-        image.src = snapshot
-        const decoded = await image.decode().then(() => true, () => false)
-        if (!current())
-          return
-        if (decoded) {
-          clearPreview(entry)
-          surface.element.append(image)
-          entry.preview = image
-        }
-      }
-      return
     }
     await props.api.present(input)
     if (current() && visible) {
@@ -237,6 +232,25 @@ async function present(entry: BrowserGuestEntry): Promise<void> {
     if (entry.previous === request)
       entry.previous = null
   }
+}
+
+async function preparePreview(entry: BrowserGuestEntry, surface: BrowserGuestSurface, capture: Promise<string | null>, active: () => boolean): Promise<void> {
+  const snapshot = await capture.catch(() => null)
+  if (!snapshot || !active())
+    return
+  const doc = surface.element.ownerDocument
+  const image = doc.createElement('img')
+  image.alt = ''
+  image.className = 'absolute inset-0 block h-full w-full pointer-events-none'
+  image.src = snapshot
+  // Even if capture or decoding fails, the native view must yield to the overlay.
+  const decoded = await image.decode().then(() => true, () => false)
+  if (!decoded || !active())
+    return
+  clearPreview(entry)
+  surface.element.append(image)
+  entry.preview = image
+  await afterPreviewPaint(doc)
 }
 
 function afterPreviewPaint(doc: Document): Promise<void> {

@@ -3,14 +3,16 @@ import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPane
 import type { LocalSpaceAdditionalDirectory } from '@buddy-shared/spaces/spaceApi'
 import type { FileTarget, GrantFileTarget, SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { BrowserLocalRestore } from '../../model/context-panel/browserTabRestore'
+import type { FileTreeView } from '../../model/context-panel/fileTreeView'
 import type { ContextPanelScope, TaskBrowserContextTab, TaskContextTab, TaskFilesContextTab, TaskTerminalContextTab } from '../../model/context-panel/taskContextPanel'
 import type { UseTaskContextPanelOptions } from './typing'
 import { absolutePathBasename } from '@buddy-shared/files/fileName'
 import { getActiveSpaceDirectories } from '@buddy-shared/spaces/spaceApi'
-import { isGrantFileTarget, sameFileDirectory, sameFileTarget, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
-import { computed, readonly, watch } from 'vue'
+import { isGrantFileTarget, sameFileDirectory, sameFileRoot, sameFileTarget, spaceFileTargetOnly } from '@buddy-shared/spaces/spaceFileApi'
+import { computed, onScopeDispose, readonly, watch } from 'vue'
 import { useContextPanelControl } from '@/platform/desktop/useContextPanelControl'
 import { mapDocuments, openDocument, validDocumentPath } from '../../model/context-panel/fileDocuments'
+import { fileTreeViewSchema, mapFileTreePaths, sameTreePaths } from '../../model/context-panel/fileTreeView'
 import { readContextSelection, readContextTab } from '../../model/context-panel/readContextTab'
 import { agentBrowserTab, browserTabId, contextTabSource, spaceTaskBrowserTab, taskContextPanelScope } from '../../model/context-panel/taskContextPanel'
 import { resolveChatToolDirectoryTarget, resolveChatToolFileTarget } from '../../model/transcript/chatToolFileTarget'
@@ -257,8 +259,49 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     store.update(tab => tab.id === tabId && tab.kind === 'files' ? openDocument(tab, path, linkPosition) : tab)
   }
 
+  const pendingTrees = new Map<string, { target: FileTarget, view: FileTreeView }>()
+  let treeTimer: ReturnType<typeof setTimeout> | undefined
+  onScopeDispose(() => {
+    clearTimeout(treeTimer)
+    pendingTrees.clear()
+  })
+
+  function flushTreeViews() {
+    clearTimeout(treeTimer)
+    treeTimer = undefined
+    if (!pendingTrees.size)
+      return
+    const changes = new Map<string, FileTreeView>()
+    for (const tab of store.resources.value) {
+      const pending = pendingTrees.get(tab.id)
+      if (!pending || tab.kind !== 'files' || !isAvailable(tab))
+        continue
+      if (!sameFileRoot(tab.target, pending.target))
+        continue
+      const next = fileTreeViewSchema.parse(pending.view)
+      const current = tab.treeView
+      if (!current || current.treeWidth !== next.treeWidth || current.treeVisible !== next.treeVisible || current.searching !== next.searching || !sameTreePaths(current, next))
+        changes.set(tab.id, next)
+    }
+    pendingTrees.clear()
+    if (changes.size)
+      store.update(tab => tab.kind === 'files' && changes.has(tab.id) ? { ...tab, treeView: changes.get(tab.id) } : tab)
+  }
+
+  function updateTreeView(tab: TaskFilesContextTab, view: FileTreeView, defer = false) {
+    if (!hasTab(tab.id))
+      return
+    pendingTrees.set(tab.id, { target: tab.target, view })
+    // Only resize and scroll need coalescing before the workbench snapshots all tabs.
+    if (defer)
+      treeTimer ??= setTimeout(flushTreeViews, 250)
+    else
+      flushTreeViews()
+  }
+
   function mapFileDocuments(tabId: string, map: (path: string) => string) {
-    store.update(tab => tab.id === tabId && tab.kind === 'files' ? mapDocuments(tab, map) : tab)
+    flushTreeViews()
+    store.update(tab => tab.id === tabId && tab.kind === 'files' ? mapFileTreePaths(mapDocuments(tab, map), map) : tab)
   }
 
   function openFileInTab(tabId: string, path: string) {
@@ -572,6 +615,8 @@ export function useTaskContextPanel(options: TaskContextPanelOptions) {
     resolveSpaceFile: (target: FileTarget) => resolveSpaceFile(target)?.target ?? null,
     selectFile,
     mapFileDocuments,
+    updateTreeView,
+    flushTreeViews,
     openFileInTab,
     clearLinkPosition: (id: string) => store.update(tab => tab.kind === 'files' && tab.id === id && tab.linkPosition ? { ...tab, linkPosition: undefined } : tab),
     restoreTab,

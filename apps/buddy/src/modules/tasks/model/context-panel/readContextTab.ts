@@ -6,6 +6,7 @@ import { contextPanelSourceSchema } from '@buddy-shared/context-panel/contextPan
 import { fileTargetSchema } from '@buddy-shared/spaces/spaceFileApi'
 import { z } from 'zod'
 import { browserRestoreSchema, browserTaskId } from './browserTabRestore'
+import { fileTreeViewSchema } from './fileTreeView'
 import { browserTabId } from './taskContextPanel'
 
 const identity = z.string().min(1).max(256)
@@ -16,7 +17,7 @@ const base = z.object({ id: identity, scope: scopeSchema, source: contextPanelSo
 const tabSchema = z.discriminatedUnion('kind', [
   z.object({ id: identity, scope: scopeSchema, pinned: z.boolean().optional(), kind: z.literal('terminal'), sessionId: z.uuid() }),
   base.extend({ kind: z.literal('browser'), conversationId: identity.nullable(), browserKey: identity.optional(), restore: browserRestoreSchema.optional().catch(undefined) }),
-  base.extend({ kind: z.literal('files'), target: fileTargetSchema, standalone: z.boolean().optional(), treeTarget: z.object({ path: z.string().max(4096), kind: z.enum(['file', 'directory']) }).optional(), rootName: z.string(), expand: z.object({ path: z.string().min(1).max(4096), token: identity }).optional(), tree: z.object({ visible: z.boolean(), token: identity }).optional() }),
+  base.extend({ kind: z.literal('files'), target: fileTargetSchema, standalone: z.boolean().optional(), treeTarget: z.object({ path: z.string().max(4096), kind: z.enum(['file', 'directory']) }).optional(), treeView: fileTreeViewSchema.optional().catch(undefined), rootName: z.string(), expand: z.object({ path: z.string().min(1).max(4096), token: identity }).optional(), tree: z.object({ visible: z.boolean(), token: identity }).optional() }),
   base.extend({ kind: z.literal('changes'), branchId: identity.nullable(), revision: z.string(), changeSet: changeSetSummarySchema.nullable(), conversationId: identity }),
   base.extend({ kind: z.literal('view'), viewId: identity, label: z.string(), dirty: z.boolean().optional() }),
 ])

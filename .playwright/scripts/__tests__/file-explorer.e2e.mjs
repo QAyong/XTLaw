@@ -325,3 +325,102 @@ test('file loading stays local while directories and documents arrive independen
   await expect(page.locator('.file-editor')).toContainText('Available while the folder loads.')
   expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
 })
+
+test('file tabs restore their own tree width, visibility, expanded folders and scroll anchor after restart', async ({ buddy }) => {
+  const instance = await buddy.createInstance('file-tree-view-state')
+  const directory = path.join(instance.home, 'tree-docs')
+  await fs.mkdir(path.join(directory, 'archive'), { recursive: true })
+  await Promise.all(Array.from({ length: 90 }, (_, i) => fs.writeFile(path.join(directory, 'archive', `${String(i).padStart(2, '0')}.txt`), '')))
+  await fs.writeFile(path.join(directory, 'README.md'), '# Tree view state\n')
+  const { app, page, diagnostics } = await instance.launch()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await createSpace(app, page, directory)
+  await page.evaluate(() => window.lexoraDesktop.settings.update({ desktop: { contextPanelMode: 'independent' } }))
+
+  const openFileManager = async (targetPage) => {
+    const toggle = targetPage.getByTestId('context-panel-toggle')
+    if (await toggle.getAttribute('aria-expanded') === 'false')
+      await toggle.click()
+    await targetPage.getByTestId('task-context-open-files').click()
+    await targetPage.getByTestId('file-space-picker').getByRole('button', { name: /文件树验收.*主目录/ }).click()
+  }
+  await openFileManager(page)
+  await page.getByTestId('context-add-tab').click()
+  await page.getByRole('menuitem', { name: '文件', exact: true }).click()
+  await page.getByTestId('file-space-picker').getByRole('button', { name: /文件树验收.*主目录/ }).click()
+
+  const tabRows = page.locator('section[data-context-group] [data-resource-tab]')
+  await expect(tabRows).toHaveCount(2)
+  const idA = await tabRows.nth(0).getAttribute('data-resource-tab')
+  const idB = await tabRows.nth(1).getAttribute('data-resource-tab')
+  const tabRow = (targetPage, id) => targetPage.locator(`section[data-context-group] [data-resource-tab="${id}"]`)
+  const selectFileTab = async (targetPage, id) => {
+    await tabRow(targetPage, id).getByRole('tab').click()
+    await expect(tabRow(targetPage, id).getByRole('tab')).toHaveAttribute('aria-selected', 'true')
+  }
+  const treeOf = targetPage => targetPage.getByTestId('context-file-tree')
+  const treeViewOf = (targetPage, id) => targetPage.evaluate(async (tabId) => {
+    const context = (await window.lexoraDesktop.workbench.read())?.layout.auxiliary.context
+    return context?.tabs.find(tab => tab.id === tabId)?.treeView
+  }, id)
+  const topAnchor = targetPage => treeOf(targetPage).evaluate((element) => {
+    const top = element.getBoundingClientRect().top
+    const visible = [...element.querySelectorAll('[role="treeitem"]')].find(row => row.getBoundingClientRect().bottom > top)
+    return visible && { key: visible.dataset.path, offset: Math.round(top - visible.getBoundingClientRect().top) }
+  })
+
+  await page.getByTestId('context-panel-maximize').click()
+  await selectFileTab(page, idA)
+  const separator = page.locator('.desktop-context-split__separator')
+  await expect(separator).toBeVisible()
+  const initialWidth = await separator.getAttribute('aria-valuenow')
+  await separator.press('ArrowRight')
+  await expect(separator).not.toHaveAttribute('aria-valuenow', initialWidth)
+  const widthA = Number(await separator.getAttribute('aria-valuenow'))
+
+  await treeOf(page).locator('[data-path="archive"]').click()
+  await expect(treeOf(page).locator('[data-path="archive/00.txt"]')).toBeVisible()
+  await treeOf(page).evaluate((element) => {
+    const list = element.querySelector('.v-vl')
+    list.scrollTop = 640
+    list.dispatchEvent(new Event('scroll'))
+  })
+  await expect.poll(() => treeViewOf(page, idA)).toMatchObject({ treeVisible: true, treeWidth: widthA, expandedKeys: expect.arrayContaining(['archive']) })
+  const savedTreeA = await treeViewOf(page, idA)
+  expect(savedTreeA.anchor).toBeTruthy()
+
+  await selectFileTab(page, idB)
+  await expect(separator).toBeVisible()
+  await page.locator('.desktop-file-toolbar button[aria-label="收起目录树"]').click()
+  await expect(treeOf(page)).toBeHidden()
+  await expect.poll(() => treeViewOf(page, idB)).toMatchObject({ treeVisible: false })
+
+  // Same-session switch back already restores tab A's in-memory view.
+  await selectFileTab(page, idA)
+  await expect(separator).toHaveAttribute('aria-valuenow', String(widthA))
+  await expect(treeOf(page).locator('[data-path="archive"]')).toHaveAttribute('aria-expanded', 'true')
+  expect(diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
+
+  await instance.stop()
+  const restarted = await instance.launch()
+  const restored = restarted.page
+  const restoredToggle = restored.getByTestId('context-panel-toggle')
+  if (await restoredToggle.getAttribute('aria-expanded') === 'false')
+    await restoredToggle.click()
+  await expect(tabRow(restored, idA)).toBeVisible()
+  await expect(tabRow(restored, idB)).toBeVisible()
+
+  await selectFileTab(restored, idA)
+  await expect.poll(() => treeViewOf(restored, idA)).toMatchObject({ treeVisible: true, treeWidth: widthA, expandedKeys: expect.arrayContaining(['archive']) })
+  await expect.poll(async () => {
+    const current = await topAnchor(restored)
+    return !!current && current.key === savedTreeA.anchor.key && Math.abs(current.offset - savedTreeA.anchor.offset) <= 1
+  }).toBe(true)
+
+  await selectFileTab(restored, idB)
+  await expect(treeOf(restored)).toBeHidden()
+  await expect(restored.locator('.desktop-file-toolbar button[aria-label="展开目录树"]')).toHaveAttribute('aria-pressed', 'false')
+  await selectFileTab(restored, idA)
+  await expect(treeOf(restored)).toBeVisible()
+  expect(restarted.diagnostics.console.filter(item => item.type === 'pageerror')).toEqual([])
+})

@@ -30,7 +30,7 @@ function mount(initialNodes: ExplorerNode[] = [unloaded('src')], initialSelected
   const nodes = shallowRef<ExplorerNode[]>(initialNodes)
   const selectedKey = shallowRef<string | null>(initialSelectedKey)
   const expandedKeys = shallowRef<string[]>([])
-  const reveal = shallowRef<{ path: string, token: string } | undefined>()
+  const expand = shallowRef<{ path: string, token: string } | undefined>()
   const onSelect = vi.fn()
   const onKeep = vi.fn()
   const onContextmenu = vi.fn()
@@ -52,7 +52,7 @@ function mount(initialNodes: ExplorerNode[] = [unloaded('src')], initialSelected
       'expandedKeys': expandedKeys.value,
       'onUpdate:expandedKeys': (value: string[]) => { expandedKeys.value = value },
       'load': load,
-      'reveal': reveal.value,
+      'expand': expand.value,
       'onSelect': onSelect,
       'onKeep': onKeep,
       'onContextmenu': onContextmenu,
@@ -61,7 +61,7 @@ function mount(initialNodes: ExplorerNode[] = [unloaded('src')], initialSelected
   app.mount(root)
   const focused = () => root.querySelector('[role="tree"]')?.getAttribute('aria-activedescendant') ?? ''
   const treeHasFocus = () => root.querySelector('[role="tree"]') === document.activeElement
-  return { app, expandedKeys, focused, loaded, onContextmenu, onKeep, onSelect, reveal, root, selectedKey, treeHasFocus }
+  return { app, expandedKeys, focused, loaded, onContextmenu, onKeep, onSelect, reveal: expand, root, selectedKey, treeHasFocus }
 }
 
 describe('explorer tree reveal', () => {

@@ -2,6 +2,7 @@
 import { EditorView } from '@codemirror/view'
 import { tableBlockConfig } from '@milkdown/kit/component/table-block'
 import { editorViewCtx } from '@milkdown/kit/core'
+import { undo } from '@milkdown/kit/prose/history'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { CellSelection } from '@milkdown/kit/prose/tables'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -35,11 +36,18 @@ beforeEach(() => {
       this.disconnected = true
     }
   }
+  // JSDOM lacks the range geometry used by ProseMirror when scrolling to a caret.
+  class MeasurableRange extends Range {
+    getClientRects() { return [] as unknown as DOMRectList }
+    getBoundingClientRect() { return new DOMRect() }
+  }
+  vi.spyOn(document, 'createRange').mockImplementation(() => new MeasurableRange())
   vi.stubGlobal('IntersectionObserver', Observer)
   vi.stubGlobal('ResizeObserver', Observer)
 })
 afterEach(() => {
   document.body.replaceChildren()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -351,6 +359,35 @@ it('edits table cells without writing resolved image addresses to disk', async (
     view.dispatch(view.state.tr.insertText('200', pos, pos + 3))
     expect(edit.mock.calls[0]?.[0]).toContain('200')
     expect(reader.crepe.getMarkdown()).toContain('![截图](img.png)')
+  }
+  finally {
+    await reader.crepe.destroy()
+  }
+})
+
+it.each([
+  ['---', 1],
+  ['```js\n```', 1],
+  ['```js\nabc\n```', 2],
+] as const)('deletes %s without merging the following paragraph', async (block, presses) => {
+  const { reader, view } = await open(`Before\n\n${block}\n\nAfter`)
+  try {
+    const original = view.state.doc
+    const pos = original.content.size - original.lastChild!.nodeSize + 1
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(original, pos)))
+    const press = () => view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+    if (presses === 2) {
+      press()
+      expect(view.state.selection).toBeInstanceOf(NodeSelection)
+      expect(view.state.doc.eq(original)).toBe(true)
+    }
+    press()
+    expect(view.state.doc.toString()).toBe('doc(paragraph("Before"), paragraph("After"))')
+    expect(undo(view.state, view.dispatch)).toBe(true)
+    // Let the restored CodeMirror view finish its deferred focus update before teardown.
+    if (presses === 2)
+      await new Promise(resolve => setTimeout(resolve, 30))
+    expect(view.state.doc.eq(original)).toBe(true)
   }
   finally {
     await reader.crepe.destroy()

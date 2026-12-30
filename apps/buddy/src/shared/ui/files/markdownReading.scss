@@ -178,12 +178,25 @@
     }
 
     hr {
+      position: relative;
+      overflow: visible;
       height: 0;
       margin: 1rem 0;
       padding: 0;
       border: 0;
       border-top: 1px solid var(--buddy-border-subtle);
       background: none;
+
+      // Transparent 13px hit box (6px above + 1px line + 6px below). `top` is
+      // relative to the padding box, which starts 1px below border-box top.
+      &::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: -7px;
+        height: 13px;
+      }
 
       &.ProseMirror-selectednode {
         background: none;

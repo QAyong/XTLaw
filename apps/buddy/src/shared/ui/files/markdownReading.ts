@@ -1,10 +1,11 @@
 import type { CrepeLocale } from '@milkdown/crepe'
+import type { EditorView as ProseMirrorView } from '@milkdown/kit/prose/view'
 import type { MarkdownImageResolver } from '@/shared/ui/markdown/markdownImage'
 import { EditorView } from '@codemirror/view'
 import { Crepe, CrepeFeature } from '@milkdown/crepe'
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import { editorViewCtx } from '@milkdown/kit/core'
-import { NodeSelection, Plugin } from '@milkdown/kit/prose/state'
+import { NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { CellSelection } from '@milkdown/kit/prose/tables'
 import { $prose } from '@milkdown/kit/utils'
 import { normalizeMarkdownImage, remoteMarkdownImageUrl } from '@/shared/ui/markdown/markdownImage'
@@ -77,6 +78,48 @@ export function readCodeSelection(content: HTMLElement, range: Range): string | 
   return view.state.doc.sliceString(from, to)
 }
 
+function selectDivider(view: ProseMirrorView, event: MouseEvent) {
+  if (!(event.target instanceof HTMLHRElement) || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || view.composing)
+    return false
+  const pos = view.posAtDOM(event.target, 0)
+  if (view.state.doc.nodeAt(pos)?.type !== view.state.schema.nodes.hr)
+    return false
+  // Select before GapCursor handles a click on the first divider in a document.
+  event.preventDefault()
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+  view.focus()
+  return true
+}
+
+function handleBlockBackspace(view: ProseMirrorView, event: KeyboardEvent) {
+  if (event.key !== 'Backspace' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.keyCode === 229 || view.composing || !view.editable)
+    return false
+  const { doc, schema, selection, tr } = view.state
+  const { hr, code_block: code } = schema.nodes
+  if (selection instanceof NodeSelection && (selection.node.type === hr || selection.node.type === code)) {
+    tr.delete(selection.from, selection.to)
+  }
+  else {
+    const cursor = selection instanceof TextSelection && selection.$cursor
+    if (!cursor || cursor.parentOffset || cursor.parent.type !== schema.nodes.paragraph)
+      return false
+    const boundary = doc.resolve(cursor.before())
+    const block = boundary.nodeBefore
+    if (!block || (block.type !== hr && block.type !== code))
+      return false
+    const from = boundary.pos - block.nodeSize
+    // A normal join would pull the next paragraph into CodeMirror.
+    if (block.type === code && block.content.size)
+      tr.setSelection(NodeSelection.create(doc, from))
+    else
+      tr.delete(from, boundary.pos)
+  }
+  view.dispatch(tr.scrollIntoView())
+  // Selecting a code node focuses its nested editor. Keep the next key in ProseMirror.
+  view.focus()
+  return true
+}
+
 type CodeMirrorTheme = Parameters<typeof setCodeMirrorTheme>[0]
 
 export function createReadingEditor(root: HTMLElement, options: {
@@ -143,6 +186,12 @@ export function createReadingEditor(root: HTMLElement, options: {
     darkCodeTheme = ctx.get<CodeMirrorTheme, 'CodeMirrorThemeCtx'>('CodeMirrorThemeCtx')
     setCodeMirrorTheme(codeTheme())(ctx)
   })
+  crepe.editor.use($prose(() => new Plugin({
+    props: {
+      handleKeyDown: handleBlockBackspace,
+      handleDOMEvents: { mousedown: selectDivider },
+    },
+  })))
   // The debounced markdownUpdated event can arrive after a save or mode switch.
   // Publish document transactions immediately, ignoring selection and host updates.
   crepe.editor.use($prose(() => new Plugin({

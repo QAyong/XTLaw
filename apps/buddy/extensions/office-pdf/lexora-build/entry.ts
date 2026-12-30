@@ -11,6 +11,7 @@ import { canDrawText, listEditFonts, validateTextEdits } from '../apps/pdf/src/m
 import App from '../apps/pdf/src/renderer/App'
 import { LocaleProvider } from '../apps/pdf/src/renderer/i18n/locale'
 import { loadRuntime, prepareImage } from './shims/runtime'
+import { trackDocumentScroll } from './shims/thumbnail-queue'
 import '@genoffice/ui/tokens.css'
 import '@genoffice/ui/screentip.css'
 import '@genoffice/ui/ai-model-picker.css'
@@ -64,7 +65,8 @@ const pdfName = (name: string) => `${name.replace(/\.pdf$/i, '')}.pdf`
 export async function mountPdf(options: PdfMountOptions): Promise<PdfEditor> {
   const { container, name, signal } = options
   const virtualPath = `office-pdf:${crypto.randomUUID()}/${name}`
-  let bytes = options.bytes.slice()
+  // The session snapshot is immutable. Commits replace it, and pdf.js transfers a separate copy.
+  let bytes = options.bytes
   // `generation` counts changes to the bytes; `acknowledged` is the last one written to the file.
   let generation = 0
   let acknowledged = 0
@@ -317,6 +319,7 @@ export async function mountPdf(options: PdfMountOptions): Promise<PdfEditor> {
     getAiPanelPrefs: async () => prefs,
     setAiPanelPrefs: async () => prefs,
   }
+  trackDocumentScroll(signal)
   await loadRuntime(options.base, signal)
   const worker = await options.createWorker()
   if (signal.aborted) {

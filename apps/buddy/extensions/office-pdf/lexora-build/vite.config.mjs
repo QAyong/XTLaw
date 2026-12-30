@@ -11,6 +11,23 @@ const pdfFile = (...parts) => path.join('apps', 'pdf', 'src', ...parts)
 // so a new upstream version is reviewed instead of silently producing a different editor.
 const edits = {
   [pdfFile('renderer', 'App.tsx')]: [
+    // The plugin already owns a complete immutable snapshot. Keep one independent copy for pdf.js transfer.
+    ['const bytes = await readFileBytes(window.pdfApi, path)', 'const bytes = new Uint8Array(await window.pdfApi.readFile(path))'],
+    // Start the next scan before it enters the viewport. Leave thumbnails behind the document in the render queue.
+    ['\'800px 0px\'', '\'1800px 0px\''],
+    // Scroll used to recompute every preceding row's geometry for every row at each event.
+    [`  const rowTop = useCallback(
+    (rowIdx: number) => {
+      let y = PAGE_GAP
+      for (let i = 0; i < rowIdx; i++) y += rowSize(rows[i]!).height * scale + PAGE_GAP
+      return y
+    },
+    [rows, rowSize, scale],
+  )`, `  const rowTop = useMemo(() => {
+    const offsets = [PAGE_GAP]
+    for (const row of rows) offsets.push(offsets[offsets.length - 1]! + rowSize(row).height * scale + PAGE_GAP)
+    return (index: number) => offsets[index] ?? PAGE_GAP
+  }, [rows, rowSize, scale])`],
     // pdf.js runs in a worker the host starts (entry.ts sets GlobalWorkerOptions.workerPort), not from a URL.
     ['import workerUrl from \'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url\'\n', ''],
     ['GlobalWorkerOptions.workerSrc = workerUrl\n', ''],
@@ -35,7 +52,26 @@ const edits = {
     ['{ocrRun && (\n              <div className="pdf-toast pdf-toast-notice" role="status">', '{ocrRun && (\n              <div className="pdf-toast pdf-toast-notice" data-lexora-hidden="" role="status">'],
     ['} else if (k === \'p\' && !e.shiftKey) {\n          e.preventDefault()\n          print.openPrintDlg()\n', '} else if (k === \'p\' && !e.shiftKey) {\n          e.preventDefault()\n'],
   ],
+  [pdfFile('renderer', 'PdfThumb.tsx')]: [
+    // During fast scrolling the sidebar follows the selected page. Let transient thumbnails cancel before decoding scans.
+    ['import { Fragment,', 'import { queueThumbnail } from "../../../../lexora-build-pdf/shims/thumbnail-queue"\nimport { Fragment,'],
+    ['    const renderSettled = (async () => {', '    const renderSettled = queueThumbnail(() => disposed, async () => {'],
+    ['    })()\n    renderSettledRef.current', '    })\n    renderSettledRef.current'],
+  ],
+  [pdfFile('renderer', 'PdfPage.tsx')]: [
+    // Release backing stores immediately on scroll-out. Keep the old bitmap on in-place zoom/save until swap.
+    ['      holder.replaceChildren()', '      for (const canvas of holder.querySelectorAll("canvas")) canvas.width = 0\n      holder.replaceChildren()'],
+    ['    let renderTask: RenderTask | null = null', '    let textLayer: TextLayer | undefined\n    let renderTask: RenderTask | null = null'],
+    ['const textLayer = new TextLayer(', 'textLayer = new TextLayer('],
+    ['      renderTask?.cancel()', '      renderTask?.cancel()\n      textLayer?.cancel()'],
+  ],
+  [pdfFile('renderer', 'form-catalog.ts')]: [
+    // Search for the first delimiter in native code instead of looping over every byte of each scan in JS.
+    ['let index = 0; index <= bytes.length - marker.length; index++', 'let index = bytes.indexOf(0x2f); index >= 0 && index <= bytes.length - marker.length; index = bytes.indexOf(0x2f, index + 1)'],
+  ],
   [pdfFile('renderer', 'view-config.ts')]: [
+    // A 48 MP canvas alone consumes 192 MB before compositor copies. Bound deep zoom on high-DPI displays.
+    ['MAX_PAGE_RENDER_PIXELS = 48_000_000', 'MAX_PAGE_RENDER_PIXELS = 12_000_000'],
     // cmaps, standard fonts and pdf.js wasm sit next to the bundle, not next to the page.
     ['new URL(\'pdfjs/\', document.baseURI).href', 'new URL(\'../pdfjs/\', import.meta.url).href'],
   ],

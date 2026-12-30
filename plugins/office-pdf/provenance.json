@@ -69,14 +69,14 @@
       "sha256": "09de584fa4dfee00badf5c3df4d498db4f0388416dc22d23fdecdf5d264541e3"
     },
     {
-      "name": "chunks/annot-delete-I84hWfP7.js",
+      "name": "chunks/annot-delete-B6ymnbKh.js",
       "size": 2035,
-      "sha256": "a771f0d99b684d3fd9999d6bd80e3f8ad3fbb721a72171a178f27808ead42957"
+      "sha256": "3ee30bff9f05518e03853b15d0a25110b205b16483a8068c0d47bf0b619aace0"
     },
     {
-      "name": "chunks/entry-Bq04m-pc.js",
-      "size": 2548671,
-      "sha256": "637a3d39de7b52f43ebc708e7056e2a5646f85d1581b4f27e0e7f057e2e7b0ca"
+      "name": "chunks/entry-Cu-9cA8M.js",
+      "size": 2549238,
+      "sha256": "5a1dca6437edc9a2a02477a19fa21554b00ebaa8191a7899c6b381159a0b8caa"
     },
     {
       "name": "chunks/index.browser-ywaiAuRX.js",
@@ -91,7 +91,7 @@
     {
       "name": "editor.js",
       "size": 70,
-      "sha256": "cadad578476badd248f1122468d61f6e90194fc4b9ff8aaea8ab40152d3ed276"
+      "sha256": "604fd12ea717c10c5c031f534ddf012b9e2a6c8eb18c88855d3a47ee18879f9c"
     },
     {
       "name": "pdf-worker.js",

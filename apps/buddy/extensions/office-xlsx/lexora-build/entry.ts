@@ -11,6 +11,7 @@ import { configureSheetsRuntime, createSheetsView, queueWorkbookForView, sendShe
 
 /** What the plugin view hands over before loading this bundle. */
 export interface SheetsHost {
+  openFailed: () => void
   /** Virtual file identity of the workbook (never a real path). */
   path: string
   bytes: Uint8Array

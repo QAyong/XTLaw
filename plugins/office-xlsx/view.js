@@ -65,13 +65,15 @@ export async function render(context, container) {
   root.className = 'sheets-editor-root'
   container.append(root, status)
   installOfficeToolbarNavigation(root, context.signal)
+  let failed = false
   const show = (text, alert = false) => {
     status.textContent = text
     status.setAttribute('role', alert ? 'alert' : 'status')
     status.hidden = !text
   }
   status.addEventListener('click', () => {
-    status.hidden = true
+    if (!failed)
+      status.hidden = true
   }, { signal: context.signal })
   let dialogs = []
   context.signal.addEventListener('abort', () => {
@@ -146,10 +148,21 @@ export async function render(context, container) {
       language: context.environment.language,
       theme: context.environment.colorScheme === 'dark' ? 'dark' : 'light',
       autoSave: viewState.autoSave !== false,
+      openFailed() {
+        if (context.signal.aborted)
+          return
+        failed = true
+        root.inert = true
+        root.hidden = true
+        reveal.ready(false)
+        show(context.environment.language.startsWith('zh') ? '工作簿打开失败，未加载原文件内容。请关闭后重新打开。' : 'Workbook failed to load. Close and reopen the file.', true)
+      },
       // The working copy checks the file version and identity before writing; a file changed on disk rejects here and the reader chooses.
       async save(data) {
         context.signal.throwIfAborted()
         try {
+          if (failed)
+            throw new Error('OFFICE_INVALID_XLSX')
           await session.save(validateXlsx(data))
         }
         catch (error) {
@@ -160,6 +173,8 @@ export async function render(context, container) {
       async exportCopy(name, data) {
         context.signal.throwIfAborted()
         try {
+          if (failed)
+            throw new Error('OFFICE_INVALID_XLSX')
           const exported = !!(await context.resources.saveFile({ name: /\.xlsx$/i.test(name) ? name : resource.name, data: validateXlsx(data) }))
           copyRequest?.(exported)
           return exported
@@ -214,6 +229,8 @@ export async function render(context, container) {
     }
     await editor.ready
     context.signal.throwIfAborted()
+    if (failed)
+      return
     installSelectionMenu(context)
     session.watch()
     reveal.ready(true)

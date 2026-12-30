@@ -5,6 +5,10 @@ type Request = (method: string, params?: JsonValue) => Promise<unknown>
 interface Bytes { data: Blob | Uint8Array | ArrayBuffer, signal?: AbortSignal }
 
 export function createExtensionDocumentClient(request: Request) {
+  // Keep helpers and constants inside this function: hosts may inject the client via createExtensionDocumentClient.toString().
+  const maxDocumentBytes = 256 * 1024 * 1024
+  const readChunkBytes = 128 * 1024
+  const maxChunkBase64Length = Math.ceil(readChunkBytes / 3) * 4
   const write = async (input: Omit<ExtensionDocumentWrite, 'size' | 'operationId'>, options: Bytes): Promise<ExtensionDocument | null> => {
     const blob = options.data instanceof Blob ? options.data : new Blob([options.data as Uint8Array<ArrayBuffer> | ArrayBuffer])
     options.signal?.throwIfAborted()
@@ -38,27 +42,63 @@ export function createExtensionDocumentClient(request: Request) {
     resume: (document: { id: string }) => request('documents.resume', { id: document.id }),
     list: () => request('documents.list'),
     read: async (document: { id: string }, options: { recovery?: boolean, signal?: AbortSignal } = {}) => {
-      const parts: Uint8Array[] = []
+      const nativeFromBase64 = (Uint8Array as unknown as { fromBase64?: (base64: string) => Uint8Array }).fromBase64
+      const nativeSetFromBase64 = (Uint8Array.prototype as { setFromBase64?: (this: Uint8Array, base64: string) => { read: number, written: number } }).setFromBase64
+      const fromBase64 = typeof nativeFromBase64 === 'function' ? nativeFromBase64.bind(Uint8Array) : undefined
+      const setFromBase64 = typeof nativeSetFromBase64 === 'function' ? nativeSetFromBase64 : undefined
+      let result = new Uint8Array(0)
+      let expectedSize = -1
       let offset = 0
       let contentVersion: string | undefined
       for (;;) {
         options.signal?.throwIfAborted()
-        const part = await request('documents.readBytes', { id: document.id, offset, length: 128 * 1024, recovery: options.recovery ?? true, ...(contentVersion ? { contentVersion } : {}) }) as { base64: string, size: number, eof: boolean, contentVersion: string }
-        contentVersion = part.contentVersion
-        const bytes = Uint8Array.from(atob(part.base64), byte => byte.charCodeAt(0))
-        parts.push(bytes)
-        offset += bytes.length
-        if (offset > 256 * 1024 * 1024 || (!part.eof && !bytes.length))
+        const part = await request('documents.readBytes', { id: document.id, offset, length: readChunkBytes, recovery: options.recovery ?? true, ...(contentVersion ? { contentVersion } : {}) }) as { base64: string, size: number, eof: boolean, contentVersion: string } | null
+        options.signal?.throwIfAborted()
+        if (!part || typeof part.base64 !== 'string' || typeof part.eof !== 'boolean' || !Number.isSafeInteger(part.size) || part.size < 0 || part.size > maxDocumentBytes || part.base64.length > maxChunkBase64Length)
           throw new Error('EXTENSION_DOCUMENT_SIZE_LIMIT')
+        if (typeof part.contentVersion !== 'string' || !part.contentVersion || (contentVersion !== undefined && part.contentVersion !== contentVersion))
+          throw new Error('FILE_CONFLICT')
+        if (expectedSize < 0) {
+          expectedSize = part.size
+          result = new Uint8Array(expectedSize)
+        }
+        else if (part.size !== expectedSize) {
+          throw new Error('EXTENSION_DOCUMENT_SIZE_LIMIT')
+        }
+        contentVersion = part.contentVersion
+        const capacity = expectedSize - offset
+        const base64Length = part.base64.length
+        const expectedBytes = Math.floor(base64Length * 3 / 4) - (part.base64.endsWith('==') ? 2 : part.base64.endsWith('=') ? 1 : 0)
+        if (expectedBytes < 0 || expectedBytes > capacity || expectedBytes > readChunkBytes || (part.eof ? offset + expectedBytes !== expectedSize : expectedBytes === 0))
+          throw new Error('EXTENSION_DOCUMENT_SIZE_LIMIT')
+        let written = 0
+        if (setFromBase64) {
+          const decoded = setFromBase64.call(result.subarray(offset, expectedSize), part.base64)
+          written = decoded.written
+          if (decoded.read !== base64Length)
+            throw new Error('EXTENSION_DOCUMENT_SIZE_LIMIT')
+        }
+        else if (fromBase64) {
+          const bytes = fromBase64(part.base64)
+          written = bytes.byteLength
+          if (written === expectedBytes)
+            result.set(bytes, offset)
+        }
+        else {
+          const binary = atob(part.base64)
+          written = binary.length
+          if (written === expectedBytes) {
+            for (let index = 0; index < written; index++)
+              result[offset + index] = binary.charCodeAt(index)
+          }
+        }
+        if (written !== expectedBytes)
+          throw new Error('EXTENSION_DOCUMENT_SIZE_LIMIT')
+        offset += written
         if (part.eof)
           break
       }
-      const result = new Uint8Array(offset)
-      offset = 0
-      for (const part of parts) {
-        result.set(part, offset)
-        offset += part.length
-      }
+      options.signal?.throwIfAborted()
       return result
     },
     create: (options: Bytes & { name: string }) => write({ mode: 'create', name: options.name, version: null }, options),

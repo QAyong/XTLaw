@@ -84,7 +84,14 @@ function passLazyStateToControl() {
         return null
       if (!controlCall.test(code))
         throw new Error('The renderer no longer calls handleSheetsControl the way shims/control-fix.ts expects')
+      // Without a workbook the renderer shows an editable default Sheet1. Surface both failure paths to the host.
+      const failed = 'setMessage(t(\'appOpenFailed\'))'
+      const rejected = 'setMessage(error instanceof Error ? error.message : t(\'appOpenFailed\'))'
+      if (!code.includes(failed) || !code.includes(rejected))
+        throw new Error('Review the workbook open failure handlers')
       return code.replace(controlCall, '$1 lazyWorkbookRef.current,')
+        .replace(failed, `globalThis.__lexoraSheetsHost?.openFailed()\n        ${failed}`)
+        .replace(rejected, `globalThis.__lexoraSheetsHost?.openFailed()\n      ${rejected}`)
     },
   }
 }

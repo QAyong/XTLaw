@@ -40,6 +40,8 @@ export const vfs = {
 
 const missing = (path: string, syscall = 'open') => Object.assign(new Error(`ENOENT: no such file or directory, ${syscall} '${path}'`), { code: 'ENOENT' })
 const exists = (path: string) => Object.assign(new Error(`EEXIST: file already exists, open '${path}'`), { code: 'EEXIST' })
+const badFd = () => Object.assign(new Error('EBADF: bad file descriptor, read'), { code: 'EBADF' })
+const outOfRange = (name: string) => Object.assign(new RangeError(`The value of "${name}" is out of range`), { code: 'ERR_OUT_OF_RANGE' })
 function toBytes(data: unknown): Uint8Array {
   return typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer)
 }
@@ -63,6 +65,52 @@ function children(path: string): string[] {
       names.add(key.slice(prefix.length).split('/')[0]!)
   }
   return [...names].sort()
+}
+interface VfsDirent {
+  name: string
+  isFile: () => boolean
+  isDirectory: () => boolean
+}
+function directoryEntries(path: string, options?: unknown): string[] | VfsDirent[] {
+  const names = children(path)
+  const withFileTypes = typeof options === 'object' && options !== null && (options as { withFileTypes?: boolean }).withFileTypes === true
+  if (!withFileTypes)
+    return names
+  const key = norm(path)
+  return names.map((name) => {
+    const stats = fileStats(norm(`${key}/${name}`))
+    return { name, isFile: stats.isFile, isDirectory: stats.isDirectory }
+  })
+}
+// Read-only 'r' FileHandle: reads track an independent cursor unless position is given, close never writes back.
+function openReadHandle(path: string) {
+  const content = files.get(norm(path))!
+  let position = 0
+  let closed = false
+  return {
+    async read(buffer: Uint8Array, offset?: number | null, length?: number | null, positionArg?: number | null) {
+      if (closed)
+        throw badFd()
+      const off = offset ?? 0
+      const len = length ?? (buffer.byteLength - off)
+      const from = positionArg ?? position
+      if (!Number.isInteger(off) || off < 0 || off > buffer.byteLength)
+        throw outOfRange('offset')
+      if (!Number.isInteger(len) || len < 0 || len > buffer.byteLength - off)
+        throw outOfRange('length')
+      if (!Number.isInteger(from) || from < 0)
+        throw outOfRange('position')
+      const bytesRead = Math.max(0, Math.min(len, content.byteLength - from))
+      if (bytesRead > 0)
+        buffer.set(content.subarray(from, from + bytesRead), off)
+      if (positionArg == null)
+        position = from + bytesRead
+      return { bytesRead, buffer }
+    },
+    async close() {
+      closed = true
+    },
+  }
 }
 function remove(path: string, recursive: boolean, force: boolean) {
   const key = norm(path)
@@ -122,10 +170,14 @@ export const promises = {
   lstat: async (path: string) => fileStats(path),
   mkdir: async (path: string) => void addDirectories(path),
   mkdtemp: async (prefix: string) => makeTempDirectory(prefix),
-  readdir: async (path: string) => children(path),
+  readdir: async (path: string, options?: unknown) => directoryEntries(path, options),
   access: async (path: string) => void fileStats(path),
-  open: async () => {
-    throw new Error('SHEETS_FEATURE_UNAVAILABLE: fs.open')
+  open: async (path: string, flags: string = 'r') => {
+    if (flags !== 'r')
+      throw new Error(`SHEETS_FEATURE_UNAVAILABLE: fs.open ${flags}`)
+    if (!files.has(norm(path)))
+      throw missing(path, 'open')
+    return openReadHandle(path)
   },
 }
 export const existsSync = (path: string) => files.has(norm(path)) || directories.has(norm(path))
@@ -138,7 +190,7 @@ export function readFileSync(path: string, options?: unknown) {
 export const writeFileSync = (path: string, data: unknown) => void store(path, toBytes(data))
 export const mkdirSync = (path: string) => void addDirectories(path)
 export const mkdtempSync = makeTempDirectory
-export const readdirSync = children
+export const readdirSync = (path: string, options?: unknown) => directoryEntries(path, options)
 export const statSync = fileStats
 export const rmSync = (path: string, options?: { recursive?: boolean, force?: boolean }) => remove(path, !!options?.recursive, !!options?.force)
 export const unlinkSync = (path: string) => remove(path, false, false)

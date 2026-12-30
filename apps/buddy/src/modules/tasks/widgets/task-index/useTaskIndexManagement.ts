@@ -26,11 +26,6 @@ export function useTaskIndexManagement(options: TaskIndexManagementOptions) {
   const spaceDialogOpen = shallowRef(false)
   const spaceEditId = shallowRef<string | null>(null)
   const spaceDeleteId = shallowRef<string | null>(null)
-  const spaceArchiveId = shallowRef<string | null>(null)
-  const spaceArchiveTarget = computed({
-    get: () => options.spaces.value.find(space => space.id === spaceArchiveId.value && space.revokedAt === null && !space.archivedAt) ?? null,
-    set: (space: LocalSpace | null) => { spaceArchiveId.value = space?.id ?? null },
-  })
   const spaceEditTarget = computed({
     get: () => options.spaces.value.find(space => space.id === spaceEditId.value && space.revokedAt === null) ?? null,
     set: (space: LocalSpace | null) => { spaceEditId.value = space?.id ?? null },
@@ -94,19 +89,12 @@ export function useTaskIndexManagement(options: TaskIndexManagementOptions) {
       return
     }
     if (action === 'archive') {
-      spaceArchiveTarget.value = space
+      if (!space.archivedAt && !space.revokedAt)
+        options.onArchiveSpace?.(space.id)
       return
     }
     if (action === 'delete')
       spaceDeleteTarget.value = space
-  }
-
-  function confirmSpaceArchive() {
-    const space = spaceArchiveTarget.value
-    if (!space)
-      return
-    options.onArchiveSpace?.(space.id)
-    spaceArchiveTarget.value = null
   }
 
   function saveSpace(input: TaskSpaceInput): Promise<boolean> {
@@ -127,7 +115,6 @@ export function useTaskIndexManagement(options: TaskIndexManagementOptions) {
   return {
     confirmTaskDelete,
     confirmTaskRename,
-    confirmSpaceArchive,
     confirmSpaceDelete,
     getTaskTitle,
     openSpaceCreator,
@@ -138,7 +125,6 @@ export function useTaskIndexManagement(options: TaskIndexManagementOptions) {
     taskRenameTarget,
     taskDeleteTarget,
     taskTitleDraft,
-    spaceArchiveTarget,
     spaceDialogOpen,
     spaceEditTarget,
     spaceDeleteTarget,

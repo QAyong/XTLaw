@@ -132,11 +132,14 @@ async function mountIndex(options: {
   restoreSpace?: (spaceId: string) => Promise<boolean>
   language?: 'zh-CN' | 'en-US'
 }) {
-  const archiveSpace = vi.fn(options.archiveSpace ?? (async () => true))
+  const spaces = shallowRef(options.spaces)
+  const archiveSpace = vi.fn(options.archiveSpace ?? (async (id: string) => {
+    spaces.value = spaces.value.map(item => item.id === id ? { ...item, archivedAt: '2026-11-01T00:00:00Z' } : item)
+    return true
+  }))
   const restoreSpace = vi.fn(options.restoreSpace ?? (async (_spaceId: string) => true))
   const onNewTask = vi.fn()
   const pinnedItems = options.pinnedItems ?? []
-  const spaces = options.spaces
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({
@@ -177,7 +180,7 @@ async function mountIndex(options: {
           language: options.language ?? 'zh-CN',
           pinnedItems,
           sidebar,
-          spaces,
+          spaces: spaces.value,
           selectSpaceDirectory: async () => null,
           createSpace: async () => true,
           archiveSpace,
@@ -239,22 +242,26 @@ describe('space archiving in sidebar and dialogs', () => {
     expect(pinnedSection.textContent).not.toContain('ZetaArchivedSpace')
   })
 
-  it('asks for confirmation from the space menu before archiving and supports cancel', async () => {
+  it('archives immediately and offers undo in a closable message', async () => {
     const f = await mountIndex({ spaces: [space('s-active', 'AlphaActiveSpace')] })
-    const archiveOption = () => f.root.querySelector<HTMLButtonElement>('[data-dropdown-key="archive"]')!
-    archiveOption().click()
-    await vi.waitFor(() => expect(document.querySelector('[data-testid="space-archive-confirm"]')).not.toBeNull())
-    expect(document.querySelector('[data-testid="space-archive-confirm"]')?.textContent).toContain('AlphaActiveSpace')
-    expect(f.archiveSpace).not.toHaveBeenCalled()
+    f.root.querySelector<HTMLButtonElement>('[data-dropdown-key="archive"]')!.click()
+    expect(f.archiveSpace).toHaveBeenCalledExactlyOnceWith('s-active')
+    expect(document.querySelector('[data-testid="space-archive-confirm"]')).toBeNull()
+    await vi.waitFor(() => expect(document.querySelector('.n-message')?.textContent).toContain('空间已归档'))
+    const undo = [...document.querySelectorAll<HTMLButtonElement>('.n-message button')].find(button => button.textContent?.trim() === '撤销归档')!
+    undo.click()
+    undo.click()
+    expect(f.restoreSpace).toHaveBeenCalledExactlyOnceWith('s-active')
+    await vi.waitFor(() => expect(document.querySelector('.n-message')).toBeNull())
+  })
 
-    clickModalButton('space-archive-confirm', '取消')
-    await vi.waitFor(() => expect(document.querySelector('[data-testid="space-archive-confirm"]')).toBeNull())
-    expect(f.archiveSpace).not.toHaveBeenCalled()
-
-    archiveOption().click()
-    await vi.waitFor(() => expect(document.querySelector('[data-testid="space-archive-confirm"]')).not.toBeNull())
-    clickModalButton('space-archive-confirm', '归档')
-    await vi.waitFor(() => expect(f.archiveSpace).toHaveBeenCalledExactlyOnceWith('s-active'))
+  it('does not offer undo after a blocked archive', async () => {
+    const f = await mountIndex({ spaces: [space('s-active', 'AlphaActiveSpace')], archiveSpace: async () => false })
+    f.root.querySelector<HTMLButtonElement>('[data-dropdown-key="archive"]')!.click()
+    await nextTick()
+    expect(f.archiveSpace).toHaveBeenCalledOnce()
+    expect(document.querySelector('.n-message')).toBeNull()
+    expect(f.restoreSpace).not.toHaveBeenCalled()
   })
 
   it('requires explicit confirmation when search opens an archived space and never auto-creates a task', async () => {

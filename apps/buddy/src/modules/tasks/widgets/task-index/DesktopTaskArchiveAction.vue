@@ -2,10 +2,12 @@
 import type { LocalConversationSummary } from '@buddy-shared/conversation/conversationApi'
 import type { TaskArchiveActions } from '../../contracts'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
-import { NAlert, NButton, useMessage } from 'naive-ui'
-import { computed, h, onScopeDispose, shallowRef, watch } from 'vue'
+import { NAlert, useMessage } from 'naive-ui'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { resolveLocalChatErrorMessage } from '@/shared/lib/localChatError'
+
+import { showArchiveMessage } from './showArchiveMessage'
 
 const props = defineProps<{ actions: TaskArchiveActions, language: BuddyLocale }>()
 const target = defineModel<LocalConversationSummary | null>('target', { required: true })
@@ -74,17 +76,11 @@ async function archive(task: LocalConversationSummary, token: number) {
       if (archived?.archivedAt && archived.metadataRevision !== undefined && archived.metadataRevision !== null) {
         const snapshot = { id: task.id, revision: archived.metadataRevision }
         undoTarget.value = snapshot
-        const handle = message.info(() => h('span', [
-          t('desktop.archive.archived'),
-          ' ',
-          h(NButton, {
-            text: true,
-            disabled: busy.value || !props.actions.ready.value || !undoAvailable.value,
-            onClick: () => { void undo() },
-          }, { default: () => t('desktop.archive.undo') }),
-        ]), {
-          duration: 6000,
-          closable: true,
+        const handle = showArchiveMessage(message, {
+          label: () => t('desktop.archive.archived'),
+          undoLabel: () => t('desktop.archive.undo'),
+          disabled: () => busy.value || !props.actions.ready.value || !undoAvailable.value,
+          undo,
           onAfterLeave: () => {
             if (undoTarget.value === snapshot)
               undoTarget.value = null

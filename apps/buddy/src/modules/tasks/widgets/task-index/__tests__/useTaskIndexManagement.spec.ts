@@ -46,7 +46,7 @@ it('holds permanent deletion behind the existing confirmation target and submits
   }
 })
 
-it('opens space archive confirmation from the menu and only archives on confirm', () => {
+it('archives active spaces directly from the menu', () => {
   const scope = effectScope()
   const onArchiveSpace = vi.fn()
   const active: LocalSpace = { id: 'space-a', name: 'Space A', icon: 'folder', iconColor: 'default', activeRunCount: 0, additionalDirectories: [], createdAt: '2026-09-08T00:00:00.000Z', memoryScope: 'space_only', primaryDirectory: null, revokedAt: null, updatedAt: '2026-09-08T00:00:00.000Z' }
@@ -65,14 +65,10 @@ it('opens space archive confirmation from the menu and only archives on confirm'
   }))!
   try {
     controller.selectSpaceMenuAction(archived, 'archive')
-    expect(controller.spaceArchiveTarget.value).toBeNull()
-    controller.selectSpaceMenuAction(active, 'archive')
-    expect(controller.spaceArchiveTarget.value?.id).toBe('space-a')
-    expect(controller.spaceDeleteTarget.value).toBeNull()
     expect(onArchiveSpace).not.toHaveBeenCalled()
-    controller.confirmSpaceArchive()
+    controller.selectSpaceMenuAction(active, 'archive')
+    expect(controller.spaceDeleteTarget.value).toBeNull()
     expect(onArchiveSpace).toHaveBeenCalledExactlyOnceWith('space-a')
-    expect(controller.spaceArchiveTarget.value).toBeNull()
   }
   finally {
     scope.stop()

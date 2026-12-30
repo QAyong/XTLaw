@@ -318,6 +318,85 @@ describe('pasted text attachments', () => {
     await nextTick()
     expect(flow.composer.pastedText.preview.value).toBeNull()
   })
+
+  it.each([
+    { label: '9999 characters', text: 'a'.repeat(9999), converts: false },
+    { label: '10000 characters', text: '  中文\t\r\n\r\n<pre>&</pre>\n'.padEnd(10000, 'a'), converts: true },
+    { label: '4999 lines below 10000 characters', text: `x${'\nx'.repeat(4998)}`, converts: false },
+    { label: '5000 lines below 10000 characters', text: `x${'\nx'.repeat(4999)}`, converts: true },
+  ])('chooses immediate or deferred attachment insertion at $label', async ({ text, converts }) => {
+    const flow = await mountFlow()
+    flow.pasteText(text)
+
+    if (!converts) {
+      await nextTick()
+      expect(flow.editor.getText()).toBe(text)
+      expect(getChatComposerResourceIds(flow.editor.getJSON())).toEqual([])
+      expect(getChatComposerResourceIds(flow.content.value)).toEqual([])
+      flow.accepting.resolve()
+      flow.uploading.resolve()
+      await vi.waitFor(() => expect(getChatComposerResourceIds(flow.content.value)).toHaveLength(1))
+      expect([...flow.storedText.values()]).toEqual([text])
+      return
+    }
+
+    const ids = getChatComposerResourceIds(flow.editor.getJSON())
+    const id = ids[0]!
+    expect(ids).toHaveLength(1)
+    expect(getChatComposerResourceIds(flow.content.value)).toEqual(ids)
+    expect(flow.records.size).toBe(0)
+    expect(flow.storedFiles.size).toBe(0)
+    expect(flow.resources.resources.value.map(entry => entry.resource.resourceId)).toEqual(ids)
+    expect(flow.editor.getText()).not.toContain(text.slice(0, 100))
+
+    flow.accepting.resolve()
+    flow.uploading.resolve()
+    await vi.waitFor(() => expect(flow.storedText.size).toBe(1))
+
+    expect(flow.storedText.get(id)).toBe(text)
+    expect(flow.records.get(id)).toMatchObject({ kind: 'text', mimeType: 'text/plain', nameSource: 'clipboard', state: 'ready' })
+    expect(flow.composer.pastedText.open(id)).toBe(true)
+    expect(flow.composer.pastedText.preview.value?.text).toBe(text)
+    expect(getChatComposerResourceIds(flow.content.value)).toEqual(ids)
+    expect(flow.editor.getText()).not.toContain(text.slice(0, 100))
+  })
+
+  it('does not backfill an undone reference when its import finishes later', async () => {
+    const flow = await mountFlow()
+    const text = '## 标题\n中文文\n'.repeat(300_000)
+    flow.pasteText(text)
+    expect(flow.editor.state.doc.content.size).toBeLessThan(10)
+    expect(getChatComposerResourceIds(flow.editor.getJSON())).toHaveLength(1)
+    expect(flow.records.size).toBe(0)
+
+    expect(flow.editor.commands.undo()).toBe(true)
+    expect(getChatComposerResourceIds(flow.editor.getJSON())).toEqual([])
+    expect(getChatComposerResourceIds(flow.content.value)).toEqual([])
+
+    flow.accepting.resolve()
+    flow.uploading.resolve()
+    await vi.waitFor(() => expect(flow.storedText.size).toBe(1))
+    await nextTick()
+
+    expect(getChatComposerResourceIds(flow.editor.getJSON())).toEqual([])
+    expect(getChatComposerResourceIds(flow.content.value)).toEqual([])
+    expect(flow.editor.getText()).toBe('')
+  })
+
+  it.each([
+    { label: '10000 characters', text: '中'.repeat(10000) },
+    { label: '5000 lines', text: `x${'\nx'.repeat(4999)}` },
+  ])('pastes $label into the body directly when the preference is disabled', async ({ text }) => {
+    const flow = await mountFlow()
+    flow.pasteTextAsAttachment.value = false
+    flow.pasteText(text)
+    await nextTick()
+
+    expect(flow.editor.getText()).toBe(text)
+    expect(getChatComposerResourceIds(flow.content.value)).toEqual([])
+    expect(flow.resources.resources.value).toEqual([])
+    expect(flow.records.size).toBe(0)
+  })
 })
 
 describe('composer resource flow', () => {

@@ -7,6 +7,7 @@ import { BUDDY_MEDIA_EXTENSIONS } from '@buddy-shared/conversation/attachmentFor
 import { BUDDY_ATTACHMENT_COUNT_LIMIT, BUDDY_ATTACHMENT_TOTAL_BYTES_LIMIT, getAttachmentKind } from '@buddy-shared/conversation/attachmentPolicy'
 import { formatLocalChatPublicError, parseLocalChatPublicError } from '@buddy-shared/runtime/localChatError'
 import { computed, shallowReactive } from 'vue'
+import { createPastedTextFile } from '../../model/composer/pastedText'
 
 interface UseComposerResourcesOptions {
   api: LocalChatApi['composerResources']
@@ -269,7 +270,7 @@ export function useComposerResources(options: UseComposerResourcesOptions): Comp
     },
     begin: (files, origin = 'file') => startImport(files, origin).ids,
     async importText(text) {
-      const file = new File([text], `pasted-text-${crypto.randomUUID().slice(0, 8)}.txt`, { type: 'text/plain' })
+      const file = createPastedTextFile(text)
       const { ids, pending } = startImport([file], 'clipboard', true)
       await pending
       const id = ids[0]

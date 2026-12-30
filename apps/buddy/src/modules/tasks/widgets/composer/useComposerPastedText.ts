@@ -2,8 +2,8 @@ import type { Editor } from '@tiptap/core'
 import type { Ref } from 'vue'
 import type { UseChatComposerOptions } from './typing'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch } from 'vue'
-import { pasteChatComposerText, restoreChatComposerResourceText } from '@/modules/prompt-input/ui'
-import { isPastedTextResource, pastedTextLineCount } from '../../model/composer/pastedText'
+import { insertChatComposerResources, pasteChatComposerText, restoreChatComposerResourceText } from '@/modules/prompt-input/ui'
+import { createPastedTextFile, isPastedTextResource, pastedTextLineCount, shouldImportPastedTextDirectly } from '../../model/composer/pastedText'
 
 export function useComposerPastedText(options: UseChatComposerOptions, editor: Readonly<Ref<Editor | undefined>>, resourceIds: Readonly<Ref<readonly string[]>>) {
   const texts = shallowReactive(new Map<string, string>())
@@ -68,8 +68,14 @@ export function useComposerPastedText(options: UseChatComposerOptions, editor: R
 
   function paste(text: string) {
     const current = editor.value
-    if (!current?.isEditable || options.isSending.value || !options.pasteTextAsAttachment.value)
+    if (!current?.isEditable || current.isDestroyed || options.isSending.value || !options.pasteTextAsAttachment.value)
       return
+    if (shouldImportPastedTextDirectly(text)) {
+      const ids = options.beginImport([createPastedTextFile(text)], 'clipboard')
+      if (ids[0] && insertChatComposerResources(current, ids, 'inline'))
+        texts.set(ids[0], text)
+      return
+    }
     const currentSession = session
     const generation = pasteGeneration
     void pasteChatComposerText(current, text, async () => {

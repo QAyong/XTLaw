@@ -69,12 +69,15 @@ export async function runSupervisedShellProcess(input: {
     let timeout: ReturnType<typeof setTimeout> | undefined
     let exited = false
     let protocol = Promise.resolve()
-    const closeUnknownOutput = () => {
-      if (exited && child.stderr.readableEnded && !released)
+    const closeAbandonedOutput = () => {
+      // An inherited stdout handle can outlive the supervisor and prevent Node's close event.
+      // Only discard cancelled output after exit and EOF on the separate control channel.
+      if (exited && child.stderr.readableEnded && (cancelled || !released))
         child.stdout.destroy()
     }
     const cancel = () => {
       cancelled = true
+      closeAbandonedOutput()
       child.stdin.end()
       if (!closed) {
         forceKill ??= setTimeout(() => child.kill(), 10_000)
@@ -115,11 +118,11 @@ export async function runSupervisedShellProcess(input: {
     child.once('error', (error) => {
       launchError = error
     })
-    child.stderr.once('end', closeUnknownOutput)
+    child.stderr.once('end', closeAbandonedOutput)
     child.once('exit', (exitCode) => {
       exited = true
       options.onProcess?.({ phase: 'exited', pid: child.pid, exitCode })
-      closeUnknownOutput()
+      closeAbandonedOutput()
     })
     child.once('close', (exitCode) => {
       closed = true

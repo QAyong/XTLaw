@@ -70,6 +70,16 @@ describe('useChatTurnExecution cancellation ownership', () => {
     expect(fixture.execution.isSending.value).toBe(false)
   })
 
+  it('ignores a running acknowledgement arriving after the terminal event', async () => {
+    const f = createFixture()
+    const cancellation = f.execution.cancelActiveRun()
+    f.projectedRuns.value = [{ ...f.run, status: 'cancelled' }]
+    f.pending.resolve(f.run)
+    await cancellation
+    expect(f.projectedRuns.value[0]?.status).toBe('cancelled')
+    expect(f.presentation.restoreRunPresentation).not.toHaveBeenCalled()
+  })
+
   it('reports a cancellation failure only in the originating view', async () => {
     const fixture = createFixture()
     const cancelling = fixture.execution.cancelActiveRun()

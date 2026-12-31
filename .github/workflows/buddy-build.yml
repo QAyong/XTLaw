@@ -126,7 +126,7 @@ jobs:
       image: archlinux:latest
     steps:
       - name: Install Arch build dependencies
-        run: pacman -Syu --noconfirm base-devel git gtk3 libarchive libcap meson ninja libxcrypt-compat
+        run: pacman -Syu --noconfirm base-devel git gtk3 libarchive libatomic libcap meson ninja libxcrypt-compat
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

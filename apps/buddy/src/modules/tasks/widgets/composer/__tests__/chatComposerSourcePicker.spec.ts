@@ -9,6 +9,46 @@ const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()))
 
 describe('composer source picker', () => {
+  it('renders browser options under a Web pages group with back header and status notice, without tabs or directory chrome', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const events: string[] = []
+    const options: ChatPromptContextOption[] = [
+      { kind: 'browser', category: 'browser', label: '内置浏览器', value: 'builtin', description: '选择普通标签页', path: null },
+      { kind: 'browser', category: 'browser', label: 'Chromium', value: 'chromium', description: '授权外部标签页', path: null },
+    ]
+    const app = createApp(defineComponent({
+      setup: () => () => h(ChatComposerSourcePicker, {
+        activeIndex: 0,
+        keyboardNavigation: true,
+        accessibleLabel: 'References',
+        browsingPages: true,
+        notice: '未授权网页访问。可选择其他浏览器，或按 Esc 返回。',
+        emptyLabel: 'Empty',
+        language: 'zh-CN',
+        loadingLabel: 'Loading',
+        options,
+        onLeaveBrowser: () => events.push('leaveBrowser'),
+      }),
+    }))
+    app.mount(root)
+    cleanups.push(() => {
+      app.unmount()
+      root.remove()
+    })
+    await nextTick()
+    expect(root.querySelector('[role="tab"]')).toBeNull()
+    expect(root.querySelector('[role="switch"]')).toBeNull()
+    expect(root.querySelector('[role="listbox"]')?.getAttribute('aria-busy')).toBe('false')
+    expect(root.textContent).toContain('网页')
+    expect(root.textContent).toContain('未授权网页访问')
+    expect(root.textContent).not.toContain('产物')
+    expect(root.querySelectorAll('[role="option"]')).toHaveLength(2)
+    const back = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('网页'))!
+    back.click()
+    expect(events).toEqual(['leaveBrowser'])
+  })
+
   it('distinguishes same-name plugin skill sources and selects their stable references', async () => {
     const root = document.createElement('div')
     document.body.append(root)

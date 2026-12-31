@@ -63,6 +63,7 @@ export const modelSchema = z.object({
   catalogMatch: z.enum(['matched', 'ambiguous', 'unmatched', 'not_applicable']),
   catalog: modelCatalogResolutionSchema,
   metadataKnown: z.boolean(),
+  toolCalling: z.boolean().optional(),
   capabilities: z.array(z.string().min(1)),
   fileInputMimeTypes: z.array(z.enum(BUDDY_DOCUMENT_MIME_TYPES)),
   capabilityOverrides: modelCapabilityOverridesSchema.nullable(),

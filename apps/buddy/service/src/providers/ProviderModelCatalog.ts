@@ -824,6 +824,7 @@ export class ProviderModelCatalog {
       sourceType: model.type ?? 'chat',
       typeOverride: model.typeOverride ?? null,
       api: effectiveModel.api,
+      toolCalling: effectiveModel.toolCall,
       fileInputMimeTypes: getModelFileInputMimeTypes(effectiveModel),
       available: this.#available(model),
       capabilities: [...effectiveModel.input, ...(supportsModelPdfInput(effectiveModel) ? ['pdf' as const] : []), ...(supportsModelAudioInput(effectiveModel) ? ['audio' as const] : []), ...(supportsModelVideoInput(effectiveModel) ? ['video' as const] : []), ...(effectiveModel.reasoning ? ['reasoning' as const] : [])],

@@ -1,3 +1,4 @@
+import type { Input } from 'electron'
 import type { BrowserPage } from '../BrowserPageSession'
 import type { BrowserSecuritySession } from '../BrowserSecurityPolicy'
 import { EventEmitter } from 'node:events'
@@ -127,6 +128,7 @@ function fixture(guest = new Guest()) {
   let id = 0
   const errors: unknown[] = []
   const states: unknown[] = []
+  const onHumanInput = vi.fn()
   const session = new BrowserPageSession({
     descriptor: { partition: 'persist:test-browser', sessionId: 'session' },
     createId: () => `00000000-0000-4000-8000-${String(++id).padStart(12, '0')}`,
@@ -135,7 +137,7 @@ function fixture(guest = new Guest()) {
     isCurrent: () => current,
     onActivityError: () => { errors.push('activity-error') },
     onGuestChanged: () => {},
-    onHumanInput: () => {},
+    onHumanInput,
     onStateChanged: state => states.push(state),
     operations: new BrowserOperationGuard(),
     operationTimeoutMs: 30,
@@ -161,11 +163,91 @@ function fixture(guest = new Guest()) {
   return {
     errors,
     guest,
+    onHumanInput,
     session,
     states,
     retire: () => { current = false },
   }
 }
+
+describe('browser page zoom', () => {
+  it.each(['Control', 'Meta'])('waits for the %s chord and handles repeated zoom without taking control', (modifier) => {
+    const { guest, session, onHumanInput } = fixture()
+    const key = (key: string, input: Partial<Input> = {}) => {
+      const event = { preventDefault: vi.fn() }
+      guest.emit('before-input-event', event, { type: 'keyDown', control: modifier === 'Control', meta: modifier === 'Meta', key, ...input })
+      return event.preventDefault
+    }
+    key(modifier)
+    key('Shift', { shift: true })
+    expect(key('+', { shift: true, type: 'rawKeyDown' })).toHaveBeenCalledOnce()
+    expect(guest.zoom).toBe(1.1)
+    expect(key('+', { shift: true, isAutoRepeat: true })).toHaveBeenCalledOnce()
+    key('+', { type: 'keyUp', shift: true })
+    key('Shift', { type: 'keyUp' })
+    expect(guest.zoom).toBe(1.25)
+    expect(key('-')).toHaveBeenCalledOnce()
+    expect(guest.zoom).toBe(1.1)
+    expect(key('=')).toHaveBeenCalledOnce()
+    expect(guest.zoom).toBe(1.25)
+    expect(key('0')).toHaveBeenCalledOnce()
+    key(modifier, { type: 'keyUp', control: false, meta: false })
+    expect(guest.zoom).toBe(1)
+    expect(onHumanInput).not.toHaveBeenCalled()
+    session.releasePage()
+  })
+
+  it.each(['ctrl', 'control'])('leaves %s-wheel zoom to the native zoom event and preserves plain wheel behavior', (modifier) => {
+    const { guest, session, onHumanInput } = fixture()
+    const event = { preventDefault: vi.fn() }
+    guest.emit('before-input-event', event, { type: 'keyDown', key: 'Control', control: true })
+    guest.emit('before-mouse-event', event, { type: 'mouseWheel', modifiers: [modifier], deltaY: 120 })
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(guest.zoom).toBe(1)
+    guest.emit('zoom-changed', {}, 'in')
+    guest.emit('before-input-event', event, { type: 'keyUp', key: 'Control' })
+    expect(guest.zoom).toBe(1.1)
+    expect(onHumanInput).not.toHaveBeenCalled()
+    guest.emit('before-mouse-event', event, { type: 'mouseWheel', deltaY: 120 })
+    expect(onHumanInput).toHaveBeenCalledOnce()
+    session.releasePage()
+  })
+
+  it('does not intercept page input that merely resembles a zoom shortcut', () => {
+    const { guest, session, onHumanInput } = fixture()
+    const event = { preventDefault: vi.fn() }
+    const inputs = [
+      { key: '0' },
+      { key: '=', control: true, alt: true },
+      { key: '-', meta: true, control: true },
+      { key: '+', control: true, isComposing: true },
+      { key: 'A', shift: true },
+      { key: 'z', meta: true },
+    ]
+    for (const input of inputs)
+      guest.emit('before-input-event', event, { type: 'keyDown', ...input })
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(guest.zoom).toBe(1)
+    expect(onHumanInput).toHaveBeenCalledTimes(inputs.length)
+    session.releasePage()
+  })
+
+  it('withdraws a pending password prompt together with its stale target, without granting human network access', async () => {
+    const { guest, session } = fixture()
+    session.state.controller = 'agent'
+    session.state.workState = 'working'
+    const pending = session.networkAuthorization.run(async () => {}, undefined, () => session.requestPassword(new URL(guest.url).origin), () => {})
+    await vi.waitFor(() => expect(session.state.passwordRequest).toBeDefined())
+    const id = session.state.passwordRequest!.id
+    await session.setZoomFactor(1.25)
+    expect(session.state).toMatchObject({ workState: 'working', controller: 'agent', zoomFactor: 1.25 })
+    expect(session.state.passwordRequest).toBeUndefined()
+    await expect(session.respondToPassword(id, 'late-answer')).resolves.toBe(false)
+    await expect(pending).resolves.toBeNull()
+    await expect(guest.session.request(guest.id)).resolves.toEqual({ cancel: true })
+    session.releasePage()
+  })
+})
 
 describe('browser page session cleanup', () => {
   it('requires the requested private input mode and explicit submit consent on the local surface', async () => {

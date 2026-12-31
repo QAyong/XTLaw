@@ -492,6 +492,7 @@ useProvideTaskEnvironment({
   completeNotificationReveal: navigation.completeNotificationReveal,
   resources,
   browser: api.browser,
+  preferredBrowserSource: computed(() => stores.applicationSettings.config.value?.browser.preferredSource ?? 'builtin'),
   browserGuests,
   clipboard: api.clipboard,
   conversationExport: createConversationExport({ api: api.localChat.conversations, clipboard: api.clipboard }),

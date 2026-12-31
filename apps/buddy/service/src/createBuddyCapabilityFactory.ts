@@ -112,6 +112,8 @@ export function createBuddyCapabilityFactory(
     const capabilities = [
       createMcpCapability(mcp, context.isCodemodeEnabled ?? (() => false)),
       createBrowserCapability({
+        hostPlatform: platform.id,
+        assertExecutionPermit: context.assertExecutionPermit,
         authorizeNetwork: context.authorizeNetwork,
         getExecutionProfile: () => context.executionProfile,
         getExecutionInputFiles: context.getExecutionInputFiles,

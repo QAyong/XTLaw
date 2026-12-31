@@ -1,3 +1,4 @@
+import type { BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
 import type { JSONContent } from '@tiptap/core'
 import type { ChatComposerEditorOptions } from './typing'
 import type { BuddyI18nKey } from '@/i18n/buddyI18n'
@@ -139,7 +140,11 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
         },
       },
     },
-    onBlur: () => { options.onTrigger(null) },
+    onBlur: ({ event }) => {
+      // A native browser authorization dialog can temporarily take window focus.
+      if (!options.browserPickerPending?.value || event.relatedTarget)
+        options.onTrigger(null)
+    },
     onFocus: refreshActiveTrigger,
     onSelectionUpdate: refreshActiveTrigger,
     onUpdate: ({ editor }) => {
@@ -305,31 +310,31 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     return true
   }
 
+  function addResourceQuote(reference: BuddyResourceQuote, range?: { from: number, to: number }): 'added' | 'duplicate' | 'limit' | 'unavailable' {
+    const current = editor.value
+    if (!current || current.isDestroyed || !current.isEditable || options.isSending.value)
+      return 'unavailable'
+    const appended = appendBuddyResourceQuote(chatComposerDocumentToUserContent(current.getJSON()), reference)
+    if (appended.result !== 'added') {
+      if (appended.result === 'limit')
+        pasteIssue.value = 'desktop.chat.quoteLimit'
+      return appended.result
+    }
+    const node = current.schema.nodes.chatQuoteReference!.create({ quoteId: reference.id, quoteKind: 'resource' })
+    const transaction = current.state.tr.setDocAttribute('resourceQuotes', appended.content.resourceQuotes)
+    const change = range ? transaction.replaceWith(range.from, range.to, node) : transaction.replaceSelectionWith(node)
+    return dispatchComposerEdit(current, change) ? 'added' : 'unavailable'
+  }
+
   function handleEditorPaste(event: ClipboardEvent) {
     pasteIssue.value = null
     options.onPasteStart()
     if (editor.value && historyPaste.handle(editor.value, event))
       return true
     const reference = readReferenceClipboard(event.clipboardData?.getData('text/html') ?? '')
-    if (reference && editor.value && !editor.value.isDestroyed && editor.value.isEditable) {
-      const content = chatComposerDocumentToUserContent(editor.value.getJSON())
-      const appended = appendBuddyResourceQuote(content, reference)
-      if (appended.result === 'added') {
-        event.preventDefault()
-        dispatchComposerEdit(editor.value, editor.value.state.tr
-          .setDocAttribute('resourceQuotes', appended.content.resourceQuotes)
-          .replaceSelectionWith(editor.value.schema.nodes.chatQuoteReference!.create({ quoteId: reference.id, quoteKind: 'resource' })))
-        return true
-      }
-      if (appended.result === 'limit') {
-        event.preventDefault()
-        pasteIssue.value = 'desktop.chat.quoteLimit'
-        return true
-      }
-      if (appended.result === 'duplicate') {
-        event.preventDefault()
-        return true
-      }
+    if (reference && addResourceQuote(reference) !== 'unavailable') {
+      event.preventDefault()
+      return true
     }
     const clipboardText = event.clipboardData?.getData('text/plain')
     if (clipboardText) {
@@ -388,7 +393,11 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     ))
   }
 
-  return { contentJSON, editor, imageLabels, serializedContent, pasteIssueMessage, historyPastePending: historyPaste.pending }
+  function showAttachmentIssue(issue: BuddyI18nKey) {
+    pasteIssue.value = issue
+  }
+
+  return { contentJSON, editor, imageLabels, serializedContent, pasteIssueMessage, showAttachmentIssue, addResourceQuote, historyPastePending: historyPaste.pending }
 }
 
 function resolveComposerContent(

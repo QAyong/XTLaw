@@ -66,6 +66,8 @@ const speechError = computed(() => speech.error.value
 const {
   activeSuggestionIndex,
   activeTrigger,
+  browserNotice,
+  browsingPages,
   attachFiles,
   canSubmit,
   isLocalCommand,
@@ -75,6 +77,8 @@ const {
   contextLoadFailed,
   contextOptions,
   navigateDirectory,
+  openBrowserPages,
+  leaveBrowser,
   leaveSessions,
   sessionScope,
   loadContextOptions,
@@ -92,6 +96,7 @@ const {
   sourceOptions,
   suggestions,
 } = useChatComposer({
+  browserMentions: toRef(props, 'browserMentions'),
   pasteTextAsAttachment: toRef(props, 'pasteTextAsAttachment'),
   chineseInputTriggers: toRef(props, 'chineseInputTriggers'),
   deepSearch,
@@ -148,7 +153,7 @@ const suggestionOptions = computed(() => suggestions.value.map(({ option }) => o
 const chooserVisible = computed(() => !sourceMenuOpen.value && Boolean(
   activeTrigger.value && (activeTrigger.value.kind === 'mention' || activeTrigger.value.kind === 'skill' || suggestions.value.length || isLoadingContext.value),
 ))
-const pending = computed(() => activeTrigger.value?.kind === 'mention' && !sessionScope.value && !suggestionOptions.value.length
+const pending = computed(() => activeTrigger.value?.kind === 'mention' && !browsingPages.value && !sessionScope.value && !suggestionOptions.value.length
   && (isLoadingContext.value || contextOptions.value.directory?.scan === 'scanning'))
 const showLoading = shallowRef(false)
 watch(pending, (waiting, _, onCleanup) => {
@@ -165,7 +170,7 @@ const suggestionView = computed<Pick<ChatComposerContextOptions, 'directory'> & 
   if (pending.value && !showLoading.value)
     return previous?.directory ? previous : undefined
   return {
-    directory: activeTrigger.value?.kind === 'mention' ? contextOptions.value.directory : undefined,
+    directory: activeTrigger.value?.kind === 'mention' && !browsingPages.value ? contextOptions.value.directory : undefined,
     options: suggestionOptions.value,
   }
 })
@@ -173,6 +178,8 @@ const suggestionView = computed<Pick<ChatComposerContextOptions, 'directory'> & 
 const suggestionEmptyLabel = computed(() => {
   if (contextLoadFailed.value)
     return t('desktop.chat.sourcePickerLoadFailed')
+  if (browsingPages.value)
+    return t('desktop.chat.mentionEmpty.pages')
   const trigger = activeTrigger.value
   if (trigger?.kind === 'mention')
     return t(trigger.query ? 'desktop.chat.sourcePickerNoMatches' : 'desktop.chat.sourcePickerNoReferences')
@@ -181,6 +188,8 @@ const suggestionEmptyLabel = computed(() => {
   return t('desktop.chat.sourcePickerNoMatches')
 })
 const modelInputIssueMessage = computed(() => {
+  if (modelInputIssue.value === 'browser_tools_unsupported')
+    return t('desktop.chat.browserToolsRequired')
   if (modelInputIssue.value === 'reasoning_unsupported')
     return t('desktop.chat.modelReasoningUnsupported', { value: props.selectedEffort ?? '' })
   if (modelInputIssue.value === 'service_tier_unsupported')
@@ -327,7 +336,10 @@ function captureDraft(): WorkbenchMenuSelection {
             :directory="suggestionView.directory"
             :deep-search="deepSearch"
             :session-scope="sessionScope"
+            :browsing-pages="browsingPages"
+            :notice="browserNotice"
             :has-more-sessions="contextOptions.hasMoreSessions"
+            @leave-browser="leaveBrowser"
             @leave-sessions="leaveSessions"
             @deep-search-change="deepSearch = $event"
             @navigate="navigateDirectory"
@@ -336,6 +348,16 @@ function captureDraft(): WorkbenchMenuSelection {
             @select="selectSuggestion"
           >
             <template #extra>
+              <NButton
+                v-if="activeTrigger?.kind === 'mention' && !browsingPages && !sessionScope"
+                class="desktop-chat-composer__browser-pages"
+                quaternary
+                size="tiny"
+                @mousedown.prevent
+                @click="openBrowserPages"
+              >
+                {{ t('desktop.chat.mentionTab.pages') }}
+              </NButton>
               <NButton
                 v-if="activeTrigger?.kind === 'skill' && manageSkills"
                 class="desktop-chat-composer__manage-skills"
@@ -356,6 +378,9 @@ function captureDraft(): WorkbenchMenuSelection {
       <EditorContent v-if="editor" :editor="editor" />
       <p v-if="pasteIssueMessage" role="status" class="m-0 py-1 text-xs text-muted">
         {{ pasteIssueMessage }}
+      </p>
+      <p v-if="modelInputIssue === 'browser_tools_unsupported'" role="alert" class="m-0 py-1 text-xs text-danger">
+        {{ modelInputIssueMessage }}
       </p>
       <p v-if="speechError" role="alert" class="m-0 py-1 text-xs text-danger">
         {{ speechError }}

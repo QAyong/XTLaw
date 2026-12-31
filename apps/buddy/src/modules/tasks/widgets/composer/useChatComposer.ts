@@ -4,9 +4,10 @@ import type { BuddyActorReference, BuddyMessageQuote } from '@buddy-shared/conve
 import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
 import type { JSONContent } from '@tiptap/core'
 import type { Editor } from '@tiptap/vue-3'
-import type { UseChatComposerOptions } from './typing'
+import type { BrowserMentionContext, UseChatComposerOptions } from './typing'
 import type { ChatComposerSubmitPayload, ChatPromptContextOption } from '@/modules/prompt-input'
 import { classifyClipboardPng, CLIPBOARD_PASTE_IMAGE_INVALID, CLIPBOARD_PASTE_IMAGE_TOO_LARGE } from '@buddy-electron/shared/desktopClipboard'
+import { isBrowserTabQuote, readBrowserTabTarget } from '@buddy-shared/browser/browserTabReference'
 import { getBuddyChatCommandDefinition, isBuddyRunChatCommand, parseBuddyChatCommand } from '@buddy-shared/conversation/buddyChatCommands'
 import { composerReferencePath } from '@buddy-shared/conversation/composerReferencePath'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
@@ -37,17 +38,27 @@ export function useChatComposer(options: UseChatComposerOptions) {
     return clipboardImageFailure.value ? t('desktop.chat.clipboardImageUnavailable') : null
   })
   let editingSession = 0
+  const browserTabsPending = shallowRef(false)
+  let browserSubmitRequest: symbol | undefined
+  function invalidateBrowserSubmit() {
+    browserSubmitRequest = undefined
+    browserTabsPending.value = false
+  }
   watch([options.draftId, options.editorKey], () => {
     editingSession += 1
     clipboardImageFailure.value = null
+    invalidateBrowserSubmit()
   }, { flush: 'sync' })
+  watch(options.isSending, invalidateBrowserSubmit, { flush: 'sync' })
   onScopeDispose(() => {
     editingSession += 1
+    invalidateBrowserSubmit()
   })
 
   const resourceById = computed(() => new Map(options.resources.value.map(entry => [entry.resource.resourceId, entry])))
   const query = useChatComposerSuggestions(options, selectSuggestion, getImageLabel)
-  const { editor, contentJSON, imageLabels, serializedContent, pasteIssueMessage, historyPastePending } = useChatComposerEditor({
+  const { editor, contentJSON, imageLabels, serializedContent, pasteIssueMessage, showAttachmentIssue, addResourceQuote, historyPastePending } = useChatComposerEditor({
+    browserPickerPending: query.browser.pending,
     restoreHistoryInput: options.restoreHistoryInput,
     pasteTextAsAttachment: options.pasteTextAsAttachment,
     chineseInputTriggers: options.chineseInputTriggers,
@@ -62,6 +73,11 @@ export function useChatComposer(options: UseChatComposerOptions) {
     onTrigger: (trigger) => { query.activeTrigger.value = trigger },
     onSuggestionKeydown: (event) => {
       if (!event.isComposing && event.keyCode !== 229 && event.key === 'ArrowLeft' && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && query.activeTrigger.value?.kind === 'mention') {
+        if (query.browsingPages.value) {
+          event.preventDefault()
+          leaveBrowser()
+          return true
+        }
         if (query.sessionScope.value) {
           event.preventDefault()
           leaveSessions()
@@ -114,6 +130,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
   const resourceQuotes = computed(() => serializedContent.value.userContent?.resourceQuotes ?? [])
   const sessionReferences = computed(() => serializedContent.value.userContent?.sessionReferences ?? [])
   const modelInputIssue = computed(() => resolveChatComposerModelInputIssue({
+    hasBrowserReferences: resourceQuotes.value.some(isBrowserTabQuote),
     model: options.selectedModel.value,
     modelSelection: {
       reasoning: options.selectedEffort.value,
@@ -123,7 +140,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
     resources: options.resources.value,
   }))
   const isLocalCommand = computed(() => localCommands.handles(serializedContent.value))
-  const canSubmit = computed(() => !historyPastePending.value && (isLocalCommand.value
+  const canSubmit = computed(() => !historyPastePending.value && !browserTabsPending.value && (isLocalCommand.value
     ? !localCommands.pending.value && !options.isSending.value
     : options.canSend.value && modelInputIssue.value === null && (
       (serializedContent.value.userContent?.sessionReferences?.length
@@ -148,7 +165,20 @@ export function useChatComposer(options: UseChatComposerOptions) {
       })
     : [])
 
+  function removeResourceQuote(id: string) {
+    const current = editor.value
+    if (!current?.isEditable || options.isSending.value)
+      return
+    const quote = resourceQuotes.value.find(quote => quote.id === id)
+    const target = quote && readBrowserTabTarget(quote)
+    removeChatComposerQuote(current, 'resource', id)
+    if (target)
+      query.browser.discard(target.referenceId)
+  }
+
   function removeMaterial(material: BuddyInputMaterial) {
+    if (material.kind === 'resource_quote')
+      return removeResourceQuote(material.id)
     const current = editor.value
     if (!current)
       return
@@ -157,7 +187,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
     else if (material.kind === 'session')
       removeChatComposerSessionReference(current, material.id)
     else
-      removeChatComposerQuote(current, material.kind === 'message_quote' ? 'message' : 'resource', material.id)
+      removeChatComposerQuote(current, 'message', material.id)
   }
 
   function getImageLabel(resourceId: string): string | undefined {
@@ -177,7 +207,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
 
   function submit() {
     const current = editor.value
-    if (!current?.isEditable || options.isSending.value || historyPastePending.value)
+    if (!current?.isEditable || options.isSending.value || historyPastePending.value || browserTabsPending.value)
       return
     const payload = serializeChatComposerContent(current.getJSON())
     if (localCommands.handles(payload)) {
@@ -198,7 +228,44 @@ export function useChatComposer(options: UseChatComposerOptions) {
     const serialized = serializeChatComposerContent(submitted)
     if (!canSubmitDocument(serialized, getChatComposerResourceIds(submitted)))
       return
+    const tabs = serialized.userContent?.resourceQuotes?.filter(isBrowserTabQuote) ?? []
+    if (tabs.length) {
+      const ids = tabs.flatMap(quote => readBrowserTabTarget(quote)?.referenceId ?? [])
+      const context = options.browserMentions?.value
+      if (ids.length !== tabs.length || !context) {
+        showAttachmentIssue('desktop.chat.browserExpired')
+        return
+      }
+      void sendWithTabs(current, serialized, ids, context)
+      return
+    }
     options.onSend(serialized)
+  }
+
+  async function sendWithTabs(current: Editor, payload: ChatComposerSubmitPayload, ids: string[], context: BrowserMentionContext) {
+    const request = Symbol('browser tab validation')
+    const doc = current.state.doc
+    browserSubmitRequest = request
+    browserTabsPending.value = true
+    let valid = false
+    try {
+      valid = await context.api.areReferencesCurrent(context.conversationId, ids)
+    }
+    catch {
+      // The host may have restarted. A saved quote cannot restore a live tab.
+    }
+    if (browserSubmitRequest !== request)
+      return
+    browserSubmitRequest = undefined
+    browserTabsPending.value = false
+    if (current.isDestroyed || current.state.doc !== doc || options.browserMentions?.value !== context || options.isSending.value)
+      return
+    if (!valid) {
+      showAttachmentIssue('desktop.chat.browserExpired')
+      return
+    }
+    if (canSubmitDocument(payload, resourceIds.value))
+      options.onSend(payload)
   }
 
   function canSubmitDocument(
@@ -358,6 +425,17 @@ export function useChatComposer(options: UseChatComposerOptions) {
     return true
   }
 
+  function openBrowserPages() {
+    const current = editor.value
+    const trigger = query.activeTrigger.value
+    if (!current?.isEditable || options.isSending.value || trigger?.kind !== 'mention')
+      return
+    const to = current.state.selection.from
+    const from = Math.max(1, to - (trigger.rawQuery ?? trigger.query).length - 1)
+    current.chain().focus().insertContentAt({ from, to }, { type: 'text', text: '@' }).run()
+    query.enterBrowserPages()
+  }
+
   function selectSuggestion(option: ChatPromptContextOption | undefined, action: 'complete' | 'select' = 'select') {
     const currentEditor = editor.value
     const trigger = query.activeTrigger.value
@@ -366,6 +444,22 @@ export function useChatComposer(options: UseChatComposerOptions) {
 
     const to = currentEditor.state.selection.from
     const from = Math.max(1, to - (trigger.rawQuery ?? trigger.query).length - 1)
+    if (option.kind === 'browser' && option.browserEntry) {
+      openBrowserPages()
+      return
+    }
+    if (option.kind === 'browser') {
+      if (action !== 'select')
+        return
+      const quote = query.browser.select(option)
+      if (quote) {
+        if (addResourceQuote(quote, { from, to }) !== 'added')
+          query.browser.discard(option.value)
+        query.closeSuggestions()
+        currentEditor.commands.focus()
+      }
+      return
+    }
     if (option.kind === 'actorReference' && option.actorReference) {
       insertChatComposerActorReference(currentEditor, option.actorReference, { from, to })
       query.closeSuggestions()
@@ -430,6 +524,13 @@ export function useChatComposer(options: UseChatComposerOptions) {
       .run()
   }
 
+  function leaveBrowser() {
+    const trigger = query.activeTrigger.value
+    query.leaveBrowserPages()
+    if (trigger?.kind === 'mention')
+      void query.loadContextOptions(trigger.query)
+  }
+
   function leaveSessions() {
     const current = editor.value
     const trigger = query.activeTrigger.value
@@ -472,6 +573,8 @@ export function useChatComposer(options: UseChatComposerOptions) {
     removeMaterial,
     activeSuggestionIndex: query.activeSuggestionIndex,
     activeTrigger: query.activeTrigger,
+    browserNotice: query.browser.notice,
+    browsingPages: query.browsingPages,
     attachFiles,
     canSubmit,
     isLocalCommand,
@@ -482,6 +585,8 @@ export function useChatComposer(options: UseChatComposerOptions) {
     contextLoadFailed: query.contextLoadFailed,
     loadContextOptions: query.loadContextOptions,
     navigateDirectory,
+    openBrowserPages,
+    leaveBrowser,
     leaveSessions,
     sessionScope: query.sessionScope,
     modelInputIssue,
@@ -489,9 +594,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
     panelResources,
     quotes,
     resourceQuotes,
-    removeResourceQuote(id: string) {
-      removeChatComposerQuote(editor.value, 'resource', id)
-    },
+    removeResourceQuote,
     sessionReferences,
     addQuote: (quote: BuddyMessageQuote) => addChatComposerQuote(options.isSending.value ? undefined : editor.value, quote),
     removeQuote: (id: string) => removeChatComposerQuote(editor.value, 'message', id),

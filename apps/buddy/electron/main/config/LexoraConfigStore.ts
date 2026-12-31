@@ -204,6 +204,7 @@ const lexoraConfigFileSchema = z.object({
   }).passthrough().prefault({}),
   browser: z.object({
     link_opening: browserPreferencesSchema.shape.linkOpening.default(DEFAULT_BROWSER_PREFERENCES.linkOpening),
+    preferred_source: browserPreferencesSchema.shape.preferredSource,
     screenshot_destination: browserPreferencesSchema.shape.screenshotDestination.default(DEFAULT_BROWSER_PREFERENCES.screenshotDestination),
     download_directory: browserPreferencesSchema.shape.downloadDirectory.default(DEFAULT_BROWSER_PREFERENCES.downloadDirectory),
     ask_download_location: browserPreferencesSchema.shape.askDownloadLocation.default(DEFAULT_BROWSER_PREFERENCES.askDownloadLocation),
@@ -464,6 +465,7 @@ function decodeConfig(value: unknown): LexoraConfig {
     runtime: { cacheWarming: config.runtime.cache_warming, codemode: config.runtime.codemode, modelRetryLimit: config.runtime.model_retry_limit, modelSnapshotAutoSync: config.runtime.model_snapshot_auto_sync, codemodeWorkerLimit: config.runtime.codemode_worker_limit, codemodeOverflow: config.runtime.codemode_overflow, codemodeClassifierModel: config.runtime.codemode_classifier_model ? { providerId: config.runtime.codemode_classifier_model.provider_id, modelId: config.runtime.codemode_classifier_model.model_id } : null, codemodeTextModel: config.runtime.codemode_text_model ? { providerId: config.runtime.codemode_text_model.provider_id, modelId: config.runtime.codemode_text_model.model_id } : null, codemodeModelConcurrency: config.runtime.codemode_model_concurrency },
     browser: {
       linkOpening: config.browser.link_opening,
+      preferredSource: config.browser.preferred_source,
       screenshotDestination: config.browser.screenshot_destination,
       downloadDirectory: config.browser.download_directory,
       askDownloadLocation: config.browser.ask_download_location,
@@ -548,6 +550,7 @@ function encodeConfig(config: LexoraConfig) {
     runtime: { cache_warming: config.runtime.cacheWarming, codemode: config.runtime.codemode, model_retry_limit: config.runtime.modelRetryLimit, model_snapshot_auto_sync: config.runtime.modelSnapshotAutoSync, codemode_worker_limit: config.runtime.codemodeWorkerLimit, codemode_overflow: config.runtime.codemodeOverflow, codemode_classifier_model: config.runtime.codemodeClassifierModel ? { provider_id: config.runtime.codemodeClassifierModel.providerId, model_id: config.runtime.codemodeClassifierModel.modelId } : null, codemode_text_model: config.runtime.codemodeTextModel ? { provider_id: config.runtime.codemodeTextModel.providerId, model_id: config.runtime.codemodeTextModel.modelId } : null, codemode_model_concurrency: config.runtime.codemodeModelConcurrency },
     browser: {
       link_opening: config.browser.linkOpening,
+      preferred_source: config.browser.preferredSource,
       screenshot_destination: config.browser.screenshotDestination,
       download_directory: config.browser.downloadDirectory,
       ask_download_location: config.browser.askDownloadLocation,

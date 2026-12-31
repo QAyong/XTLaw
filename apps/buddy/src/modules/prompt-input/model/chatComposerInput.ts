@@ -15,14 +15,15 @@ export interface ChatComposerSessionScope {
 }
 
 export interface ChatPromptContextOption extends Omit<LocalPromptContextItem, 'kind'> {
-  kind: LocalPromptContextItem['kind'] | 'sessionGroup' | 'sessionReference' | 'actorReference' | 'quoteReference'
+  kind: LocalPromptContextItem['kind'] | 'sessionGroup' | 'sessionReference' | 'actorReference' | 'quoteReference' | 'browser'
+  browserEntry?: boolean
   quoteReference?: BuddyQuoteReference
   actorReference?: BuddyActorReference
   avatar?: string | null
   sessionScope?: ChatComposerSessionScope
   sessionReference?: BuddySessionReference
   description: string | null
-  category?: 'artifact' | 'current' | 'history' | 'space' | 'external' | 'sessions' | 'actors'
+  category?: 'artifact' | 'browser' | 'current' | 'history' | 'space' | 'external' | 'sessions' | 'actors'
   commandId?: string
   resourceId?: string
   entryKind?: 'file' | 'directory'

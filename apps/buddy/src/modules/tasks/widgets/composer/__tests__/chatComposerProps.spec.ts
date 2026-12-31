@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { LocalRuntimeModelOption } from '@buddy-shared/providers/providerApi'
 import type { JSONContent } from '@tiptap/core'
 import type { ComposerResourceView } from '../../../state/composer/typing'
 import type { DesktopChatComposerProps } from '../typing'
@@ -7,14 +8,32 @@ import { createApp, defineComponent, h, nextTick, shallowReactive } from 'vue'
 import { createChatComposerContentFromText, getChatComposerResourceIds } from '@/modules/prompt-input'
 import DesktopChatComposer from '../DesktopChatComposer.vue'
 
+const zeroRect = { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+const originalRangeRects = { getClientRects: Range.prototype.getClientRects, getBoundingClientRect: Range.prototype.getBoundingClientRect }
+const originalTextRects = { getClientRects: (Text.prototype as unknown as { getClientRects?: () => DOMRectList }).getClientRects, getBoundingClientRect: (Text.prototype as unknown as { getBoundingClientRect?: () => DOMRect }).getBoundingClientRect }
 beforeEach(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  Range.prototype.getBoundingClientRect = () => zeroRect
+  Object.assign(Text.prototype, { getClientRects: () => [], getBoundingClientRect: () => zeroRect })
   vi.stubGlobal('lexoraDesktop', {
     speech: { onChanged: () => () => {}, catalog: async () => ({ providers: [], preferences: {} }) },
     app: { onHidden: () => () => {}, onBeforeQuit: () => () => {} },
     settings: { onChanged: () => () => {} },
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  Range.prototype.getClientRects = originalRangeRects.getClientRects
+  Range.prototype.getBoundingClientRect = originalRangeRects.getBoundingClientRect
+  if (originalTextRects.getClientRects)
+    Object.assign(Text.prototype, { getClientRects: originalTextRects.getClientRects })
+  else
+    delete (Text.prototype as unknown as Record<string, unknown>).getClientRects
+  if (originalTextRects.getBoundingClientRect)
+    Object.assign(Text.prototype, { getBoundingClientRect: originalTextRects.getBoundingClientRect })
+  else
+    delete (Text.prototype as unknown as Record<string, unknown>).getBoundingClientRect
+  vi.unstubAllGlobals()
+})
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()))
 
@@ -100,6 +119,93 @@ async function mountComposer() {
 }
 
 describe('chat composer prop updates', () => {
+  it('adapts original tab selection to the single-select @ picker, requires a task and gates non-tool models inline', async () => {
+    const flow = await mountComposer()
+    flow.props.composerContent = createChatComposerContentFromText('Read @')
+    flow.props.draft = 'Read @'
+    await nextTick()
+    const input = flow.root.querySelector<HTMLElement>('[data-lexora-composer]')!
+    input.focus()
+    await nextTick()
+    const optionButtons = () => Array.from(flow.root.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    expect(optionButtons().some(button => button.textContent?.includes('原标签页'))).toBe(false)
+    await vi.waitFor(() => expect(flow.root.querySelector('.desktop-chat-composer__browser-pages')).toBeTruthy())
+    const footerPagesButton = flow.root.querySelector<HTMLButtonElement>('.desktop-chat-composer__browser-pages')!
+    expect(footerPagesButton.textContent?.trim()).toBe('网页')
+    footerPagesButton.click()
+    await nextTick()
+    expect(flow.root.querySelector('[role="tab"]')).toBeNull()
+    expect(flow.root.textContent).toContain('先发送一条消息建立任务')
+
+    const discoverForUser = vi.fn<NonNullable<DesktopChatComposerProps['browserMentions']>['api']['discoverForUser']>().mockResolvedValue([{
+      browser: { source: 'builtin', instanceId: 'builtin', generation: 0, capabilities: ['read'] },
+      tabId: 'tabcdef012345',
+      referenceId: 'document',
+      title: 'Visible tab',
+      origin: 'https://example.test',
+    }])
+    const discardReferences = vi.fn(async () => {})
+    flow.props.browserMentions = { conversationId: 'task', preferredSource: 'builtin', api: { discoverForUser, areReferencesCurrent: async () => true, discardReferences } }
+    await nextTick()
+    expect(discoverForUser).not.toHaveBeenCalled()
+    const browserSource = optionButtons().find(button => button.textContent?.includes('内置浏览器'))!
+    expect(browserSource).toBeTruthy()
+    browserSource.click()
+    await vi.waitFor(() => expect(optionButtons().some(button => button.textContent?.includes('Visible tab'))).toBe(true))
+    const pageOption = optionButtons().find(button => button.textContent?.includes('Visible tab'))!
+    expect(pageOption.textContent).toContain('https://example.test')
+    expect(flow.props.composerContent.attrs?.resourceQuotes).toBeFalsy()
+    pageOption.click()
+    await nextTick()
+    expect(input.textContent).toContain('@Visible tab')
+    expect(flow.props.composerContent.attrs?.resourceQuotes).toHaveLength(1)
+    expect(flow.root.querySelector('[role="listbox"]')).toBeNull()
+    expect(flow.root.querySelector('[role="alert"]')).toBeNull()
+
+    const toolLessModel: LocalRuntimeModelOption = {
+      available: true,
+      type: 'chat',
+      sourceType: 'chat',
+      typeOverride: null,
+      catalogMatch: 'not_applicable',
+      catalog: { source: null, selection: null, candidates: [] },
+      metadataKnown: true,
+      capabilityOverrides: null,
+      fileInputMimeTypes: [],
+      sourceCapabilities: { image: false, reasoningOptions: ['off'] },
+      api: 'openai-completions',
+      capabilities: ['text'],
+      contextWindow: 128_000,
+      displayName: 'Text only',
+      enabled: true,
+      hasParameterOverride: false,
+      lastSeenAt: null,
+      maxTokens: 4_096,
+      modelId: 'text-only',
+      overrideContextWindow: null,
+      overrideMaxTokens: null,
+      providerId: 'fixture',
+      reasoningOptions: [],
+      serviceTiers: [],
+      source: 'builtin',
+      sourceContextWindow: 128_000,
+      sourceMaxTokens: 4_096,
+      sourceParametersUpdated: false,
+      toolCalling: false,
+    }
+    flow.props.selectedModel = toolLessModel
+    flow.props.selectedModelId = toolLessModel.modelId
+    await nextTick()
+    expect(flow.root.querySelector('[role="alert"]')?.textContent).toContain('使用原标签页需要模型支持工具调用')
+
+    const removeButton = flow.root.querySelector<HTMLButtonElement>('.chat-input-material-card button[aria-label]')!
+    removeButton.click()
+    await nextTick()
+    expect(flow.props.composerContent.attrs?.resourceQuotes).toBeFalsy()
+    expect(flow.root.querySelector('[role="alert"]')).toBeNull()
+    expect(discardReferences).toHaveBeenCalledWith('task', ['document'])
+  })
+
   it('disables Stop immediately and only spins after 300 ms of continuous stopping', async () => {
     const { props, root } = await mountComposer()
     vi.useFakeTimers()

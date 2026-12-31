@@ -307,6 +307,14 @@ export async function createBuddySessionExtensions(
         return { allowUserTabs, branchId, generation: run.generation, signal: run.signal, onRelease: run.onRelease }
       },
       getImagePreferences: () => runContext.current?.imagePreferences,
+      assertExecutionPermit: (toolCallId, toolName, input) => {
+        const run = runContext.current
+        if (!run)
+          throw new Error('RUN_CONTEXT_UNAVAILABLE')
+        const permit = authorization.getExecutionPermit({ toolCallId, toolName, input }, run)
+        if (!permit || !authorization.isPermitCurrent(permit, run))
+          throw new Error('TOOL_AUTHORIZATION_EXPIRED')
+      },
       getExecutionInputFiles: (toolCallId, toolName, input) => {
         const run = runContext.current
         const permit = run && authorization.getExecutionPermit({ toolCallId, toolName, input }, run)

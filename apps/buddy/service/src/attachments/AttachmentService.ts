@@ -622,7 +622,7 @@ export class AttachmentService {
     content: string,
     conversationId: string | null = null,
     draftId: string | null = null,
-    composer?: { content: BuddyUserContentV1, resourceIds: readonly string[], resources?: readonly BuddyUserMessageResourceSnapshot[], resolveDirective?: (directive: BuddyPromptDirective) => string, sourceMessageId?: string, quoteReadAvailable?: boolean, inlineBytes?: number },
+    composer?: { content: BuddyUserContentV1, resourceIds: readonly string[], resources?: readonly BuddyUserMessageResourceSnapshot[], resolveDirective?: (directive: BuddyPromptDirective) => string, sourceMessageId?: string, quoteReadAvailable?: boolean, browserTabsAvailable?: boolean, inlineBytes?: number },
   ): Promise<{ documents: AttachmentFileInput[], images: ImageContent[], prompt: string, records: AttachmentRecord[], materialProjection?: InputMaterialProjectionState }> {
     const prepared = await this.preparePrompt(ids, content, conversationId, draftId, composer)
     return {
@@ -642,7 +642,7 @@ export class AttachmentService {
     content: string,
     conversationId: string | null = null,
     draftId: string | null = null,
-    composer?: { content: BuddyUserContentV1, resourceIds: readonly string[], resources?: readonly BuddyUserMessageResourceSnapshot[], resolveDirective?: (directive: BuddyPromptDirective) => string, sourceMessageId?: string, quoteReadAvailable?: boolean, inlineBytes?: number },
+    composer?: { content: BuddyUserContentV1, resourceIds: readonly string[], resources?: readonly BuddyUserMessageResourceSnapshot[], resolveDirective?: (directive: BuddyPromptDirective) => string, sourceMessageId?: string, quoteReadAvailable?: boolean, browserTabsAvailable?: boolean, inlineBytes?: number },
   ): Promise<{ documentReferences: AttachmentDocumentReference[], imageReferences: AttachmentImageReference[], prompt: string, records: AttachmentRecord[], materialProjection?: InputMaterialProjectionState }> {
     const records = ids.map(id => this.#requireForPrompt(id, conversationId, draftId))
     validateTotalBytes(records.map(record => record.sizeBytes))
@@ -712,7 +712,7 @@ export class AttachmentService {
             if (!composer.resolveDirective)
               throw new AttachmentError('VALIDATION_FAILED')
             return composer.resolveDirective(directive)
-          }, { sourceMessageId: composer.sourceMessageId, readAvailable: composer.quoteReadAvailable, budget })
+          }, { sourceMessageId: composer.sourceMessageId, readAvailable: composer.quoteReadAvailable, includeBrowserTabs: composer.browserTabsAvailable, budget })
         : null
       if (!composer) {
         for (const value of materialized) {

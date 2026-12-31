@@ -3,7 +3,7 @@ import type { BuddyComposerDirectory } from '@buddy-shared/conversation/composer
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { ChatComposerSessionScope, ChatPromptContextOption } from '@/modules/prompt-input'
 import { composerReferencePath } from '@buddy-shared/conversation/composerReferencePath'
-import { ArrowLeft20Regular, Chat20Regular, ChatMultiple20Regular, TextQuote20Regular } from '@vicons/fluent'
+import { ArrowLeft20Regular, Chat20Regular, ChatMultiple20Regular, Globe20Regular, TextQuote20Regular } from '@vicons/fluent'
 import { NButton, NSwitch } from 'naive-ui'
 import { computed, useId, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
@@ -28,6 +28,8 @@ const props = withDefaults(defineProps<{
   directory?: BuddyComposerDirectory
   deepSearch?: boolean
   sessionScope?: ChatComposerSessionScope
+  browsingPages?: boolean
+  notice?: string
   hasMoreSessions?: boolean
 }>(), {
   activeIndex: -1,
@@ -35,6 +37,7 @@ const props = withDefaults(defineProps<{
   filesOnly: false,
   loading: false,
   deepSearch: false,
+  browsingPages: false,
 })
 
 const emit = defineEmits<{
@@ -43,6 +46,7 @@ const emit = defineEmits<{
   highlight: [index: number]
   navigate: [path: string]
   leaveSessions: []
+  leaveBrowser: []
   deepSearchChange: [value: boolean]
 }>()
 
@@ -74,7 +78,7 @@ const visibleOptions = computed(() => props.options.filter(option => (
   (!props.filesOnly || option.kind === 'file') && (!props.filesOnly || option.source || option.resourceId)
 )))
 const keyboardNavigation = computed(() => props.keyboardNavigation ?? props.activeIndex >= 0)
-const canGoBack = computed(() => Boolean(props.sessionScope || (props.directory && composerParentDirectory(props.directory))))
+const canGoBack = computed(() => Boolean(props.browsingPages || props.sessionScope || (props.directory && composerParentDirectory(props.directory))))
 const activeOption = computed(() => props.options[props.activeIndex])
 const canEnter = computed(() => activeOption.value?.kind === 'sessionGroup' || (activeOption.value?.entryKind === 'directory' && activeOption.value.path))
 const showShortcuts = computed(() => keyboardNavigation.value && (visibleOptions.value.length > 0 || props.directory || props.sessionScope))
@@ -82,7 +86,7 @@ const selectionLabel = computed(() => t(visibleOptions.value.every(option => opt
   ? 'desktop.chat.sourcePickerReference'
   : 'desktop.chat.sourcePickerChoose'))
 const directoryCategory = computed(() => props.directory && composerReferencePath(props.directory.path, props.directory.workingDirectory) === props.directory.path ? 'external' : 'space')
-const groupedOptions = computed(() => ['actors', 'current', 'space', 'external', 'history', 'artifact', 'sessions', ''].flatMap((category) => {
+const groupedOptions = computed(() => ['actors', 'current', 'space', 'external', 'history', 'artifact', 'sessions', 'browser', ''].flatMap((category) => {
   const options = visibleOptions.value.filter(option => (option.category ?? '') === category)
   const directory = category === directoryCategory.value ? props.directory : undefined
   if (!options.length && !directory)
@@ -120,6 +124,8 @@ function groupLabel(category: string): string {
     return t('desktop.chat.sourcePickerActors')
   if (category === 'sessions')
     return t('desktop.chat.sessionReferences')
+  if (category === 'browser')
+    return t('desktop.chat.mentionTab.pages')
   if (category === 'current')
     return t('desktop.chat.sourcePickerCurrent')
   if (category === 'space')
@@ -152,6 +158,17 @@ function highlight(index: number, fromPointer = false) {
         </template>
         {{ sessionScope.title }}
       </NButton>
+    </div>
+    <div v-if="browsingPages" class="chat-composer-source-picker__group">
+      <NButton quaternary size="tiny" :aria-label="t('desktop.chat.sourcePickerBack')" @mousedown.prevent @click="emit('leaveBrowser')">
+        <template #icon>
+          <DesktopIcon :component="ArrowLeft20Regular" />
+        </template>
+        {{ t('desktop.chat.mentionTab.pages') }}
+      </NButton>
+    </div>
+    <div v-if="notice" role="status" class="chat-composer-source-picker__notice">
+      {{ notice }}
     </div>
     <div ref="list" class="chat-composer-source-picker__list" role="listbox" :aria-label="accessibleLabel" :inert="stale" :aria-busy="loading || directory?.scan === 'scanning'">
       <span v-if="loading && !directory && !visibleOptions.length" class="chat-composer-source-picker__empty">
@@ -199,6 +216,7 @@ function highlight(index: number, fromPointer = false) {
                 'is-file': option.kind === 'file',
                 'is-skill': option.kind === 'skill',
                 'is-session': option.kind === 'sessionGroup' || option.kind === 'sessionReference',
+                'is-browser': option.kind === 'browser',
                 'is-actor': option.kind === 'actorReference',
               }"
             >
@@ -208,6 +226,7 @@ function highlight(index: number, fromPointer = false) {
               <FileIcon v-else-if="option.kind === 'file'" :name="option.fileName ?? option.label" />
               <DesktopIcon v-else-if="option.kind === 'skill'" :component="SkillIcon" :size="14" />
               <DesktopIcon v-else-if="option.kind === 'sessionReference'" :component="Chat20Regular" :size="18" />
+              <DesktopIcon v-else-if="option.kind === 'browser'" :component="Globe20Regular" :size="18" />
               <DesktopIcon v-else-if="option.kind === 'quoteReference'" :component="TextQuote20Regular" :size="18" />
               <template v-else>{{ kindLabel(option) }}</template>
             </span>
@@ -366,7 +385,8 @@ function highlight(index: number, fromPointer = false) {
 
   &.is-file,
   &.is-actor,
-  &.is-session {
+  &.is-session,
+  &.is-browser {
     background: transparent;
   }
 
@@ -531,6 +551,14 @@ function highlight(index: number, fromPointer = false) {
   .chat-composer-source-picker__actions {
     gap: 0.25rem;
   }
+}
+
+.chat-composer-source-picker__notice {
+  flex: none;
+  color: var(--buddy-text-secondary);
+  font-size: 0.68rem;
+  line-height: 1.4;
+  padding: 0.2rem 0.75rem 0.35rem;
 }
 
 .chat-composer-source-picker__empty {

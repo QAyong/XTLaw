@@ -37,6 +37,15 @@ function model(capabilities: readonly string[]): LocalRuntimeModelOption {
 }
 
 describe('composer model capability', () => {
+  it('requires tool calling for original browser tab references', () => {
+    const text = { ...model(['text']), toolCalling: false }
+    const input = { model: text, resources: [], resourceIds: [], hasBrowserReferences: true }
+    expect(resolveChatComposerModelInputIssue(input)).toBe('browser_tools_unsupported')
+    expect(resolveChatComposerModelInputIssue({ ...input, hasBrowserReferences: false })).toBeNull()
+    expect(resolveChatComposerModelInputIssue({ ...input, model: { ...text, toolCalling: true } })).toBeNull()
+    expect(resolveChatComposerModelInputIssue({ ...input, model: null })).toBeNull()
+  })
+
   it('allows audio files even when the native format is unsupported', () => {
     const audioModel: LocalRuntimeModelOption = { ...model(['text', 'audio']), fileInputMimeTypes: ['audio/wav', 'audio/mpeg'] }
     const resources = [{ resource: { resourceId: 'audio-1', kind: 'audio' as const, mimeType: 'audio/mp4' } }]

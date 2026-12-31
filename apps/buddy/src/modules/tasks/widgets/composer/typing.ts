@@ -1,3 +1,5 @@
+import type { DesktopBrowserApi } from '@buddy-shared/browser/browserDesktopApi'
+import type { BrowserSource } from '@buddy-shared/browser/session'
 import type { BuddyInputMaterial, BuddyQuoteReference } from '@buddy-shared/conversation/buddyInputMaterial'
 import type { BuddySessionReference } from '@buddy-shared/conversation/buddyUserContent'
 import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
@@ -12,7 +14,14 @@ import type { ChatComposerInteraction, ComposerResourceView } from '../../state/
 import type { BuddyLocale } from '@/i18n/buddyI18n'
 import type { ChatComposerContextOptions, ChatComposerSessionScope, ChatComposerSubmitPayload, ChatComposerTrigger } from '@/modules/prompt-input'
 
+export interface BrowserMentionContext {
+  conversationId: string
+  preferredSource: BrowserSource
+  api: Pick<DesktopBrowserApi, 'discoverForUser' | 'areReferencesCurrent' | 'discardReferences'>
+}
+
 export interface UseChatComposerOptions {
+  browserMentions?: Readonly<Ref<BrowserMentionContext | undefined>>
   restoreHistoryInput?: RestoreHistoryInput
   pasteTextAsAttachment: Readonly<Ref<boolean>>
   chineseInputTriggers: Readonly<Ref<boolean>>
@@ -55,6 +64,7 @@ export interface ChatComposerEditorOptions {
   resources: Readonly<Ref<readonly ComposerResourceView[]>>
   onUpdateContent: (content: string, value: JSONContent) => void
   onTrigger: (trigger: ChatComposerTrigger | null) => void
+  browserPickerPending?: Readonly<Ref<boolean>>
   onSuggestionKeydown: (event: KeyboardEvent) => boolean
   onPasteFiles: (files: readonly File[]) => void
   onPasteEmptyImage: (timeStamp: number) => void
@@ -72,6 +82,7 @@ export interface DesktopComposerInputDelivery {
 }
 
 export interface DesktopChatComposerProps {
+  browserMentions?: BrowserMentionContext
   restoreHistoryInput?: RestoreHistoryInput
   inputDelivery?: DesktopComposerInputDelivery
   speechEnabled?: boolean

@@ -1,5 +1,7 @@
+import type { ComputedRef } from 'vue'
 import type { UseChatComposerOptions } from './typing'
 import type { ChatComposerContextOptions, ChatComposerSessionScope, ChatComposerTrigger, ChatPromptContextOption } from '@/modules/prompt-input'
+import { isBrowserTabQuote } from '@buddy-shared/browser/browserTabReference'
 import { BUDDY_CHAT_COMMANDS } from '@buddy-shared/conversation/buddyChatCommands'
 import { buddyInputMaterialKey, getBuddyInputMaterials } from '@buddy-shared/conversation/buddyInputMaterial'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
@@ -7,13 +9,14 @@ import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { chatComposerDocumentToUserContent, createChatComposerSourceOptions, createChatComposerSuggestions, getChatComposerResourceIds, shouldSubmitChatComposerKey } from '@/modules/prompt-input'
 import { useWorkbenchCommands } from '@/shared/ui/contributions/workbenchCommands'
 import { inputMaterialLabel } from '../../model/materials/inputMaterialView'
+import { useBrowserMentions } from './useBrowserMentions'
 
 function directoryPrefix(query: string) {
   return query.slice(0, Math.max(query.lastIndexOf('/'), query.lastIndexOf('\\')) + 1)
 }
 
 export function useChatComposerSuggestions(
-  options: Pick<UseChatComposerOptions, 'composerContent' | 'deepSearch' | 'draftId' | 'editorKey' | 'language' | 'loadContextOptions' | 'resources'>,
+  options: Pick<UseChatComposerOptions, 'browserMentions' | 'composerContent' | 'deepSearch' | 'draftId' | 'editorKey' | 'isSending' | 'language' | 'loadContextOptions' | 'resources'>,
   onSelect: (option: ChatPromptContextOption | undefined, action?: 'complete' | 'select') => void,
   getImageLabel: (resourceId: string) => string | undefined,
 ) {
@@ -26,8 +29,30 @@ export function useChatComposerSuggestions(
   const contextLoadFailed = shallowRef(false)
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
   const sessionScope = shallowRef<ChatComposerSessionScope>()
+  const browsingPages = shallowRef(false)
   let contextRequestId = 0
   let loadedSkillDraftId: string | null = null
+
+  function resetBrowserNavigation() {
+    activeSuggestionIndex.value = 0
+  }
+
+  const browser = useBrowserMentions({
+    context: options.browserMentions,
+    active: () => browsingPages.value && !options.isSending.value,
+    query: () => activeTrigger.value?.kind === 'mention' ? activeTrigger.value.query : '',
+    resetNavigation: resetBrowserNavigation,
+    t,
+  })
+  const browserEntryOption = computed<ChatPromptContextOption>(() => ({
+    kind: 'browser',
+    browserEntry: true,
+    category: 'browser',
+    label: t('desktop.chat.browserEntryLabel'),
+    description: t('desktop.chat.browserEntryHint'),
+    path: null,
+    value: 'browser:original-tabs',
+  }))
 
   const fileQuery = shallowRef('')
   const currentOptions = computed<ChatPromptContextOption[]>(() => {
@@ -54,6 +79,8 @@ export function useChatComposerSuggestions(
   const quoteOptions = computed<ChatPromptContextOption[]>(() => getBuddyInputMaterials(chatComposerDocumentToUserContent(options.composerContent.value)).flatMap((material) => {
     if (material.kind !== 'message_quote' && material.kind !== 'resource_quote')
       return []
+    if (material.kind === 'resource_quote' && isBrowserTabQuote(material.quote))
+      return []
     return [{
       kind: 'quoteReference',
       category: 'current',
@@ -71,13 +98,44 @@ export function useChatComposerSuggestions(
     const identity = origin ? [origin.name, origin.author || (options.language.value === 'en-US' ? 'Unsigned' : '未署名'), origin.version, ...(repeated ? [origin.source ? new URL(origin.source).host : (options.language.value === 'en-US' ? 'Local' : '本地'), origin.id] : [])] : []
     return { commandId: command.id, description: [...identity, command.description ?? command.title].join(' · '), kind: 'slashCommand', label: `/${command.name}`, value: `/${command.name}`, path: null }
   }))
-  const suggestions = computed(() => createChatComposerSuggestions(activeTrigger.value, { ...contextOptions.value, files: [...sourceOptions.value, ...(sessionScope.value ? [] : quoteOptions.value)], commands: commandOptions.value }, key => t(key)))
+  const suggestions: ComputedRef<Array<{ option: ChatPromptContextOption }>> = computed(() => {
+    const trigger = activeTrigger.value
+    if (trigger?.kind === 'mention' && browsingPages.value)
+      return browser.rows.value.map(row => ({ option: row.option }))
+    const results = createChatComposerSuggestions(trigger, { ...contextOptions.value, files: [...sourceOptions.value, ...(sessionScope.value ? [] : quoteOptions.value)], commands: commandOptions.value }, key => t(key))
+    if (trigger?.kind !== 'mention' || sessionScope.value)
+      return results
+    const entry = browserEntryOption.value
+    const query = trigger.query.trim().toLocaleLowerCase()
+    const matchesEntry = Boolean(query) && !query.includes('/') && !query.includes('\\') && (
+      [entry.label, entry.description ?? '', entry.value].some(text => text.toLocaleLowerCase().includes(query))
+      || ['web', 'page', 'pages', 'browser', 'tab', '网页', '浏览器', '标签页'].some(keyword => keyword.includes(query))
+    )
+    return matchesEntry ? [...results, { option: entry }] : results
+  })
   const needsCommandChoice = computed(() => activeTrigger.value?.kind === 'slash' && suggestions.value.filter(({ option }) => option.value === `/${activeTrigger.value?.query}`).length > 1)
 
   function invalidateQuery() {
     clearTimeout(refreshTimer)
     contextRequestId += 1
     isLoadingContext.value = false
+  }
+
+  function enterBrowserPages() {
+    invalidateQuery()
+    sessionScope.value = undefined
+    browsingPages.value = true
+    activeSuggestionIndex.value = 0
+    contextLoadFailed.value = false
+    contextOptions.value = { files: [], skills: [] }
+    fileQuery.value = ''
+  }
+
+  function leaveBrowserPages() {
+    if (!browsingPages.value)
+      return
+    browsingPages.value = false
+    activeSuggestionIndex.value = 0
   }
 
   watch(activeTrigger, (trigger, previous) => {
@@ -104,6 +162,7 @@ export function useChatComposerSuggestions(
   }, { flush: 'sync' })
   watch([options.draftId, options.editorKey], () => {
     activeTrigger.value = null
+    browsingPages.value = false
     contextOptions.value = { files: [], skills: [] }
     loadedSkillDraftId = null
     invalidateQuery()
@@ -113,6 +172,13 @@ export function useChatComposerSuggestions(
   async function loadContextOptions(query: string | null): Promise<void> {
     clearTimeout(refreshTimer)
     const requestId = ++contextRequestId
+    if (browsingPages.value && activeTrigger.value?.kind === 'mention') {
+      fileQuery.value = ''
+      contextOptions.value = { files: [], skills: [] }
+      contextLoadFailed.value = false
+      isLoadingContext.value = false
+      return
+    }
     const directory = query !== null && !sessionScope.value && directoryPrefix(query) === directoryPrefix(fileQuery.value)
       ? contextOptions.value.directory
       : undefined
@@ -163,7 +229,7 @@ export function useChatComposerSuggestions(
 
   watch(options.deepSearch, () => {
     const trigger = activeTrigger.value
-    if (trigger?.kind !== 'mention' || !trigger.query || sessionScope.value)
+    if (trigger?.kind !== 'mention' || !trigger.query || sessionScope.value || browsingPages.value)
       return
     activeSuggestionIndex.value = 0
     void loadContextOptions(trigger.query)
@@ -174,6 +240,11 @@ export function useChatComposerSuggestions(
       return false
     if (event.key === 'Escape' && activeTrigger.value) {
       event.preventDefault()
+      if (browsingPages.value) {
+        leaveBrowserPages()
+        void loadContextOptions(activeTrigger.value.query)
+        return true
+      }
       activeTrigger.value = null
       return true
     }
@@ -205,12 +276,19 @@ export function useChatComposerSuggestions(
   return {
     activeSuggestionIndex,
     activeTrigger,
-    closeSuggestions: () => { activeTrigger.value = null },
+    closeSuggestions: () => {
+      browsingPages.value = false
+      activeTrigger.value = null
+    },
     contextOptions,
     sessionScope,
+    browsingPages,
+    browser,
+    enterBrowserPages,
+    leaveBrowserPages,
     contextLoadFailed,
     handleKeydown,
-    isLoadingContext,
+    isLoadingContext: computed(() => isLoadingContext.value || browser.pending.value),
     loadContextOptions,
     sourceOptions,
     suggestions,

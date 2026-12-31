@@ -102,6 +102,7 @@ describe('durable provider resolution', () => {
     await first.service.setDefaultModel({ providerId: connection.id, modelId: 'shared', reasoning: 'off' })
     const before = first.repositories.models.list()
     const displayed = await first.service.listModels(connection.id)
+    expect(displayed.find(model => model.id === 'shared')?.toolCalling).toBe(false)
     const resolved = first.service.executionModels.resolve({ providerId: connection.id, modelId: 'shared', contextWindow: null, maxTokens: null })
     expect(resolved).toMatchObject({ id: 'shared', input: ['text'], toolCall: false, contextWindow: 16_000, maxTokens: 2048 })
     expect(before.find(model => model.providerId === connection.id)?.resolution).toMatchObject({ version: 1, catalogMatch: 'matched' })

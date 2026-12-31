@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { DesktopBrowserPageReference } from '@buddy-shared/browser/browserDesktopApi'
 import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
 import type { BuddyServiceTier, BuddyThinkingLevel } from '@buddy-shared/conversation/modelSelection'
 import type { LocalRuntimeModelOption } from '@buddy-shared/providers/providerApi'
@@ -7,9 +8,12 @@ import type { Editor } from '@tiptap/vue-3'
 import type { ShallowRef } from 'vue'
 import type { RestoreHistoryInput } from '../../../state/composer/restoreHistoryInput'
 import type { ComposerResourceView } from '../../../state/composer/typing'
+import type { BrowserMentionContext } from '../typing'
 import type { ChatComposerContextOptions, ChatComposerSessionScope, ChatComposerSubmitPayload, ChatPromptContextOption } from '@/modules/prompt-input'
 import type { WorkbenchCommandPort } from '@/shared/ui/contributions/workbenchCommands'
+import { isBrowserTabQuote } from '@buddy-shared/browser/browserTabReference'
 import { resourceQuoteText } from '@buddy-shared/conversation/buddyResourceQuoteText'
+import { projectBuddyUserContent } from '@buddy-shared/conversation/buddyUserContentProjection'
 import { deferred } from '@buddy-tests/deferred'
 import { Slice } from '@tiptap/pm/model'
 import { EditorContent } from '@tiptap/vue-3'
@@ -42,6 +46,40 @@ function fileOption(name: string): ChatPromptContextOption {
   }
 }
 
+function modelWithTools(toolCalling: boolean): LocalRuntimeModelOption {
+  return {
+    available: true,
+    type: 'chat',
+    sourceType: 'chat',
+    typeOverride: null,
+    catalogMatch: 'not_applicable',
+    catalog: { source: null, selection: null, candidates: [] },
+    metadataKnown: true,
+    capabilityOverrides: null,
+    fileInputMimeTypes: [],
+    sourceCapabilities: { image: false, reasoningOptions: ['off'] },
+    api: 'openai-completions',
+    capabilities: ['text'],
+    contextWindow: 128_000,
+    displayName: 'Fixture',
+    enabled: true,
+    hasParameterOverride: false,
+    lastSeenAt: null,
+    maxTokens: 4_096,
+    modelId: 'fixture',
+    overrideContextWindow: null,
+    overrideMaxTokens: null,
+    providerId: 'fixture',
+    reasoningOptions: [],
+    serviceTiers: [],
+    source: 'builtin',
+    sourceContextWindow: 128_000,
+    sourceMaxTokens: 4_096,
+    sourceParametersUpdated: false,
+    toolCalling,
+  }
+}
+
 function skillOption(name: string, description: string): ChatPromptContextOption {
   return {
     description,
@@ -54,6 +92,7 @@ function skillOption(name: string, description: string): ChatPromptContextOption
 }
 
 async function mountComposer(options: {
+  browserMentions?: BrowserMentionContext
   restoreHistoryInput?: RestoreHistoryInput
   loadContextOptions?: (query: string | null, deepSearch?: boolean, scope?: ChatComposerSessionScope) => Promise<ChatComposerContextOptions>
   selectSource?: (source: BuddyComposerSource) => Promise<string | null>
@@ -84,6 +123,7 @@ async function mountComposer(options: {
   const component = defineComponent({
     setup() {
       composer = useChatComposer({
+        browserMentions: shallowRef(options.browserMentions),
         restoreHistoryInput: options.restoreHistoryInput,
         pasteTextAsAttachment: shallowRef(true),
         chineseInputTriggers,
@@ -160,6 +200,218 @@ async function mountComposer(options: {
   }
   return { deepSearch, chineseInputTriggers, canSend, composer, content, draft, draftId, editorKey, isSending, editor, keydown, paste, resources, root, selectedEffort, selectedServiceTier, sent, sentPayloads, updates, unmount }
 }
+
+describe('browser mentions in single-select picker', () => {
+  const page: DesktopBrowserPageReference = {
+    browser: { source: 'chromium', instanceId: 'instance', generation: 2, capabilities: ['read'] },
+    title: 'Example account',
+    origin: 'https://private.example',
+    referenceId: 'document-id',
+    tabId: 't111122223333',
+  }
+
+  async function openBrowserSources(flow: Awaited<ReturnType<typeof mountComposer>>, insert = 'Read @网页') {
+    flow.editor.view.dom.focus()
+    flow.editor.commands.focus('end')
+    flow.editor.commands.insertContent(insert)
+    await nextTick()
+    const entry = flow.composer.suggestions.value.find(({ option }) => option.browserEntry)?.option
+    expect(entry).toBeDefined()
+    expect(entry!.label).toBe('原标签页')
+    flow.composer.selectSuggestion(entry)
+    await nextTick()
+    expect(flow.composer.browsingPages.value).toBe(true)
+    expect(flow.editor.getText().endsWith('@')).toBe(true)
+    expect(flow.composer.activeTrigger.value).toEqual({ kind: 'mention', query: '' })
+  }
+
+  async function attachPage(flow: Awaited<ReturnType<typeof mountComposer>>, sourceLabel = 'Chromium', insert = 'Read @网页') {
+    await openBrowserSources(flow, insert)
+    const source = flow.composer.suggestions.value.find(({ option }) => option.label === sourceLabel)?.option
+    expect(source).toBeDefined()
+    flow.composer.selectSuggestion(source, 'select')
+    await vi.waitFor(() => expect(flow.composer.suggestions.value.some(({ option }) => option.label === page.title)).toBe(true))
+    const pageOption = flow.composer.suggestions.value.find(({ option }) => option.label === page.title)?.option
+    flow.composer.selectSuggestion(pageOption, 'select')
+    await nextTick()
+  }
+
+  it('offers the entry under a Web pages group without multi-select tabs, discovers only on explicit choice and sends only the frozen target', async () => {
+    const other = { ...page, referenceId: 'not-selected', tabId: 't444455556666', title: 'Other tab' }
+    const api = { discoverForUser: vi.fn(async () => [page, other]), areReferencesCurrent: vi.fn(async () => true), discardReferences: vi.fn(async () => {}) }
+    const loadContextOptions = vi.fn(async () => ({ files: [], skills: [] }))
+    const flow = await mountComposer({ browserMentions: { conversationId: 'task', preferredSource: 'chromium', api }, loadContextOptions })
+    flow.editor.view.dom.focus()
+    flow.editor.commands.insertContent('Summarize @')
+    await nextTick()
+    expect(flow.composer.suggestions.value.some(({ option }) => option.browserEntry)).toBe(false)
+    flow.editor.commands.insertContent('网页')
+    await nextTick()
+    const entryIndex = flow.composer.suggestions.value.findIndex(({ option }) => option.browserEntry)
+    expect(entryIndex).toBeGreaterThanOrEqual(0)
+    expect(api.discoverForUser).not.toHaveBeenCalled()
+    flow.composer.activeSuggestionIndex.value = entryIndex
+    flow.keydown('Enter')
+    await nextTick()
+    expect(flow.composer.browsingPages.value).toBe(true)
+    expect(flow.editor.getText()).toBe('Summarize @')
+    expect(flow.composer.suggestions.value.map(row => row.option.value)).toEqual(['chromium', 'builtin', 'firefox'])
+    expect(flow.composer.suggestions.value.every(row => row.option.category === 'browser')).toBe(true)
+    expect(api.discoverForUser).not.toHaveBeenCalled()
+    const contextLoadsBeforePages = loadContextOptions.mock.calls.length
+
+    flow.keydown('Tab')
+    expect(api.discoverForUser).not.toHaveBeenCalled()
+    flow.keydown('Enter')
+    await vi.waitFor(() => expect(flow.composer.suggestions.value[0]?.option.label).toBe(page.title))
+    expect(api.discoverForUser).toHaveBeenCalledWith('chromium', 'task')
+    flow.editor.commands.insertContent('account')
+    await nextTick()
+    expect(flow.composer.suggestions.value[0]?.option.label).toBe(page.title)
+    expect(loadContextOptions.mock.calls.length).toBe(contextLoadsBeforePages)
+
+    flow.keydown('Enter')
+    expect(flow.composer.browsingPages.value).toBe(false)
+    expect(flow.composer.resourceQuotes.value).toHaveLength(1)
+    expect(flow.draft.value).toBe('Summarize')
+    expect(flow.editor.commands.undo()).toBe(true)
+    expect(flow.editor.getText()).toBe('Summarize @account')
+    expect(flow.composer.resourceQuotes.value).toHaveLength(0)
+    expect(flow.editor.commands.redo()).toBe(true)
+    expect(flow.composer.resourceQuotes.value).toHaveLength(1)
+
+    flow.composer.activeTrigger.value = { kind: 'mention', query: '' }
+    expect(flow.composer.suggestions.value.some(({ option }) => option.kind === 'quoteReference')).toBe(false)
+    flow.composer.closeSuggestions()
+
+    flow.composer.submit()
+    await vi.waitFor(() => expect(flow.sent).toEqual(['Summarize']))
+    expect(api.areReferencesCurrent).toHaveBeenCalledWith('task', ['document-id'])
+    expect(api.discardReferences.mock.calls).toEqual([['task', ['not-selected']]])
+    expect(api.discoverForUser).toHaveBeenCalledTimes(1)
+    const { prompt } = projectBuddyUserContent(flow.sentPayloads[0]!.userContent!, () => {
+      throw new Error('No attachment')
+    }, () => '')
+    expect(prompt).toContain('"referenceId":"document-id"')
+    expect(prompt).toContain('"tabId":"t111122223333"')
+    expect(prompt).toContain('lexora_browser_task_tabs')
+    expect(prompt).not.toMatch(/Example account|private\.example/)
+  })
+
+  it('honors Esc back to root @, keeps denied discovery from retrying by itself and never guesses among identical tabs', async () => {
+    const other = { ...page, referenceId: 'same-label', tabId: 't444455556666' }
+    const discoverForUser = vi.fn<BrowserMentionContext['api']['discoverForUser']>().mockResolvedValueOnce('denied').mockResolvedValueOnce([page, other])
+    const api = { discoverForUser, areReferencesCurrent: async () => true, discardReferences: vi.fn(async () => {}) }
+    const flow = await mountComposer({ browserMentions: { conversationId: 'task', preferredSource: 'chromium', api } })
+    await openBrowserSources(flow)
+    flow.keydown('Enter')
+    await vi.waitFor(() => expect(flow.composer.browserNotice.value).toContain('未授权'))
+    expect(discoverForUser).toHaveBeenCalledTimes(1)
+    expect(flow.composer.resourceQuotes.value).toHaveLength(0)
+
+    flow.keydown('Escape')
+    await nextTick()
+    expect(flow.composer.browsingPages.value).toBe(false)
+    expect(flow.composer.activeTrigger.value?.kind).toBe('mention')
+    expect(flow.composer.browserNotice.value).toBe('')
+
+    flow.composer.openBrowserPages()
+    await nextTick()
+    expect(flow.composer.browsingPages.value).toBe(true)
+    flow.keydown('Enter')
+    await vi.waitFor(() => expect(flow.composer.suggestions.value[0]?.option.label).toBe(page.title))
+    flow.keydown('Enter')
+    await nextTick()
+    expect(flow.composer.browserNotice.value).toContain('无法区分')
+    expect(flow.composer.resourceQuotes.value).toHaveLength(0)
+    expect(api.discardReferences.mock.calls).toEqual([['task', ['document-id', 'same-label']]])
+    expect(flow.sent).toEqual([])
+
+    flow.editor.view.dom.blur()
+    await nextTick()
+    expect(flow.composer.activeTrigger.value).toBeNull()
+    expect(flow.composer.suggestions.value).toEqual([])
+  })
+
+  it('keeps Office selections and the draft on expiry, discards only the removed browser reference and blocks non-tool models', async () => {
+    const api = { discoverForUser: vi.fn(async () => [page]), areReferencesCurrent: vi.fn<BrowserMentionContext['api']['areReferencesCurrent']>().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('host restarted')).mockResolvedValueOnce(true), discardReferences: vi.fn<BrowserMentionContext['api']['discardReferences']>(async () => {}) }
+    const flow = await mountComposer({ browserMentions: { conversationId: 'task', preferredSource: 'chromium', api } })
+    const officeQuote = { id: crypto.randomUUID(), text: 'Frozen Office cells', source: { kind: 'view' as const, title: 'Budget.xlsx', provider: 'extension:tests.office', target: { extensionId: 'tests.office', viewId: 'view-1' } }, locator: { version: 1, data: { sheet: 'Sheet1' } } }
+    let copied = { text: '', html: '' }
+    await copyReferenceClipboard(officeQuote, async (text, html) => {
+      copied = { text, html: html! }
+    })
+    flow.editor.view.dom.focus()
+    flow.editor.commands.insertContent('Read ')
+    flow.paste({ 'text/html': copied.html, 'text/plain': copied.text })
+    expect(flow.composer.resourceQuotes.value).toHaveLength(1)
+
+    await attachPage(flow, 'Chromium', ' @网页')
+    expect(flow.composer.resourceQuotes.value).toHaveLength(2)
+    flow.composer.submit()
+    await vi.waitFor(() => expect(flow.composer.pasteIssueMessage.value).toContain('重新选择'))
+    flow.composer.submit()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(flow.sent).toEqual([])
+    expect(flow.composer.resourceQuotes.value).toHaveLength(2)
+    expect(flow.editor.getText()).toContain('Read')
+
+    const browserMaterial = flow.composer.materials.value.find(material => material.kind === 'resource_quote' && isBrowserTabQuote(material.quote))
+    flow.composer.removeMaterial(browserMaterial!)
+    await nextTick()
+    expect(flow.composer.resourceQuotes.value).toEqual([officeQuote])
+    expect(api.discardReferences).toHaveBeenCalledWith('task', ['document-id'])
+    expect(api.discardReferences.mock.calls.flatMap(call => call[1])).not.toContain(officeQuote.id)
+
+    await attachPage(flow, 'Chromium', ' @网页')
+    expect(flow.composer.resourceQuotes.value).toHaveLength(2)
+    flow.composer.submit()
+    await vi.waitFor(() => expect(flow.sent).toEqual(['Read']))
+    expect(api.discoverForUser).toHaveBeenCalledTimes(2)
+
+    const toolLessModel = modelWithTools(false)
+    const gatedApi = { discoverForUser: vi.fn(async () => [page]), areReferencesCurrent: vi.fn(async () => true), discardReferences: vi.fn(async () => {}) }
+    const gated = await mountComposer({ browserMentions: { conversationId: 'task', preferredSource: 'chromium', api: gatedApi }, model: toolLessModel })
+    await attachPage(gated)
+    expect(gated.composer.modelInputIssue.value).toBe('browser_tools_unsupported')
+    expect(gated.composer.canSubmit.value).toBe(false)
+    gated.composer.submit()
+    expect(gatedApi.areReferencesCurrent).not.toHaveBeenCalled()
+    expect(gated.sent).toEqual([])
+    gated.composer.removeResourceQuote(gated.composer.resourceQuotes.value[0]!.id)
+    expect(gated.composer.modelInputIssue.value).toBeNull()
+    expect(gated.composer.canSubmit.value).toBe(true)
+  })
+
+  it('discards late native discovery and late validation results after draft changes', async () => {
+    const result = deferred<DesktopBrowserPageReference[]>()
+    const api = { discoverForUser: () => result.promise, areReferencesCurrent: async () => true, discardReferences: vi.fn(async () => {}) }
+    const flow = await mountComposer({ browserMentions: { conversationId: 'task', preferredSource: 'chromium', api } })
+    await openBrowserSources(flow)
+    flow.keydown('Enter')
+    expect(flow.composer.isLoadingContext.value).toBe(true)
+    flow.draftId.value = 'another-draft'
+    await nextTick()
+    expect(flow.composer.browsingPages.value).toBe(false)
+    result.resolve([page])
+    await nextTick()
+    expect(api.discardReferences).toHaveBeenCalledWith('task', ['document-id'])
+    expect(flow.composer.resourceQuotes.value).toEqual([])
+    expect(flow.composer.suggestions.value.some(({ option }) => option.value === page.referenceId)).toBe(false)
+
+    const check = deferred<boolean>()
+    const validatingApi = { discoverForUser: async () => [page], areReferencesCurrent: () => check.promise, discardReferences: async () => {} }
+    const validating = await mountComposer({ browserMentions: { conversationId: 'task', preferredSource: 'chromium', api: validatingApi } })
+    await attachPage(validating)
+    validating.composer.submit()
+    expect(validating.composer.canSubmit.value).toBe(false)
+    validating.draftId.value = 'draft-3'
+    await nextTick()
+    check.resolve(true)
+    await nextTick()
+    expect(validating.sent).toEqual([])
+  })
+})
 
 describe('chat composer editing', () => {
   it('reattaches the document-bound editor and submits the same draft from a second document', async () => {

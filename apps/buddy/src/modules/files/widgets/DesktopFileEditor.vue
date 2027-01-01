@@ -172,6 +172,16 @@ function resourceIdentity(resource: ResourceRef): string {
   return JSON.stringify([scheme, id, data.conversationId, data.spaceId, data.directoryId, data.revision, data.root, data.path])
 }
 const identity = computed(() => resourceIdentity(props.view.resource))
+const showSaveSpinner = shallowRef(false)
+watch([identity, () => copy.value?.saving], ([, saving], _, onCleanup) => {
+  showSaveSpinner.value = false
+  if (!saving)
+    return
+  const timer = setTimeout(() => {
+    showSaveSpinner.value = true
+  }, 500)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
 watch([identity, mode], () => {
   find.index.value = 0
 })
@@ -368,9 +378,7 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
             <span :id="autoSaveLabelId">{{ labels.autoSave }}</span>
             <NSwitch v-model:value="autoSaveEnabled" class="file-editor__auto-save-switch" size="small" :round="false" :theme-overrides="autoSaveSwitchTheme" :disabled="!copy?.etag" :aria-labelledby="autoSaveLabelId" />
           </div>
-          <DesktopFileAction v-if="saveControlsVisible || copy?.dirty" class="file-editor__save" :icon="Save20Regular" :size="18" :label="labels.save" :hint="saveHint" :loading="!!copy?.saving" :disabled="!copy || copy.loading || copy.saving || copy.blocked || !!copy.conflict || !copy.dirty" :aria-busy="!!copy?.saving" :aria-description="saveHint" @click="copies.save(view.resource)">
-            <span v-if="copy?.dirty && !copy.saving" class="file-editor__save-dot" aria-hidden="true" />
-          </DesktopFileAction>
+          <DesktopFileAction v-if="saveControlsVisible || copy?.dirty" class="file-editor__save" :icon="Save20Regular" :size="18" :label="labels.save" :hint="saveHint" :loading="showSaveSpinner" :disabled="!copy || copy.loading || copy.saving || copy.blocked || !!copy.conflict || !copy.dirty" :aria-busy="!!copy?.saving" :aria-description="saveHint" @click="copies.save(view.resource)" />
         </template>
       </DesktopDocumentToolbar>
     </Teleport>
@@ -423,8 +431,11 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
 .file-editor__conflict pre { max-height: 150px; overflow: auto; white-space: pre-wrap; }
 .file-editor__auto-save { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--buddy-text-secondary); font-size: 11px; white-space: nowrap; }
 .file-editor__auto-save-switch { height: 22px; }
-.file-editor__save { position: relative; }
-.file-editor__save-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--buddy-accent-solid); pointer-events: none; }
+/* The toolbar can be teleported outside the editor. Keep the icon bright until saving finishes. */
+:global(.file-editor__save:disabled[aria-busy="true"]) { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  :global(.file-editor__save) { transition: opacity 200ms ease-out; }
+}
 .file-editor__save-notice { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; max-width: min(420px, calc(100% - 24px)); align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--buddy-border-subtle); border-radius: 6px; background: var(--buddy-surface-raised); box-shadow: 0 8px 24px rgb(32 37 34 / 16%); color: var(--buddy-text-secondary); font-size: 11px; line-height: 1.4; }
 .file-editor__save-notice-text { overflow-wrap: anywhere; }
 .file-editor__save-notice-action { flex: none; }

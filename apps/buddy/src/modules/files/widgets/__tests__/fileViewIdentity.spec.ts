@@ -364,7 +364,12 @@ describe('file editor auto-save controls', () => {
     }
   })
 
-  it.each(['edit', 'preview'] as const)('keeps save feedback in the toolbar during auto save and refresh in %s', async (mode) => {
+  it.each([
+    ['edit', 499],
+    ['edit', 500],
+    ['preview', 499],
+    ['preview', 500],
+  ] as const)('keeps toolbar feedback stable in %s during a %i ms save and refresh', async (mode, duration) => {
     const target = resource('first.md')
     const original = { text: 'first.md', etag: 'version' }
     const updated = { text: 'edited', etag: 'saved-version' }
@@ -394,7 +399,9 @@ describe('file editor auto-save controls', () => {
       f.copies.edit(target, updated.text)
       await nextTick()
       checkLayout()
-      expect(manualSave.querySelector('.file-editor__save-dot')).not.toBeNull()
+      expect(manualSave.querySelector('.file-editor__save-dot')).toBeNull()
+      const icon = manualSave.firstElementChild
+      expect(icon).not.toBeNull()
       expect(manualSave.disabled).toBe(false)
       await vi.advanceTimersByTimeAsync(1000)
       expect(save).toHaveBeenCalledTimes(1)
@@ -402,13 +409,23 @@ describe('file editor auto-save controls', () => {
       checkLayout()
       expect(manualSave.getAttribute('aria-busy')).toBe('true')
       expect(manualSave.getAttribute('aria-description')).toBe('Saving · UTF-8')
+      await vi.advanceTimersByTimeAsync(499)
+      expect(manualSave.firstElementChild).toBe(icon)
+      expect(manualSave.querySelector('.desktop-ring-spinner')).toBeNull()
+      if (duration === 500) {
+        await vi.advanceTimersByTimeAsync(1)
+        expect(manualSave.querySelector('.desktop-ring-spinner')).not.toBeNull()
+      }
 
       pendingSave.resolve()
       await vi.advanceTimersByTimeAsync(0)
       expect(manualSave.disabled).toBe(true)
       checkLayout()
       expect(manualSave.getAttribute('aria-description')).toBe('Saved · UTF-8')
-      expect(manualSave.querySelector('.file-editor__save-dot')).toBeNull()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(manualSave.querySelector('.desktop-ring-spinner')).toBeNull()
+      if (duration < 500)
+        expect(manualSave.firstElementChild).toBe(icon)
 
       const refreshing = f.copies.refresh(target)
       await nextTick()

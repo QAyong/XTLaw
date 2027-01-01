@@ -16,9 +16,17 @@ import { contentWindows } from '@/platform/desktop/contentWindows'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import { DetachWindowIcon, ReturnToMainWindowIcon } from '@/shared/ui/icon/windowTransferIcons'
 import DesktopRingSpinner from '@/shared/ui/loading/DesktopRingSpinner.vue'
+import { useContextMenu } from '@/shared/ui/useContextMenu'
 import { useTaskTitleDrag } from '@/workbench/browser/useTaskTitleDrag'
 import DesktopTaskActivityIcon from './DesktopTaskActivityIcon.vue'
 import DesktopTaskMarkSwatch from './DesktopTaskMarkSwatch.vue'
+import {
+  desktopTaskArchiveMenuOption,
+  desktopTaskDeleteMenuGroup,
+  desktopTaskMenuIcons,
+  desktopTaskMenuThemeOverrides,
+  desktopTaskPinMenuOption,
+} from './desktopTaskMenu'
 import { formatTaskRelativeTime } from './taskRelativeTime'
 import { useTaskHistoryDrag } from './useTaskHistoryDrag'
 import { useTaskMenuActions } from './useTaskMenuActions'
@@ -141,12 +149,11 @@ const { actions: taskActions, select: selectTaskAction } = useTaskMenuActions({
 })
 const actions = computed<DropdownOption[]>(() => [
   ...taskActions.value,
-  {
-    icon: () => h(DesktopIcon, { name: props.pinMode === 'pin' ? 'windowPin' : 'pinOff' }),
-    key: 'pin',
+  desktopTaskPinMenuOption({
+    pinMode: props.pinMode,
     label: pinLabel.value,
     show: props.pinMode !== undefined,
-  },
+  }),
   ...(taskWindows
     ? [{
         key: 'move-window',
@@ -154,10 +161,9 @@ const actions = computed<DropdownOption[]>(() => [
         icon: () => h(DesktopIcon, { 'aria-hidden': true, 'component': detached.value ? ReturnToMainWindowIcon : DetachWindowIcon }),
       }]
     : []),
-  { icon: () => h(DesktopIcon, { name: 'edit' }), key: 'rename', label: t('desktop.tasks.renameTask') },
-  { icon: () => h(DesktopIcon, { component: Archive20Regular }), key: 'archive', label: t('desktop.archive.archive'), disabled: props.archiveBusy },
-  { type: 'divider', key: 'delete-divider' },
-  { icon: () => h(DesktopIcon, { name: 'delete', class: 'text-danger' }), key: 'delete', label: () => h('span', { class: 'text-danger' }, t('desktop.archive.permanentDelete')) },
+  { icon: desktopTaskMenuIcons.edit, key: 'rename', label: t('desktop.tasks.renameTask') },
+  desktopTaskArchiveMenuOption(t('desktop.archive.archive'), props.archiveBusy),
+  ...desktopTaskDeleteMenuGroup(t('desktop.archive.permanentDelete')),
 ])
 
 function handleAction(action: string | number) {
@@ -176,20 +182,12 @@ function handleAction(action: string | number) {
     emit('archive')
 }
 
-// 右键行弹出与“更多”相同的菜单，位置跟随鼠标。
-// 位置单独保存：关闭时保留最后的坐标，菜单才会在原位消失，而不是飞到左上角。
-const contextMenuOpen = shallowRef(false)
-const contextMenuPosition = shallowRef({ x: 0, y: 0 })
-function openContextMenu(event: MouseEvent) {
-  contextMenuPosition.value = { x: event.clientX, y: event.clientY }
-  contextMenuOpen.value = true
-}
-function closeContextMenu() {
-  contextMenuOpen.value = false
-}
+// 右键行弹出与“更多”相同的菜单；useContextMenu 在关闭时保留最后坐标与选项，避免退场时飞到左上角。
+const contextMenu = useContextMenu()
+const contextMenuDropdown = contextMenu.dropdown(() => actions.value)
 function handleContextAction(action: string | number) {
+  contextMenu.close()
   handleAction(action)
-  closeContextMenu()
 }
 
 const dragId = useId()
@@ -230,17 +228,15 @@ useTaskHistoryDrag({
       'is-space-task': spaceTask,
       'is-reorderable': reorderable,
     }"
-    @contextmenu.prevent="openContextMenu"
+    @contextmenu.prevent="contextMenu.open"
   >
     <NDropdown
+      v-bind="contextMenuDropdown"
       class="buddy-spaced-submenus"
-      trigger="manual"
       placement="bottom-start"
-      :show="contextMenuOpen"
-      :x="contextMenuPosition.x"
-      :y="contextMenuPosition.y"
-      :options="actions"
-      @clickoutside="closeContextMenu"
+      size="small"
+      :theme-overrides="desktopTaskMenuThemeOverrides"
+      @clickoutside="contextMenu.close"
       @select="handleContextAction"
     />
     <div
@@ -293,7 +289,15 @@ useTaskHistoryDrag({
           <DesktopTaskActivityIcon :activity="activity" />
         </span>
         <div class="desktop-task-row__actions">
-          <NDropdown class="buddy-spaced-submenus" trigger="click" placement="bottom-start" :options="actions" @select="handleAction">
+          <NDropdown
+            class="buddy-spaced-submenus"
+            trigger="click"
+            placement="bottom-start"
+            size="small"
+            :options="actions"
+            :theme-overrides="desktopTaskMenuThemeOverrides"
+            @select="handleAction"
+          >
             <button
               class="desktop-task-sidebar__more"
               type="button"

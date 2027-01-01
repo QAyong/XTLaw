@@ -8,22 +8,30 @@ import type { TaskSpaceMenuAction } from '@/modules/tasks/widgets/task-index/use
 import { useDragDropMonitor, useDroppable } from '@dnd-kit/vue'
 import {
   Add16Regular,
-  Archive20Regular,
   ChevronDown16Regular,
   ChevronRight16Regular,
   FolderOpen20Regular,
   MoreHorizontal20Regular,
 } from '@vicons/fluent'
 import { NDropdown } from 'naive-ui'
-import { computed, h, shallowRef, useId, useTemplateRef } from 'vue'
+import { computed, h, useId, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import DesktopOverflowingLabel from '@/modules/tasks/widgets/task-index/DesktopOverflowingLabel.vue'
 import { desktopRouteLocations } from '@/shared/navigation/desktopRoutes'
 import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import SkillIcon from '@/shared/ui/icon/SkillIcon.vue'
+import { useContextMenu } from '@/shared/ui/useContextMenu'
 import DesktopSpaceIcon from '../space/DesktopSpaceIcon.vue'
 import DesktopTaskActivityIcon from './DesktopTaskActivityIcon.vue'
+import {
+  desktopTaskArchiveMenuOption,
+  desktopTaskDeleteMenuGroup,
+  desktopTaskMenuDivider,
+  desktopTaskMenuIcons,
+  desktopTaskMenuThemeOverrides,
+  desktopTaskPinMenuOption,
+} from './desktopTaskMenu'
 import DesktopTaskUnreadIndicator from './DesktopTaskUnreadIndicator.vue'
 import { useTaskHistoryDrag } from './useTaskHistoryDrag'
 
@@ -62,43 +70,26 @@ const pinLabel = computed(() => props.pinMode === 'pin'
   : t('desktop.tasks.unpin'))
 const menuOptions = computed<DropdownOption[]>(() => [
   {
-    icon: () => h(DesktopIcon, { component: FolderOpen20Regular, size: 14 }),
+    icon: () => h(DesktopIcon, { component: FolderOpen20Regular }),
     key: 'open-directory',
     label: t('desktop.tasks.openSpaceWorkingDirectory'),
     show: Boolean(props.space.primaryDirectory),
   },
+  desktopTaskPinMenuOption({ pinMode: props.pinMode, label: pinLabel.value }),
+  desktopTaskMenuDivider('task-management-divider'),
   {
-    icon: () => h(DesktopIcon, { name: props.pinMode === 'pin' ? 'windowPin' : 'pinOff', size: 14 }),
-    key: 'pin',
-    label: pinLabel.value,
-  },
-  { key: 'task-management-divider', type: 'divider' },
-  {
-    icon: () => h(DesktopIcon, { component: SkillIcon, size: 14 }),
+    icon: () => h(DesktopIcon, { component: SkillIcon }),
     key: 'skills',
     label: t('desktop.skills.manage'),
   },
   {
-    icon: () => h(DesktopIcon, { name: 'edit', size: 14 }),
+    icon: desktopTaskMenuIcons.edit,
     key: 'edit',
     label: t('common.edit'),
   },
-  {
-    icon: () => h(DesktopIcon, { component: Archive20Regular, size: 14 }),
-    key: 'archive',
-    label: t('desktop.archive.archive'),
-  },
-  {
-    icon: () => h(DesktopIcon, { name: 'delete', size: 14 }),
-    key: 'delete',
-    label: t('common.delete'),
-  },
+  desktopTaskArchiveMenuOption(t('desktop.archive.archive')),
+  ...desktopTaskDeleteMenuGroup(t('common.delete')),
 ])
-const menuThemeOverrides = {
-  fontSizeSmall: '13px',
-  optionIconPrefixWidthSmall: '28px',
-  optionSuffixWidthSmall: '12px',
-}
 
 function handleMenuAction(action: string | number): void {
   if (action === 'skills') {
@@ -113,15 +104,11 @@ function handleMenuAction(action: string | number): void {
     emit('menu', action)
 }
 
-// 右键空间行弹出与“更多”相同的菜单；位置单独保存，关闭时才会在原位消失。
-const contextMenuOpen = shallowRef(false)
-const contextMenuPosition = shallowRef({ x: 0, y: 0 })
-function openContextMenu(event: MouseEvent): void {
-  contextMenuPosition.value = { x: event.clientX, y: event.clientY }
-  contextMenuOpen.value = true
-}
+// 右键空间行弹出与“更多”相同的菜单；useContextMenu 在关闭时保留最后坐标与选项，并接管选择/外部点击/Esc 关闭。
+const contextMenu = useContextMenu()
+const contextMenuDropdown = contextMenu.dropdown(() => menuOptions.value)
 function handleContextMenuAction(action: string | number): void {
-  contextMenuOpen.value = false
+  contextMenu.close()
   handleMenuAction(action)
 }
 
@@ -173,18 +160,15 @@ useDragDropMonitor({
       'is-move-target': isMoveTarget,
       'is-reorderable': reorderable,
     }"
-    @contextmenu.prevent="openContextMenu"
+    @contextmenu.prevent="contextMenu.open"
   >
     <NDropdown
-      trigger="manual"
+      v-bind="contextMenuDropdown"
+      class="buddy-spaced-submenus"
       placement="bottom-start"
       size="small"
-      :show="contextMenuOpen"
-      :x="contextMenuPosition.x"
-      :y="contextMenuPosition.y"
-      :options="menuOptions"
-      :theme-overrides="menuThemeOverrides"
-      @clickoutside="contextMenuOpen = false"
+      :theme-overrides="desktopTaskMenuThemeOverrides"
+      @clickoutside="contextMenu.close"
       @select="handleContextMenuAction"
     />
     <button
@@ -208,11 +192,12 @@ useDragDropMonitor({
     </button>
     <div class="desktop-task-space-row__actions">
       <NDropdown
+        class="buddy-spaced-submenus"
         trigger="click"
         placement="bottom-start"
         size="small"
         :options="menuOptions"
-        :theme-overrides="menuThemeOverrides"
+        :theme-overrides="desktopTaskMenuThemeOverrides"
         @select="handleMenuAction"
       >
         <button

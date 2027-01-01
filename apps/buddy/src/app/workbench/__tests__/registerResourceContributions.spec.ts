@@ -25,6 +25,7 @@ function createResourcePanel(overrides: Parameters<typeof contextPanelFixture>[0
       onGuestsChanged: () => () => {},
       listGuests: async () => [],
       close: async () => {},
+      revealAgentPage: async () => { throw new Error('Unexpected reveal') },
       ensureSession: async () => { throw new Error('Unexpected browser session') },
       openFile: async () => { throw new Error('Unexpected file link') },
       openArtifact: async () => { throw new Error('Unexpected browser artifact') },

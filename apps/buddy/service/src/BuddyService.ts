@@ -577,7 +577,13 @@ export async function startBuddyService(
     }))
     const composerResourceService = await host.start('runtime.composer_resources', ({ defer }) => {
       const service = new ComposerResourceService({ artifacts: artifactService, attachments: attachmentService, conversationGrants: conversationDirectoryGrants, conversations, drafts: composerDrafts, publications: treeRepository, paths, repository: createComposerResourceRepository(options.database), spaces: spacesRepository })
-      service.onDidChange(event => options.rpc.notify(composerResourcesChanged.method, { revision: event.revision, draftIds: [...new Set(event.resources.map(resource => resource.draftId))] }))
+      service.onDidChange(event => options.rpc.notify(composerResourcesChanged.method, {
+        revision: event.revision,
+        draftIds: [...new Set(event.resources.map(resource => resource.draftId))],
+        ...event.reason === 'selection' && event.resources.every(resource => resource.kind === 'created')
+          ? { createdResourceIds: event.resources.map(resource => resource.resourceId) }
+          : {},
+      }))
       service.onDidChange(event => record({ event: 'composer.resources.committed', level: 'info', operationId: event.operationId, revision: event.revision, count: event.resources.length }))
       defer(() => service.dispose())
       return service

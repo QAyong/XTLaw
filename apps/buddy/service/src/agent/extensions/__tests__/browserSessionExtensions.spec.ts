@@ -126,6 +126,21 @@ describe('browser session extensions', () => {
     expect(finalFact).toBe(true)
   })
 
+  it('rechecks the exact approved browser call before dispatch to the host', async () => {
+    let check!: NonNullable<BuddyCapabilityContext['assertExecutionPermit']>
+    const extensions = await createExtensions(await createTemporaryDirectory(), async () => ({ approvalId: 'a', decision: 'approved_once' }), (context) => {
+      check = context.assertExecutionPermit!
+    })
+    const policy = activateToolPolicy(extensions)
+    const toolName = 'lexora_browser_task_tabs'
+    const toolCallId = 'browser-permit'
+    const input = { action: 'list' }
+    expect(() => check(toolCallId, toolName, input)).toThrow('TOOL_AUTHORIZATION_EXPIRED')
+    await expect(policy({ input, toolCallId, toolName, type: 'tool_call' })).resolves.toBeUndefined()
+    expect(() => check(toolCallId, toolName, { action: 'claim', tabId: 't123456789012' })).toThrow('TOOL_AUTHORIZATION_EXPIRED')
+    expect(() => check(toolCallId, toolName, input)).not.toThrow()
+  })
+
   it('validates local HTML against the session grant before authorization', async () => {
     const root = await createTemporaryDirectory()
     const outside = await createTemporaryDirectory()
@@ -173,7 +188,14 @@ describe('browser session extensions', () => {
 async function createExtensions(
   root: string,
   requestApproval: () => Promise<ApprovalRequestResult>,
+  inspect?: (context: BuddyCapabilityContext) => void,
 ) {
+  const services = createCompositionServices(createUnavailableBrowserHost(), requestApproval)
+  const create = services.createCapabilities
+  services.createCapabilities = (context) => {
+    inspect?.(context)
+    return create(context)
+  }
   return createBuddySessionExtensions({
     canonicalRoot: root,
     conversationId: 'conversation-1',
@@ -185,10 +207,7 @@ async function createExtensions(
       kind: 'workspace' as const,
       root,
     }],
-    services: createCompositionServices(
-      createUnavailableBrowserHost(),
-      requestApproval,
-    ),
+    services,
     sessionMode: 'interactive',
     signal: new AbortController().signal,
     spaceId: null,

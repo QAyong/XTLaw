@@ -68,25 +68,11 @@ describe('semanticBrowserDriver', () => {
       url: 'https://example.com/checkout',
     })
 
-    expect(fixture.sendCommand).toHaveBeenNthCalledWith(1, 'Page.getFrameTree')
-    expect(fixture.sendCommand).toHaveBeenNthCalledWith(2, 'DOM.getDocument', {
-      depth: 0,
-      pierce: true,
-    })
-    expect(fixture.sendCommand).toHaveBeenNthCalledWith(
-      3,
-      'DOMSnapshot.captureSnapshot',
-      { computedStyles: [] },
-    )
-    expect(fixture.sendCommand).toHaveBeenNthCalledWith(
-      4,
-      'Page.getLayoutMetrics',
-    )
-    expect(fixture.sendCommand).toHaveBeenNthCalledWith(
-      5,
-      'Accessibility.getFullAXTree',
-      { frameId: 'main-frame' },
-    )
+    expect(fixture.sendCommand).toHaveBeenCalledWith('Page.getFrameTree')
+    expect(fixture.sendCommand).toHaveBeenCalledWith('DOM.getDocument', { depth: 0, pierce: true })
+    expect(fixture.sendCommand).toHaveBeenCalledWith('DOMSnapshot.captureSnapshot', { computedStyles: [] })
+    expect(fixture.sendCommand).toHaveBeenCalledWith('Page.getLayoutMetrics')
+    expect(fixture.sendCommand).toHaveBeenCalledWith('Accessibility.getFullAXTree', { frameId: 'main-frame' })
   })
 
   it('normalizes Chromium searchbox nodes into fillable value controls', async () => {
@@ -221,6 +207,12 @@ describe('semanticBrowserDriver', () => {
   it('keeps descendant refs scoped to their source frame', async () => {
     const fixture = createFixture()
     fixture.sendCommand.mockImplementation(async (method, commandParams) => {
+      if (method === 'DOMSnapshot.captureSnapshot') {
+        const snapshot = createDomSnapshot([{ backendDOMNodeId: 14, nodeName: 'BUTTON', bounds: [0, 0, 120, 40] }])
+        const child = createDomSnapshot([{ backendDOMNodeId: 21, nodeName: 'BUTTON', bounds: [0, 0, 120, 40] }])
+        snapshot.documents.push({ ...child.documents[0], frameId: snapshot.strings.push('checkout-frame') - 1 })
+        return snapshot
+      }
       if (method === 'Page.getFrameTree') {
         return {
           frameTree: {
@@ -1452,7 +1444,11 @@ function configureActionCommands(
     visible: boolean
   }> = {},
 ): void {
-  fixture.sendCommand.mockImplementation(async (method) => {
+  fixture.sendCommand.mockImplementation(async (method, params) => {
+    if (method === 'Runtime.callFunctionOn' && params?.objectId === 'input-watcher')
+      return { result: { value: true } }
+    if (method === 'Runtime.callFunctionOn' && String(params?.functionDeclaration).includes('event.isTrusted'))
+      return { result: { objectId: 'input-watcher' } }
     if (method === 'Page.createIsolatedWorld')
       return { executionContextId: 9 }
     if (method === 'DOM.resolveNode') {

@@ -43,6 +43,7 @@ function fixture() {
     zoomFactor: 1,
   })
   const browser = {
+    revealAgentPage: async () => { throw new Error('Unexpected reveal') },
     ensureSession: vi.fn(async (conversationId: string | null) => state(conversationId)),
     openFile: vi.fn(async () => ({ ...state('first'), url: 'file:///docs/site.html' })),
     chooseHtml: vi.fn(async () => null),

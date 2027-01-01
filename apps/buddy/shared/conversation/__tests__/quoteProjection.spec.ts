@@ -1,7 +1,9 @@
 import type { BuddyMessageQuote, BuddyViewQuote } from '../buddyUserContent'
 import { describe, expect, it } from 'vitest'
+import { createBrowserTabQuote } from '../../browser/browserTabReference'
 import { BUDDY_QUOTE_INLINE_TEXT_LIMIT, BUDDY_QUOTE_INLINE_TOTAL_LIMIT, projectBuddyQuoteText } from '../buddyResourceQuoteText'
-import { buddyUserContentV1Schema, createBuddyUserContent } from '../buddyUserContent'
+import { appendBuddyResourceQuote, buddyUserContentV1Schema, createBuddyUserContent } from '../buddyUserContent'
+import { projectBuddyUserContent } from '../buddyUserContentProjection'
 
 const message: BuddyMessageQuote = { id: 'same-id', text: '  保留当时的文字\n', source: { conversationId: 'source-task', branchId: 'source-branch', messageId: 'original-message', role: 'assistant', runId: null } }
 const view: BuddyViewQuote = { id: 'same-id', text: '当时选中的段落', source: { kind: 'view', title: '测试文档', provider: 'extension:tests.office', target: { extensionId: 'tests.office', privateTarget: 'hidden-target' } }, locator: { version: 1, data: { secret: 'hidden-locator' } } }
@@ -42,6 +44,29 @@ describe('reference context projection', () => {
     expect(projected.some(item => item.truncated)).toBe(true)
     expect(projected.reduce((sum, item) => sum + (item.text?.length ?? 0), 0)).toBeLessThanOrEqual(BUDDY_QUOTE_INLINE_TOTAL_LIMIT)
     expect(projected.every(item => item.sourceMessageId === 'carrying-message')).toBe(true)
+  })
+
+  it('projects an original browser tab target only when browser tools are available to the model', () => {
+    const quote = createBrowserTabQuote({
+      browser: { source: 'chromium', instanceId: 'instance', generation: 1, capabilities: ['read'] },
+      tabId: 't111122223333',
+      referenceId: 'ref-document',
+      title: 'Private title',
+      origin: 'https://private.test',
+    }, 'Private title', 'Fallback label')
+    const { content } = appendBuddyResourceQuote(createBuddyUserContent('Read this tab'), quote)
+    const noResources = (): never => {
+      throw new Error('No attachment')
+    }
+    const withTools = projectBuddyUserContent(content, noResources, () => '', { readAvailable: false, includeBrowserTabs: true }).prompt
+    expect(withTools).toContain('"originalTab"')
+    expect(withTools).toContain('lexora_browser_task_tabs')
+
+    const withoutTools = projectBuddyUserContent(content, noResources, () => '', { readAvailable: true, includeBrowserTabs: false }).prompt
+    expect(withoutTools).not.toContain('"originalTab"')
+    expect(withoutTools).not.toContain('ref-document')
+    expect(withoutTools).not.toContain('lexora_browser_task_tabs')
+    expect(withoutTools).not.toMatch(/Private title|private\.test/)
   })
 
   it('keeps bounded full snapshots without tools and rejects oversized input instead of hiding content', () => {

@@ -75,6 +75,8 @@ export function createReusableBuddySession(
   options: CreateReusableBuddySessionOptions,
 ): ReusableBuddySession & { applyPreferences: (preferences: RuntimePreferences) => void } {
   const { session } = options
+  let reclaimed = false
+  const reclaimController = new AbortController()
   let preferences = DEFAULT_RUNTIME_PREFERENCES
   let turnRetryLimit: RuntimePreferences['modelRetryLimit'] | undefined
   let retryOffset = 0
@@ -226,19 +228,39 @@ export function createReusableBuddySession(
       idleInputs.push({ input, mode })
     return true
   }
+  async function onReclaim<T>(start: () => Promise<T>, fallback: T): Promise<T> {
+    if (reclaimed)
+      return fallback
+    const signal = reclaimController.signal
+    const result = Promise.withResolvers<T>()
+    const onAbort = () => result.resolve(fallback)
+    signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      void Promise.resolve(start()).then(result.resolve, result.reject)
+      return await result.promise
+    }
+    finally {
+      signal.removeEventListener('abort', onAbort)
+    }
+  }
   function prompt(text: string, promptOptions?: Parameters<ReusableBuddySession['prompt']>[1]) {
     const { inputReference, ...piPromptOptions } = promptOptions ?? {}
     options.inputReferences.pending = inputReference ?? null
     return withPiSessionStorageBoundary(session, async () => {
       try {
+        if (reclaimed)
+          throw new DOMException('Session was reclaimed', 'AbortError')
         if (session.isIdle)
           await prepareRunModel()
+        if (reclaimed)
+          throw new DOMException('Session was reclaimed', 'AbortError')
         await session.prompt(text, piPromptOptions)
       }
       finally {
-        await session.waitForIdle()
+        await onReclaim(() => session.waitForIdle(), undefined)
       }
-      options.assertCodemodeReady?.()
+      if (!reclaimed)
+        options.assertCodemodeReady?.()
     }).finally(() => {
       if (options.inputReferences.pending === inputReference)
         options.inputReferences.pending = null
@@ -418,16 +440,35 @@ export function createReusableBuddySession(
         throw new BuddyAgentRunError('VALIDATION_FAILED')
       await prompt(next.input.prompt, { expandPromptTemplates: false, inputReference: next.input, source: 'rpc' })
     },
-    abort: () => {
+    abort: async () => {
       applySessionSettings('off')
       pendingInputs.clear()
       idleInputs.length = 0
       pendingSteering.clear()
       session.agent.clearSteeringQueue()
       session.agent.clearFollowUpQueue()
-      return session.abort()
+      await onReclaim(() => session.abort(), undefined)
     },
     abortCompaction: () => session.abortCompaction(),
+    reclaim: () => {
+      if (reclaimed)
+        return
+      reclaimed = true
+      try {
+        applySessionSettings('off')
+        pendingInputs.clear()
+        idleInputs.length = 0
+        pendingSteering.clear()
+        session.agent.clearSteeringQueue()
+        session.agent.clearFollowUpQueue()
+      }
+      catch {}
+      try {
+        session.dispose()
+      }
+      catch {}
+      reclaimController.abort(new DOMException('Session reclaimed after cancellation timeout', 'AbortError'))
+    },
     canCompact: () => canPreparePiCompaction(
       session.sessionManager.getBranch(),
       session.settingsManager.getCompactionSettings(session.model),
@@ -504,10 +545,12 @@ export function createReusableBuddySession(
       session,
       async () => {
         try {
+          if (reclaimed)
+            throw new DOMException('Session was reclaimed', 'AbortError')
           return await session.compact(instructions)
         }
         finally {
-          await session.waitForIdle()
+          await onReclaim(() => session.waitForIdle(), undefined)
         }
       },
     ),
@@ -585,17 +628,18 @@ export function createReusableBuddySession(
         }, { triggerTurn: true })
       }
       finally {
-        await session.waitForIdle()
+        await onReclaim(() => session.waitForIdle(), undefined)
       }
     }),
     finishTurn: () => finishingTurn ??= withPiSessionStorageBoundary(session, async () => {
-      await session.waitForIdle()
+      await onReclaim(() => session.waitForIdle(), undefined)
       pendingInputs.clear()
       idleInputs.length = 0
       pendingSteering.clear()
       session.agent.clearSteeringQueue()
       session.agent.clearFollowUpQueue()
-      options.assertCodemodeReady?.()
+      if (!reclaimed)
+        options.assertCodemodeReady?.()
       options.tree?.finish()
     }),
     subscribe: listener => session.subscribe((event) => {
@@ -609,7 +653,7 @@ export function createReusableBuddySession(
         listener(event)
       }
     }),
-    waitForIdle: () => session.waitForIdle(),
+    waitForIdle: () => onReclaim(() => session.waitForIdle(), undefined),
   }
 
   function requireIdleRun() {

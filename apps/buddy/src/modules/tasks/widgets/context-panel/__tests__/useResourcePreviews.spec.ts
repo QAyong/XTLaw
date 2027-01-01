@@ -307,6 +307,83 @@ describe('resource previews', () => {
     expect(state.current.value?.nodes[0]?.children?.[0]?.children?.[0]?.key).toBe('src/deep/note.txt')
   })
 
+  it('initializes from a saved tree view without re-walking open file folders and applies new card tokens afterwards', async () => {
+    const value: TaskFilesContextTab = {
+      ...filesTab(),
+      target: { spaceId: 'space', directoryId: 'directory', revision: 1, path: 'docs/report.docx' },
+      tree: { visible: false, token: 'stale-card' },
+      treeView: { treeWidth: 280, treeVisible: true, searching: false, expandedKeys: ['docs'], anchor: { key: 'docs/report.docx', offset: 4 } },
+    }
+    const listDirectory = vi.fn().mockImplementation(async ({ path }: { path: string }) => ({
+      entries: path === ''
+        ? [{ name: 'docs', path: 'docs', kind: 'directory', unavailable: false }]
+        : [{ name: 'report.docx', path: 'docs/report.docx', kind: 'file', unavailable: false }],
+      nextCursor: null,
+    }))
+    const tab = shallowRef<TaskFilesContextTab | null>(value)
+    const { state } = openFiles(tab, listDirectory)
+    expect(state.current.value).toMatchObject({ treeWidth: 280, treeVisible: true, searching: false, expandedKeys: ['docs'], anchor: { key: 'docs/report.docx', offset: 4 } })
+    await vi.waitFor(() => expect(state.current.value?.anchorReady).toBe(true))
+    expect(state.current.value?.anchor).toEqual({ key: 'docs/report.docx', offset: 4 })
+
+    // Same token is stale after user changes; only a new token asks again.
+    state.current.value!.treeVisible = false
+    tab.value = { ...value, target: { ...value.target, path: 'docs/other.docx' } }
+    await nextTick()
+    expect(state.current.value?.treeVisible).toBe(false)
+    tab.value = { ...value, tree: { visible: true, token: 'fresh-card' } }
+    expect(state.current.value?.treeVisible).toBe(true)
+  })
+
+  it('prioritizes a live locate over search, folded tree and anchor and does not replay it on tab switch back', async () => {
+    const value: TaskFilesContextTab = {
+      ...filesTab(),
+      target: { spaceId: 'space', directoryId: 'directory', revision: 1, path: 'README.md' },
+      treeView: { treeWidth: 240, treeVisible: false, searching: true, expandedKeys: [], anchor: { key: 'README.md', offset: 2 } },
+    }
+    const listDirectory = vi.fn().mockImplementation(async ({ path }: { path: string }) => ({
+      entries: path === ''
+        ? [{ name: 'src', path: 'src', kind: 'directory', unavailable: false }, { name: 'README.md', path: 'README.md', kind: 'file', unavailable: false }]
+        : path === 'src'
+          ? [{ name: 'nested', path: 'src/nested', kind: 'directory', unavailable: false }]
+          : [{ name: 'note.txt', path: 'src/nested/note.txt', kind: 'file', unavailable: false }],
+      nextCursor: null,
+    }))
+    const save = vi.fn()
+    const tab = shallowRef<TaskFilesContextTab | null>(value)
+    const { state } = own(() => useWorkspaceFilePreview(tab, { listDirectory, readFile: vi.fn(), revealFile: vi.fn(), onFilesChanged: () => () => {}, fileHistory: async () => [], acknowledgeFileOperation: vi.fn(), cancelFileOperation: async () => null }, () => true, save))
+    await vi.waitFor(() => expect(state.current.value?.anchorReady).toBe(true))
+    expect(state.current.value).toMatchObject({ treeVisible: false, searching: true, anchor: { key: 'README.md', offset: 2 } })
+
+    // Keep the same object reference the panel store retains for this tab.
+    const locatedTab: TaskFilesContextTab = { ...value, treeTarget: { path: 'src/nested', kind: 'directory' } }
+    tab.value = locatedTab
+    const located = state.current.value!
+    expect(located).toMatchObject({ treeVisible: true, searching: false, anchor: null, pendingReveal: { path: 'src/nested', kind: 'directory' } })
+    await vi.waitFor(() => expect(located.expandedKeys).toEqual(['src', 'src/nested']))
+    await vi.waitFor(() => expect(located.treeFailed).toBe(false))
+    await vi.waitFor(() => expect(located.anchorReady).toBe(true))
+
+    // Reveal consumed by the tree; user scrolls and collapses folders, then switches away and back.
+    located.pendingReveal = undefined
+    located.anchor = { key: 'src', offset: 3 }
+    located.expandedKeys = []
+    tab.value = null
+    await nextTick()
+    expect(state.current.value).toBeNull()
+    tab.value = locatedTab
+    await nextTick()
+    expect(state.current.value).toBe(located)
+    expect(located).toMatchObject({ treeVisible: true, anchor: { key: 'src', offset: 3 }, expandedKeys: [], pendingReveal: undefined })
+
+    // Width and anchor edits are deferred while tree visibility/search toggles save immediately.
+    save.mockClear()
+    located.treeWidth = 310
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ id: value.id }), expect.objectContaining({ treeWidth: 310 }), true)
+    located.treeVisible = false
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ id: value.id }), expect.objectContaining({ treeVisible: false }), false)
+  })
+
   it('preserves selection and updates file counts when the same change set refreshes', async () => {
     const changeSet = shallowRef<LocalChangeSetSummary>(createChanges('set-a'))
     const refresh = deferred<LocalChangeSetDetail>()

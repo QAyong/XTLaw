@@ -55,7 +55,7 @@ function folder(overrides: Partial<LocalArtifact> = {}): LocalArtifact {
 }
 
 function fixture(activeSpace: LocalSpace | null = space(), extra: { providers?: FileOpeningProvider[], defaults?: Record<string, { standalone?: string }>, ensureReady?: () => Promise<void>, outputs?: LocalArtifact[], spaces?: LocalSpace[], resolveFile?: (conversationId: string, href: string) => Promise<TaskFile>, revealOpenOfficeDocument?: (target: FileTarget) => boolean, artifactFileRoot?: (artifactId: string) => Promise<ArtifactFileRoot> } = {}) {
-  const browser: Pick<DesktopBrowserApi, 'onChildTabOpened' | 'onDetachedPageClosed' | 'setManualTabTask' | 'listDetachedSessions' | 'chooseHtml' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
+  const browser: Pick<DesktopBrowserApi, 'onChildTabOpened' | 'onDetachedPageClosed' | 'setManualTabTask' | 'listDetachedSessions' | 'chooseHtml' | 'onStateChanged' | 'onGuestsChanged' | 'listGuests' | 'ensureSession' | 'revealAgentPage' | 'close' | 'openArtifact' | 'openFile' | 'navigate'> = {
     onGuestsChanged: () => () => {},
     listGuests: async () => [],
     navigate: async () => { throw new Error('unexpected navigation') },
@@ -65,6 +65,7 @@ function fixture(activeSpace: LocalSpace | null = space(), extra: { providers?: 
     setManualTabTask: async () => {},
     listDetachedSessions: async () => [],
     chooseHtml: async () => { throw new Error('Unexpected HTML') },
+    revealAgentPage: async () => { throw new Error('Unexpected reveal') },
     ensureSession: async () => { throw new Error('unexpected session') },
     close: async () => {},
     openArtifact: async () => { throw new Error('unexpected browser artifact') },

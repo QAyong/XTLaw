@@ -1,4 +1,5 @@
 import type { LexoraDesktopApi } from '@buddy-electron/shared/desktopApi'
+import type { BrowserSource } from '@buddy-shared/browser/session'
 import type { HistorySearchHit } from '@buddy-shared/conversation/historySearchApi'
 import type { Ref } from 'vue'
 import type { TaskCapability, TaskIndex, TaskResourcePanel } from './contracts'
@@ -11,6 +12,7 @@ export interface TaskEnvironment {
   searchHistory: TaskIndex['history']['search']
   openSearchHit: (hit: HistorySearchHit, query: string) => Promise<boolean>
   browser: LexoraDesktopApi['browser']
+  preferredBrowserSource?: Readonly<Ref<BrowserSource>>
   browserGuests: DesktopBrowserGuestSurfaceHost
   clipboard: LexoraDesktopApi['clipboard']
   conversationExport: ConversationExport

@@ -389,9 +389,10 @@ export function useChatTurnExecution(options: UseChatTurnExecutionOptions) {
     const isSourceViewCurrent = () => !isDisposed && !sourceViewChanged
       && options.session.isCurrent(navigationVersion)
     try {
-      const cancelled = await options.api.chat.cancel(run.id)
-      if (isSourceViewCurrent())
-        options.runSync.upsertRuns([cancelled])
+      const receipt = await options.api.chat.cancel(run.id)
+      // An active snapshot only acknowledges Stop. Never overwrite a newer terminal event.
+      if (isSourceViewCurrent() && receipt.status !== 'running' && receipt.status !== 'queued')
+        options.runSync.upsertRuns([receipt])
     }
     catch (error) {
       options.runSync.restoreRunPresentation(run.id)

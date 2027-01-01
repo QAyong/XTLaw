@@ -4,6 +4,7 @@ import type { DesktopShellBindings } from '../shell/desktopShellBindings'
 import type { DesktopBrowserGuestSurfaceHost } from '@/platform/browser/browserGuestSurface'
 import { DEFAULT_DESKTOP_CHAT_PREFERENCES } from '@buddy-electron/shared/desktopApi'
 import { executionTargetSchema } from '@buddy-shared/executions/executionPresentationApi'
+import { composerMentionShortcuts } from '@buddy-shared/shortcuts/composerMentionShortcut'
 import { useMessage } from 'naive-ui'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -27,7 +28,7 @@ import { BrowserGuestCatalog } from '@/platform/browser/BrowserGuestCatalog'
 import DesktopBrowserGuestHost from '@/platform/browser/DesktopBrowserGuestHost.vue'
 import { useBrowserGuestHost } from '@/platform/browser/useBrowserGuestHost'
 import { requireDesktopApi } from '@/platform/desktop/desktopApi'
-import { createRendererDiagnostics } from '@/platform/runtime/RendererDiagnostics'
+import { createRendererDiagnostics, rendererDiagnosticKey } from '@/platform/runtime/RendererDiagnostics'
 import { runtimeAvailabilityKey } from '@/platform/runtime/runtimeAvailability'
 import { resolveLocalChatErrorMessage } from '@/shared/lib/localChatError'
 import { desktopRouteLocations } from '@/shared/navigation/desktopRoutes'
@@ -102,6 +103,7 @@ const taskIndex = useTaskIndex({
   onSpaceArchived,
 })
 const diagnostics = createRendererDiagnostics(api.app.logs)
+provide(rendererDiagnosticKey, diagnostics.events.publish)
 const fileOpening = useProvideFileOpening(api.extensions)
 const workbench = useDesktopWorkbench({ beforeExtensionClose: prepareExtensionClose, fileOpening, buddyCatalog: buddyDirectory.catalog, api, events: diagnostics.events, stores, taskIndex, router, resources: getResources, onError: () => message.error(translateBuddy(stores.applicationSettings.language.value, 'desktop.command.failed')) })
 
@@ -342,7 +344,11 @@ const lifecycle = useDesktopLifecycle({
     void extensions.refresh()
     await workbench.initialize()
   },
-  flushSurface: workbench.flush,
+  flushSurface: async () => {
+    resources.flushTreeViews()
+    await nextTick()
+    return workbench.flush()
+  },
   prepareQuit: extensionViews.prepareAllClose,
   refreshSurface: workbench.pool.refresh.bind(workbench.pool),
 })
@@ -480,6 +486,8 @@ const desktopUi = useProvideDesktopUi({
   developerToolsEnabled: computed(() => stores.applicationSettings.config.value?.desktop.developerToolsEnabled ?? false),
   isDark: desktopTheme.isDark,
   chat: computed(() => stores.applicationSettings.config.value?.desktop.chat ?? DEFAULT_DESKTOP_CHAT_PREFERENCES),
+  platform: shortcuts.platform,
+  mentionShortcuts: computed(() => composerMentionShortcuts(shortcuts.bindings.value, shortcuts.platform.value)),
   language: stores.applicationSettings.language,
   sidebarCollapsed: taskIndex.index.sidebar.collapsed,
   userName: computed(() => userProfile.value.userName),
@@ -492,6 +500,7 @@ useProvideTaskEnvironment({
   completeNotificationReveal: navigation.completeNotificationReveal,
   resources,
   browser: api.browser,
+  preferredBrowserSource: computed(() => stores.applicationSettings.config.value?.browser.preferredSource ?? 'builtin'),
   browserGuests,
   clipboard: api.clipboard,
   conversationExport: createConversationExport({ api: api.localChat.conversations, clipboard: api.clipboard }),

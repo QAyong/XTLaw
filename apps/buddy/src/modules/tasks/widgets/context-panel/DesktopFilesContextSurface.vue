@@ -79,7 +79,7 @@ const rootName = computed(() => {
             {{ t('desktop.context.retry') }}
           </button>
         </div>
-        <WorkspaceExplorer v-if="!fileView.searching && treeTarget" :key="`${fileTab.id}:${fileTargetKey({ ...fileTab.target, path: '' })}`" v-model:expanded-keys="fileView.expandedKeys" :nodes="fileView.nodes" :loading-keys="fileView.loadingKeys" :target="treeTarget" :reveal="fileTab.expand" :language="language" :load="filePreview.load" :refresh="filePreview.refresh" :api="files" @select="emit('select', fileTab.id, $event)" @open-in-tab="openDocumentInTab" />
+        <WorkspaceExplorer v-if="!fileView.searching && treeTarget" :key="`${fileTab.id}:${fileTargetKey({ ...fileTab.target, path: '' })}`" v-model:expanded-keys="fileView.expandedKeys" v-model:anchor="fileView.anchor" :anchor-ready="fileView.anchorReady" :reveal="fileView.pendingReveal" :nodes="fileView.nodes" :loading-keys="fileView.loadingKeys" :target="treeTarget" :expand="fileTab.expand" :language="language" :load="filePreview.load" :refresh="filePreview.refresh" :api="files" @revealed="fileView.pendingReveal = undefined" @select="emit('select', fileTab.id, $event)" @open-in-tab="openDocumentInTab" />
       </template>
     </DesktopContextSplit>
   </WorkbenchPanelContent>

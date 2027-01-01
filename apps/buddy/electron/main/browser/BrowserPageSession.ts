@@ -6,7 +6,6 @@ import type { BrowserPasswordOptions } from '../../../shared/browser/browserInte
 import type { BrowserPageCommand } from '../../../shared/browser/browserPageTools'
 import type { BrowserPasswordAnswer } from '../../../shared/browser/browserPasswords'
 import type { BrowserLocateElementInput, BrowserPickResult } from '../../../shared/browser/browserSelection'
-import type { BrowserPageOwner } from '../../../shared/browser/session'
 import type { BrowserOperationGuard } from './BrowserOperationGuard'
 import type { BrowserInteractionHandlers } from './BrowserPageInteractions'
 import type { BrowserPasswords } from './BrowserPasswords'
@@ -28,6 +27,7 @@ import { BrowserPageFind } from './BrowserPageFind'
 import { BrowserPageInteractions } from './BrowserPageInteractions'
 import { BrowserPasswordGrant, BrowserPasswordPrompt } from './BrowserPasswordPrompt'
 import { browserNavigationTarget, BrowserSecurityPolicy, isLoopbackBrowserUrl } from './BrowserSecurityPolicy'
+import { BrowserPageResource } from './runtime/BrowserPageResource'
 import { SemanticBrowserDriver } from './SemanticBrowserDriver'
 
 export interface BrowserPage extends BrowserSecurityPage {
@@ -101,24 +101,12 @@ interface BrowserPageSessionOptions {
   state: BrowserSessionState
 }
 
-export class BrowserPageSession {
-  manualTaskId?: string
-  manualClaim?: { conversationId: string, owner: BrowserPageOwner }
-
-  get owner() {
-    return this.state.owner ?? this.manualClaim?.owner
-  }
-
-  get conversationId() {
-    return this.manualClaim?.conversationId ?? this.state.conversationId
-  }
-
+export class BrowserPageSession extends BrowserPageResource<BrowserSessionState> {
   runtimeState(): DesktopBrowserState {
     const state = snapshot(this.state)
     return this.manualClaim ? { ...state, ...this.manualClaim } : state
   }
 
-  readonly tabId: string
   readonly pendingRequests = new Set<Promise<void>>()
   readonly networkAuthorization = new BrowserNetworkAuthorization()
   readonly interactions: BrowserPageInteractions
@@ -126,7 +114,6 @@ export class BrowserPageSession {
   #provisional?: { sequence: number, url: string, previousUrl: string, download?: string[] }
   readonly diagnostics = new BrowserPageDiagnostics()
   dialogs?: BrowserPageDialogs
-  actionTail = Promise.resolve()
   activeNavigationSequence: number | null = null
   agentActionDepth = 0
   readonly descriptor: DesktopBrowserGuestDescriptor
@@ -139,8 +126,6 @@ export class BrowserPageSession {
   #cleanupResult: Promise<void> | null = null
   readonly #destroyedPages = new WeakSet<BrowserPage>()
   #backgroundThrottling = true
-  documentVersion = 0
-  locationRevision = 0
   elementPicker: BrowserElementPicker | null = null
   #pickRequest: string | null = null
   readonly passwordGrant = new BrowserPasswordGrant()
@@ -154,15 +139,13 @@ export class BrowserPageSession {
   feedback: BrowserPageFeedback | null = null
   semanticDriver: SemanticBrowserDriver | null = null
   shouldClearBootstrapHistory = true
-  readonly state: BrowserSessionState
   stoppedNavigationSequence: number | null = null
   readonly #options: BrowserPageSessionOptions
 
   constructor(options: BrowserPageSessionOptions) {
+    super(options.state)
     this.#options = options
-    this.state = options.state
     this.interactions = new BrowserPageInteractions(this.state, options.interactions ?? {}, () => this.publish())
-    this.tabId = this.state.owner?.tabId ?? `t${randomUUID().replaceAll('-', '').slice(0, 12)}`
     this.descriptor = options.descriptor
   }
 
@@ -258,8 +241,12 @@ export class BrowserPageSession {
   async setZoomFactor(factor: number | null): Promise<DesktopBrowserState> {
     this.#options.operations.assertCanMutate()
     const page = this.requirePage()
+    const zoom = browserZoomFactorSchema.parse(factor ?? this.#options.getDefaultZoomFactor())
+    this.markActive()
     this.cancelElementPick()
-    page.setZoomFactor(browserZoomFactorSchema.parse(factor ?? this.#options.getDefaultZoomFactor()))
+    this.cancelPasswordRequest()
+    void this.feedback?.clear('cursor')
+    page.setZoomFactor(zoom)
     this.state.zoomFactor = page.getZoomFactor()
     this.semanticDriver?.invalidateDocument()
     this.publish()
@@ -359,8 +346,9 @@ export class BrowserPageSession {
         throw new BrowserHostError('BROWSER_PAGE_FAILED', 'Could not confirm a clean browser frame')
     })
     this.elementPicker = new BrowserElementPicker(this.#connection, () => page.getZoomFactor(), this.feedback)
-    this.#listen(page.debugger, 'message', (_event: unknown, method: string, params: Record<string, unknown>) => {
-      this.elementPicker?.handleDebuggerMessage(method, params)
+    this.#listen(page.debugger, 'message', (_event: unknown, method: string, params: Record<string, unknown>, childSessionId?: string) => {
+      if (!childSessionId)
+        this.elementPicker?.handleDebuggerMessage(method, params)
     })
     this.#activity = new BrowserPageActivity({
       connection: this.#connection,
@@ -518,9 +506,9 @@ export class BrowserPageSession {
       void this.updateActivity().catch(this.#options.onActivityError)
     })
     this.#listen(page, 'zoom-changed', (_event: unknown, direction: 'in' | 'out') => {
-      if (this.agentActionDepth > 0)
+      if (!inputReady)
         return
-      this.#onHumanInput()
+      // A native wheel zoom can invalidate a pointer target even midway through an agent action.
       void this.setZoomFactor(stepBrowserZoom(page.getZoomFactor(), direction)).catch(() => {})
     })
     this.#listen(
@@ -534,9 +522,12 @@ export class BrowserPageSession {
           this.markActive()
           return
         }
-        if (this.#connection?.sendingKeyInput)
+        if (this.#connection?.sendingKeyInput || (input.type !== 'keyDown' && input.type !== 'rawKeyDown'))
           return
-        if (this.state.visible && this.#options.onPageShortcut && (input.type === 'keyDown' || input.type === 'rawKeyDown')) {
+        // Wait for the chord before deciding whether this is page input or just zoom.
+        if (input.key === 'Control' || input.key === 'Meta' || input.key === 'Shift')
+          return this.markActive()
+        if (this.state.visible && this.#options.onPageShortcut) {
           const command = browserPageCommand(input.key, input, this.pageFind.active)
           if (command) {
             event.preventDefault()
@@ -547,18 +538,16 @@ export class BrowserPageSession {
             return
           }
         }
-        if ((input.type === 'keyDown' || input.type === 'rawKeyDown') && (input.control || input.meta) && !input.alt && ['+', '=', '-', '0'].includes(input.key)) {
+        if ((input.control || input.meta) && !(input.control && input.meta) && !input.alt && !input.isComposing
+          && ['+', '=', '-', '0'].includes(input.key)) {
           event.preventDefault()
-          this.#onHumanInput()
           const factor = input.key === '0' ? null : stepBrowserZoom(page.getZoomFactor(), input.key === '-' ? 'out' : 'in')
           void this.setZoomFactor(factor).catch(() => {})
           return
         }
-        if (input.type === 'keyDown' || input.type === 'rawKeyDown') {
-          this.#onHumanInput()
-          if (!input.isAutoRepeat && (input.key === 'Enter' || input.key === ' '))
-            this.interactions.activate()
-        }
+        this.#onHumanInput()
+        if (!input.isAutoRepeat && (input.key === 'Enter' || input.key === ' '))
+          this.interactions.activate()
       },
     )
     this.#listen(
@@ -576,7 +565,8 @@ export class BrowserPageSession {
           return
         if (input.type === 'mouseMove')
           return this.markActive()
-        if (input.type === 'mouseWheel' && (this.state.workState === 'working' || this.state.controller === 'agent')) {
+        if (input.type === 'mouseWheel' && (this.state.workState === 'working' || this.state.controller === 'agent'
+          || input.modifiers?.includes('control') || input.modifiers?.includes('ctrl'))) {
           this.markActive()
           if (!this.state.passwordRequest)
             this.semanticDriver?.invalidateDocument()
@@ -680,6 +670,8 @@ export class BrowserPageSession {
     }
     this.#listen(page, 'did-navigate', (event, url: string) => {
       if (normalizeBrowserUrl(url)) {
+        this.locationRevision += 1
+        this.hasFormDraft = false
         if (URL.parse(url)?.origin !== URL.parse(this.state.url)?.origin)
           this.passwordGrant.revoke()
         this.#provisional = undefined
@@ -873,6 +865,7 @@ export class BrowserPageSession {
         : 'BROWSER_PAGE_FAILED',
       message: reason.message,
     }
+    const pendingUrl = this.state.pendingUrl
     let resolve!: () => void
     const destroyed = new Promise<void>((resolveDestroyed) => {
       resolve = resolveDestroyed
@@ -917,8 +910,8 @@ export class BrowserPageSession {
           this.state.error = { ...error }
           this.state.pageId = this.#options.createId()
           this.state.status = 'error'
-          this.state.title = ''
-          this.state.url = 'about:blank'
+          if (this.state.url === 'about:blank' && pendingUrl)
+            this.state.url = pendingUrl
           this.publish()
           this.#options.onGuestChanged('detached')
         }
@@ -996,9 +989,13 @@ export class BrowserPageSession {
     this.#securityListeners = []
   }
 
+  get attached(): boolean {
+    return !!this.page && !this.page.isDestroyed() && !!this.#connection && !this.#connection.disposed
+  }
+
   requirePage(): BrowserPage {
     const page = this.page
-    if (!page || page.isDestroyed() || this.#connection?.disposed) {
+    if (!page || !this.attached) {
       throw new BrowserHostError(
         'BROWSER_PAGE_FAILED',
         'Browser guest is not attached',

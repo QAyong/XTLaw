@@ -11,6 +11,7 @@ import { DEFAULT_RUNTIME_PREFERENCES } from '../../../../shared/runtime/runtimeP
 import { DEFAULT_THEME_PREFERENCE } from '../../../../shared/theme/themePreferences'
 import { DEFAULT_TYPOGRAPHY } from '../../../../shared/typography/typographyPreferences'
 import { DEFAULT_DESKTOP_CHAT_PREFERENCES, DESKTOP_CHAT_OUTLINE_POSITIONS, DESKTOP_CHAT_READING_WIDTHS } from '../../../shared/desktopApi'
+import { lexoraConfigPatchSchema } from '../../../shared/desktopApiSchemas'
 import { LexoraConfigStore } from '../LexoraConfigStore'
 
 async function createConfigStore(content?: string) {
@@ -28,6 +29,22 @@ async function createConfigStore(content?: string) {
 }
 
 describe('lexoraConfigStore', () => {
+  it('stores only the preferred browser source and preserves it across unrelated patches', async () => {
+    const content = '[browser]\nlink_opening="system"\nfuture=true\n'
+    const { store, configPath } = await createConfigStore(content)
+    expect((await store.read()).browser.preferredSource).toBe('builtin')
+    expect(await readFile(configPath, 'utf8')).toBe(content)
+    for (const preferredSource of ['chromium', 'firefox', 'builtin']) {
+      await store.update(lexoraConfigPatchSchema.parse({ browser: { preferredSource } }))
+      await store.update(lexoraConfigPatchSchema.parse({ browser: { defaultZoomFactor: 1.25 } }))
+      const reopened = await new LexoraConfigStore({ configPath }).read()
+      expect(reopened.browser).toMatchObject({ preferredSource, defaultZoomFactor: 1.25, linkOpening: 'system' })
+      expect(parse(await readFile(configPath, 'utf8'))).toMatchObject({ browser: { preferred_source: preferredSource, future: true } })
+    }
+    expect(lexoraConfigPatchSchema.safeParse({ browser: { preferredSource: { source: 'firefox', instanceId: 'private' } } }).success).toBe(false)
+    expect(lexoraConfigPatchSchema.safeParse({ browser: { preferredSource: 'chromium', referenceId: 'private' } }).success).toBe(false)
+  })
+
   it('defaults Chinese input triggers on and preserves an explicit opt-out across updates and restarts', async () => {
     expect(DEFAULT_DESKTOP_CHAT_PREFERENCES.deepSearch).toBe(false)
     expect(DEFAULT_DESKTOP_CHAT_PREFERENCES.chineseInputTriggers).toBe(true)

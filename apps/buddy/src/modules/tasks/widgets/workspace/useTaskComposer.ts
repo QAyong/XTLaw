@@ -30,6 +30,7 @@ export function useTaskComposer(props: Readonly<TaskComposerHostProps>) {
       restoreHistoryInput: composer.restoreHistoryInput,
       readResourceText: composer.readResourceText,
       selectSource: composer.selectSource,
+      selectSources: composer.selectSources,
       isRunning: !isFollowup && Boolean(execution.inputExecution.value || execution.activeRun.value || execution.stoppingRunId.value),
       isStopping: !isFollowup && Boolean(execution.stoppingRunId.value || execution.inputExecution.value?.stopping),
       isSelectingFiles: composer.isSelectingFiles.value,

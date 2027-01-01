@@ -2,7 +2,7 @@ import type { ExtensionApi, ExtensionStatus, ExtensionWorkbenchEvent, ExtensionW
 import type { JsonValue } from '@buddy-shared/workbench/workbenchState'
 import type { Ref } from 'vue'
 import type { ExtensionUiContributions, ExtensionViews } from '@/modules/extensions'
-import type { SelectionReferenceRequest, SelectionReferenceResult, WorkbenchSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
+import type { SelectionReferenceRequest, SelectionReferenceResult, SelectionReferenceResultContext, WorkbenchSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 import type { ViewRendererRegistry } from '@/workbench/browser/ViewRendererRegistry'
 import type { ViewLocation } from '@/workbench/common/workbench'
 import type { WorkbenchController } from '@/workbench/services/WorkbenchController'
@@ -17,7 +17,7 @@ import { parseWorkbenchUiSelection, workbenchUiSelectionKey, workbenchUiTargetCa
 import { nextTick, onScopeDispose, watch } from 'vue'
 import { DesktopExtensionView } from '@/modules/extensions/ui'
 
-export function useExtensionContributions(options: { controller: WorkbenchController, renderers: ViewRendererRegistry, persistence: WorkbenchPersistence, installed: Readonly<Ref<ExtensionStatus[]>>, api: ExtensionApi, views: ExtensionViews, ui: ExtensionUiContributions, ready: () => boolean, selectionReferences?: WorkbenchSelectionReferences, onQuoteResult?: (result: SelectionReferenceResult, targetLabel: string) => void, receiveReference?: (event: Extract<ExtensionWorkbenchEvent, { kind: 'reference' | 'reference-capture' | 'reference-commit' | 'reference-release' }>, signal: AbortSignal) => Promise<boolean | Exclude<ExtensionWorkbenchResult, string>> }) {
+export function useExtensionContributions(options: { controller: WorkbenchController, renderers: ViewRendererRegistry, persistence: WorkbenchPersistence, installed: Readonly<Ref<ExtensionStatus[]>>, api: ExtensionApi, views: ExtensionViews, ui: ExtensionUiContributions, ready: () => boolean, selectionReferences?: WorkbenchSelectionReferences, onQuoteResult?: (result: SelectionReferenceResult, context?: SelectionReferenceResultContext) => void, receiveReference?: (event: Extract<ExtensionWorkbenchEvent, { kind: 'reference' | 'reference-capture' | 'reference-commit' | 'reference-release' }>, signal: AbortSignal) => Promise<boolean | Exclude<ExtensionWorkbenchResult, string>> }) {
   const { controller, renderers, persistence, installed, api, views, ui } = options
   onScopeDispose(renderers.register('extensions.view', DesktopExtensionView))
   const owners = new Map<string, { revision: string, dispose: () => void }>()
@@ -151,7 +151,7 @@ export function useExtensionContributions(options: { controller: WorkbenchContro
   async function handle(event: RequestEvent, signal: AbortSignal) {
     let result: ExtensionWorkbenchResult = null
     let replyData: JsonValue | undefined
-    let quoteTargetLabel: string | undefined
+    let quoteResultContext: SelectionReferenceResultContext | undefined
     try {
       if (signal.aborted)
         return
@@ -278,7 +278,7 @@ export function useExtensionContributions(options: { controller: WorkbenchContro
           if (!surface?.visible || !surface.ready || !references)
             return
           if (event.kind === 'quote-add')
-            quoteTargetLabel = ''
+            quoteResultContext = {}
           for (const [captureId, capture] of quoteCaptures) {
             if (capture.expires < Date.now())
               quoteCaptures.delete(captureId)
@@ -301,7 +301,7 @@ export function useExtensionContributions(options: { controller: WorkbenchContro
             if (!capture || capture.request.viewId !== view.id || capture.generation !== event.generation || capture.token !== event.token)
               return
             quoteCaptures.delete(event.captureId)
-            quoteTargetLabel = capture.request.targets.find(target => target.id === event.targetId)?.label ?? ''
+            quoteResultContext = { target: capture.request.targets.find(target => target.id === event.targetId), isSplit: capture.request.isSplit }
             replyData = references.add(capture.request, event.targetId)
           }
           result = view.id
@@ -329,8 +329,8 @@ export function useExtensionContributions(options: { controller: WorkbenchContro
       requests.delete(event.requestId)
       if (!signal.aborted) {
         api.replyWorkbench(event.requestId, result, replyData)
-        if (quoteTargetLabel !== undefined)
-          options.onQuoteResult?.(replyData === 'added' || replyData === 'duplicate' || replyData === 'limit' ? replyData : 'unavailable', quoteTargetLabel)
+        if (quoteResultContext !== undefined)
+          options.onQuoteResult?.(replyData === 'added' || replyData === 'duplicate' || replyData === 'limit' ? replyData : 'unavailable', quoteResultContext)
       }
     }
   }

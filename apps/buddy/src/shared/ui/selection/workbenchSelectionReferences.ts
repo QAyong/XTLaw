@@ -27,13 +27,24 @@ export type SelectionReferenceResult = 'added' | 'duplicate' | 'limit' | 'unavai
 
 export type SelectionReferenceNavigate = (action: () => Promise<boolean>, current: () => boolean) => Promise<boolean>
 
-export function showSelectionReferenceResult(message: Pick<MessageApi, 'success' | 'info' | 'warning'>, t: BuddyTranslate, result: SelectionReferenceResult, targetLabel = '') {
-  if (result === 'added')
-    message.success(t('desktop.chat.quoteAddedToTarget', { title: targetLabel }))
-  else if (result === 'duplicate')
+export type SelectionReferenceResultTarget = Pick<SelectionReferenceTarget, 'label' | 'pane'>
+export interface SelectionReferenceResultContext {
+  target?: SelectionReferenceResultTarget
+  isSplit?: boolean
+}
+
+export function showSelectionReferenceResult(message: Pick<MessageApi, 'success' | 'info' | 'warning'>, t: BuddyTranslate, result: SelectionReferenceResult, context: SelectionReferenceResultContext = {}) {
+  if (result === 'added') {
+    const target = context.target
+    const title = context.isSplit ? target?.label : (target?.pane?.title ?? target?.label)
+    message.success(t('desktop.chat.quoteAddedToTarget', { title: title ?? '' }))
+  }
+  else if (result === 'duplicate') {
     message.info(t('desktop.chat.quoteDuplicate'))
-  else
+  }
+  else {
     message.warning(t(result === 'limit' ? 'desktop.chat.quoteLimit' : 'desktop.chat.quoteTargetChanged'))
+  }
 }
 
 export interface SelectionReferenceLocateRequest {

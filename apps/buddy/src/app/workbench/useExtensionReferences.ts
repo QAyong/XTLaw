@@ -4,7 +4,7 @@ import type { Ref } from 'vue'
 import type { TaskWorkspacePool } from './TaskWorkspacePool'
 import type { ExtensionViews } from '@/modules/extensions'
 import type { ReferenceTargetChoice } from '@/shared/ui/selection/useReferenceTargetPicker'
-import type { SelectionReferenceNavigate, SelectionReferenceRequest, WorkbenchSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
+import type { SelectionReferenceNavigate, SelectionReferenceRequest, SelectionReferenceResultTarget, WorkbenchSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 import type { WorkbenchController } from '@/workbench/services/WorkbenchController'
 import type { WorkbenchPersistence } from '@/workbench/services/WorkbenchPersistence'
 import { isBuddyViewQuote } from '@buddy-shared/conversation/buddyUserContent'
@@ -26,7 +26,7 @@ export function useExtensionReferences(options: {
   prepareNewTaskInput: (sourceViewId: string, prepare: (viewId: string) => Promise<boolean>, signal: AbortSignal) => Promise<boolean>
   showTarget: (viewId: string) => Promise<void>
   showPage: (extensionId: string, navigate: SelectionReferenceNavigate) => Promise<boolean>
-  notifySuccess: (result: { kind: 'view', title: string } | { kind: 'new-task' | 'clipboard' }) => void
+  notifySuccess: (result: { kind: 'view', target: SelectionReferenceResultTarget, isSplit: boolean } | { kind: 'new-task' | 'clipboard' }) => void
 }) {
   const { references, controller, views, api } = options
   const pending = new Set<string>()
@@ -241,7 +241,7 @@ export function useExtensionReferences(options: {
           if (accepted) {
             await options.showTarget(choice.id)
             const target = scope.targets.find(target => target.id === choice.id)!
-            options.notifySuccess({ kind: 'view', title: target.pane?.title ?? target.label })
+            options.notifySuccess({ kind: 'view', target, isSplit: scope.isSplit })
           }
           return accepted
         }

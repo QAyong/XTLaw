@@ -30,7 +30,7 @@ import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import DesktopFileLoading from '@/shared/ui/loading/DesktopFileLoading.vue'
 import ResourceSelectionQuoteMenu from '@/shared/ui/selection/ResourceSelectionQuoteMenu.vue'
 import { useResourceQuoteReveal } from '@/shared/ui/selection/useResourceQuoteReveal'
-import { useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
+import { showSelectionReferenceResult, useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { useWorkbench } from '@/workbench/browser/workbenchContext'
 
 import { fileImageResolver } from '../model/documentImageResolver'
@@ -349,9 +349,8 @@ function quoteAnnotation(scope: AnnotatedImageQuote['scope'], targetId: string) 
       })
       if (suppressQuoteResult || generation !== annotationGeneration)
         return
-      const title = target.pane?.title ?? target.label
       if (result === 'added')
-        message.success(t('desktop.chat.quoteAddedToTarget', { title }))
+        showSelectionReferenceResult(message, t, 'added', { target, isSplit: scope.isSplit })
       else if (result === 'stale')
         message.warning(t('desktop.chat.quoteTargetChanged'))
       else

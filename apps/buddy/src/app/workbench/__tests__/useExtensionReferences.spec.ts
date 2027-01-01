@@ -100,7 +100,7 @@ it.each(['reference', 'reference-commit'] as const)('waits for %s draft persiste
   saving.resolve(true)
   expect(await receiving).toBe(true)
   expect(f.showTarget).toHaveBeenCalledOnce()
-  expect(f.notifySuccess).toHaveBeenCalledExactlyOnceWith({ kind: 'view', title: 'Task' })
+  expect(f.notifySuccess).toHaveBeenCalledExactlyOnceWith({ kind: 'view', isSplit: false, target: expect.objectContaining({ label: '分屏 1 · Task', pane: { index: 1, title: 'Task' } }) })
 })
 
 it('keeps the source page and recoverable draft on a persistence failure', async () => {

@@ -3,7 +3,8 @@ import type { SelectionReferenceSource, SelectionReferenceTarget } from '../work
 import { buddyUserContentToText, createBuddyUserContent } from '@buddy-shared/conversation/buddyUserContent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
-import { WorkbenchSelectionReferences } from '../workbenchSelectionReferences'
+import { translateBuddy } from '@/i18n/buddyI18n'
+import { showSelectionReferenceResult, WorkbenchSelectionReferences } from '../workbenchSelectionReferences'
 
 const quote: BuddyFileQuote = { id: 'q', text: 'selected snapshot', source: { kind: 'file', title: 'notes.md', file: { spaceId: 's', directoryId: 'd', revision: 1, path: 'notes.md' }, format: 'markdown' }, textOffset: 3 }
 function fixture() {
@@ -243,4 +244,34 @@ it('resumes scope cancellation after an authorized page navigation completes', a
   expect(await pending).toBe(false)
   waiting.resolve(true)
   host.dispose()
+})
+
+describe('selection reference result feedback', () => {
+  const t = (key: Parameters<typeof translateBuddy>[1], params?: Record<string, string | number>) => translateBuddy('zh-CN', key, params)
+
+  it('uses only the task title when unsplit and the pane label when split', () => {
+    const message = { success: vi.fn(), info: vi.fn(), warning: vi.fn() }
+    const target = { label: '分屏 1 · 修复登录问题', pane: { index: 1, title: '修复登录问题' } }
+
+    showSelectionReferenceResult(message, t, 'added', { target, isSplit: false })
+    expect(message.success).toHaveBeenLastCalledWith('已引用到「修复登录问题」')
+
+    showSelectionReferenceResult(message, t, 'added', { target, isSplit: true })
+    expect(message.success).toHaveBeenLastCalledWith('已引用到「分屏 1 · 修复登录问题」')
+  })
+
+  it('falls back to the label when pane info is absent and keeps non-added messages unchanged', () => {
+    const message = { success: vi.fn(), info: vi.fn(), warning: vi.fn() }
+    const target = { label: '自定义目标' }
+
+    showSelectionReferenceResult(message, t, 'added', { target, isSplit: false })
+    expect(message.success).toHaveBeenLastCalledWith('已引用到「自定义目标」')
+
+    showSelectionReferenceResult(message, t, 'duplicate', { target, isSplit: false })
+    showSelectionReferenceResult(message, t, 'limit', { target, isSplit: true })
+    showSelectionReferenceResult(message, t, 'unavailable')
+    expect(message.success).toHaveBeenCalledTimes(1)
+    expect(message.info).toHaveBeenCalledWith('这段内容已在当前输入中引用')
+    expect(message.warning).toHaveBeenCalledTimes(2)
+  })
 })

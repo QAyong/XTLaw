@@ -137,7 +137,7 @@ function select(targetId: string | number) {
     return
   const result = props.deliver?.(request, targetId) ?? references.add(request, targetId)
   if (result !== 'added' || (props.notifyAdded?.(targetId) ?? true))
-    showSelectionReferenceResult(message, t, result, request.targets.find(target => target.id === targetId)?.label ?? '')
+    showSelectionReferenceResult(message, t, result, { target: request.targets.find(target => target.id === targetId), isSplit: request.isSplit })
   if (result === 'added' || result === 'duplicate')
     emit('accepted', targetId)
 }
@@ -167,7 +167,7 @@ function captureMonaco(quote: BuddyResourceQuote): MonacoResourceQuoteMenu | nul
           message.warning(t('desktop.chat.quoteTargetChanged'))
           return
         }
-        showSelectionReferenceResult(message, t, references.add(request, target.id), target.label)
+        showSelectionReferenceResult(message, t, references.add(request, target.id), { target, isSplit: request.isSplit })
       },
     })),
   }

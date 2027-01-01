@@ -36,7 +36,7 @@ const cleanups: (() => void)[] = []
 afterEach(() => {
   cleanups.splice(0).forEach(cleanup => cleanup())
 })
-async function mount(kind: 'menu' | 'strip', removable = true, multiple = false, writeClipboardText?: (text: string) => Promise<void>, viewId = 'file') {
+async function mount(kind: 'menu' | 'strip', removable = true, multiple = false, writeClipboardText?: (text: string) => Promise<void>, viewId = 'file', split = multiple) {
   const root = document.createElement('div')
   document.body.append(root)
   let menu!: InstanceType<typeof ResourceSelectionQuoteMenu>
@@ -45,7 +45,7 @@ async function mount(kind: 'menu' | 'strip', removable = true, multiple = false,
   const locate = vi.fn<(quote: BuddyResourceQuote) => Promise<boolean>>(async () => false)
   const remove = vi.fn()
   const extraContent = shallowRef(createBuddyUserContent('Other input'))
-  const host = new WorkbenchSelectionReferences({ targets: () => [...(multiple ? [{ id: 'b', label: 'Pane 2 · Task B', identity: 'b:draft:epoch', scope: 'task:b', read: () => extraContent.value, write: (value: typeof extraContent.value) => extraContent.value = value }] : []), { id: 'a', label: 'Pane 1 · Task A', identity: 'a:draft:epoch', scope: 'task:a', read: () => content.value, write: value => content.value = value }] })
+  const host = new WorkbenchSelectionReferences({ isSplit: () => split, targets: () => [...(multiple ? [{ id: 'b', label: 'Pane 2 · Task B', pane: { index: 2, title: 'Task B' }, identity: 'b:draft:epoch', scope: 'task:b', read: () => extraContent.value, write: (value: typeof extraContent.value) => extraContent.value = value }] : []), { id: 'a', label: 'Pane 1 · Task A', pane: { index: 1, title: 'Task A' }, identity: 'a:draft:epoch', scope: 'task:a', read: () => content.value, write: value => content.value = value }] })
   host.registerProvider('test', { captureSource: () => ({ identity: 'file:one', owner: 'task:a' }), resolveLocate: quote => () => locate(quote) })
   const app = createApp(defineComponent({ setup() {
     provide(workbenchSelectionReferencesKey, host)
@@ -69,12 +69,32 @@ async function mount(kind: 'menu' | 'strip', removable = true, multiple = false,
 
 describe('resource reference UI', () => {
   it('adds the selected snapshot through the current-conversation action', async () => {
+    feedback.success.mockClear()
     const f = await mount('menu')
     f.menu.open(quote, 10, 20)
     await nextTick()
     f.root.querySelector('button')!.click()
     await nextTick()
     expect(f.content.value.resourceQuotes).toEqual([quote])
+    expect(feedback.success).toHaveBeenCalledWith('已引用到「Task A」')
+  })
+
+  it('only includes pane labels in success feedback when actually split', async () => {
+    feedback.success.mockClear()
+    const unsplit = await mount('menu', true, false, undefined, 'file', false)
+    unsplit.menu.open(quote, 10, 20)
+    await nextTick()
+    unsplit.root.querySelector('button')!.click()
+    await nextTick()
+    expect(feedback.success).toHaveBeenLastCalledWith('已引用到「Task A」')
+    expect(feedback.success.mock.lastCall?.[0]).not.toContain('Pane')
+
+    const splitSingleTarget = await mount('menu', true, false, undefined, 'file', true)
+    splitSingleTarget.menu.open(quote, 10, 20)
+    await nextTick()
+    splitSingleTarget.root.querySelector('button')!.click()
+    await nextTick()
+    expect(feedback.success).toHaveBeenLastCalledWith('已引用到「Pane 1 · Task A」')
   })
 
   it('keeps the compact options during close and shows the empty state on a new request', async () => {
@@ -133,6 +153,7 @@ describe('resource reference UI', () => {
   })
 
   it('adds a Monaco quote directly without displaying the dropdown', async () => {
+    feedback.success.mockClear()
     const f = await mount('menu')
     const native = f.menu.captureMonaco(quote)!
     expect(native.actions).toHaveLength(1)
@@ -140,6 +161,7 @@ describe('resource reference UI', () => {
     await nextTick()
     expect(f.content.value.resourceQuotes).toEqual([quote])
     expect(f.root.querySelector('[role="menu"]')).toBeNull()
+    expect(feedback.success).toHaveBeenCalledWith('已引用到「Task A」')
   })
 
   it('keeps split-pane destination choices in the preview menu', async () => {

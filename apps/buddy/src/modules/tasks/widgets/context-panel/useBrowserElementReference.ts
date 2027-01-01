@@ -2,7 +2,7 @@ import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/sha
 import type { BrowserElementPickAnchor } from '@buddy-shared/browser/browserSelection'
 import type { BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
 import type { Ref } from 'vue'
-import type { SelectionReferenceRequest } from '@/shared/ui/selection/workbenchSelectionReferences'
+import type { SelectionReferenceRequest, SelectionReferenceResultContext } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { useEventListener } from '@vueuse/core'
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { getDirectSelectionReferenceTarget, useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
@@ -25,7 +25,7 @@ export function useBrowserElementReference(options: {
   state: Readonly<Ref<DesktopBrowserState | null>>
   viewId: Readonly<Ref<string>>
   visible: Readonly<Ref<boolean>>
-  feedback: (result: BrowserElementReferenceFeedback, title?: string) => void
+  feedback: (result: BrowserElementReferenceFeedback, context?: SelectionReferenceResultContext) => void
   choose: (request: SelectionReferenceRequest, anchor: BrowserElementPickAnchor) => void
 }) {
   const references = useSelectionReferences()
@@ -78,7 +78,7 @@ export function useBrowserElementReference(options: {
       const target = getDirectSelectionReferenceTarget(request)
       if (target) {
         const added = references!.add(request, target.id)
-        options.feedback(added === 'unavailable' ? 'target-changed' : added, target.label)
+        options.feedback(added === 'unavailable' ? 'target-changed' : added, { target, isSplit: request.isSplit })
       }
       else {
         options.choose(request, result.anchor)

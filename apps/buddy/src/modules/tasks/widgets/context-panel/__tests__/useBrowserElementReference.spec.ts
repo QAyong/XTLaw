@@ -14,9 +14,9 @@ afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()))
 function fixture(multiple = false, owner: string | null = 'task:a', split = multiple) {
   const body = shallowRef(createBuddyUserContent('Original'))
   const write = vi.fn(value => body.value = value)
-  const targets: SelectionReferenceTarget[] = [{ id: 'a', identity: 'draft:a:branch:0', scope: 'task:a', label: 'A', read: () => body.value, write }]
+  const targets: SelectionReferenceTarget[] = [{ id: 'a', identity: 'draft:a:branch:0', scope: 'task:a', label: 'A', pane: { index: 1, title: 'Task A' }, read: () => body.value, write }]
   if (multiple)
-    targets.push({ ...targets[0]!, id: 'b', identity: 'draft:b:branch:0', scope: 'task:b', label: 'B' })
+    targets.push({ ...targets[0]!, id: 'b', identity: 'draft:b:branch:0', scope: 'task:b', label: 'B', pane: { index: 2, title: 'Task B' } })
   let sourceIdentity = 'page:1'
   const references = new WorkbenchSelectionReferences({ targets: () => targets, isSplit: () => split })
   references.registerProvider('test', { captureSource: () => ({ identity: sourceIdentity, owner }) })
@@ -51,7 +51,7 @@ describe('browser element reference routing lifecycle', () => {
     expect(buddyUserContentToText(f.body.value)).toBe('Typed during picking')
     expect(f.body.value.body[0]!.content.at(-1)).toMatchObject({ type: 'quote_ref', quoteKind: 'resource', quoteId: f.body.value.resourceQuotes![0]!.id })
     expect(f.body.value.resourceQuotes?.[0]).toMatchObject({ source: browserQuote.source, text: browserQuote.text, element: browserQuote.element })
-    expect(f.feedback).toHaveBeenCalledWith('added', 'A')
+    expect(f.feedback).toHaveBeenCalledWith('added', { target: { id: 'a', identity: 'draft:a:branch:0', label: 'A', pane: { index: 1, title: 'Task A' } }, isSplit: false })
     expect(f.body.value.resourceQuotes?.[0]).not.toHaveProperty('anchor')
   })
   it.each(['target', 'source'])('rejects a changed %s and never silently reroutes', async (change) => {
@@ -63,7 +63,7 @@ describe('browser element reference routing lifecycle', () => {
     f.resolve()
     await pending
     expect(f.write).not.toHaveBeenCalled()
-    expect(f.feedback).toHaveBeenCalledWith('target-changed', ...(change === 'target' ? ['A'] : []))
+    expect(f.feedback).toHaveBeenCalledWith('target-changed', ...(change === 'target' ? [{ target: { id: 'a', identity: 'draft:a:branch:0', label: 'A', pane: { index: 1, title: 'Task A' } }, isSplit: false }] : []))
   })
   it('reports missing conversation targets before starting native element picking', async () => {
     const f = fixture()

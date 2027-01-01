@@ -3,11 +3,14 @@ import type { ExtensionApi, ExtensionStatus, ExtensionWorkbenchEvent } from '@bu
 import type { ExtensionViews } from '@/modules/extensions'
 import type { ViewCloseDecision } from '@/workbench/services/WorkbenchController'
 import type { WorkbenchPersistence } from '@/workbench/services/WorkbenchPersistence'
+import { createBuddyUserContent } from '@buddy-shared/conversation/buddyUserContent'
 import { extensionManifestSchema } from '@buddy-shared/extensions/extensionManifest'
 import { deferred } from '@buddy-tests/deferred'
 import { afterEach, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, shallowRef } from 'vue'
+import { translateBuddy } from '@/i18n/buddyI18n'
 import { useExtensionUiContributions } from '@/modules/extensions'
+import { showSelectionReferenceResult, WorkbenchSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 import { ViewRendererRegistry } from '@/workbench/browser/ViewRendererRegistry'
 import { ContributionRegistry } from '@/workbench/services/ContributionRegistry'
 import { restoreWorkbenchLayout, WorkbenchController } from '@/workbench/services/WorkbenchController'
@@ -15,7 +18,7 @@ import { useExtensionContributions } from '../useExtensionContributions'
 
 const scopes: ReturnType<typeof effectScope>[] = []
 afterEach(() => scopes.splice(0).forEach(scope => scope.stop()))
-function setup() {
+function setup(referenceOptions?: { selectionReferences?: WorkbenchSelectionReferences, onQuoteResult?: Parameters<typeof useExtensionContributions>[0]['onQuoteResult'] }) {
   const status: ExtensionStatus = { manifest: extensionManifestSchema.parse({ schemaVersion: 1, id: 'tests.music', name: 'Music', version: '1.0.0', apiVersion: 2, engines: { lexora: '*' }, contributes: { views: [{ id: 'tests.music.player', title: 'Player', entry: 'player.js', resource: 'none' }], placements: [{ id: 'tests.music.dock', kind: 'view', view: 'tests.music.player', location: 'workbench.top' }] } }), revision: 'first', enabled: true, compatible: true, development: false, pending: null, state: 'active', generation: crypto.randomUUID(), error: null, activationMs: null, logs: [] }
   const installed = shallowRef([status])
   const ready = shallowRef(false)
@@ -39,7 +42,7 @@ function setup() {
   const scope = effectScope()
   scopes.push(scope)
   const contributions = scope.run(() => useExtensionUiContributions(installed, controller.configuration))!
-  scope.run(() => useExtensionContributions({ controller, renderers: new ViewRendererRegistry(), persistence, installed, api: api as ExtensionApi, views, ui: contributions, ready: () => ready.value }))!
+  scope.run(() => useExtensionContributions({ controller, renderers: new ViewRendererRegistry(), persistence, installed, api: api as ExtensionApi, views, ui: contributions, ready: () => ready.value, selectionReferences: referenceOptions?.selectionReferences, onQuoteResult: referenceOptions?.onQuoteResult }))!
   const show = (): Extract<ExtensionWorkbenchEvent, { kind: 'placement' }> => ({ kind: 'placement', requestId: crypto.randomUUID(), extensionId: status.manifest.id, generation: status.generation!, placementId: 'tests.music.dock', visible: true })
   return { setBeforeClose: (value: () => Promise<ViewCloseDecision>) => {
     beforeClose = value
@@ -463,4 +466,36 @@ it('persists document metadata only for its bound view and restores it independe
   send('季度计划.docx', false)
   await settle()
   expect(f.controller.layout.views[viewId]?.state.documentInfo).toEqual({ title: '季度计划.docx', dirty: false })
+})
+
+it.each([false, true])('routes document quote-add result context with isSplit=%s through the shared toast formatter', async (split) => {
+  const feedback = { success: vi.fn(), info: vi.fn(), warning: vi.fn() }
+  const onQuoteResult = vi.fn((result, context) => showSelectionReferenceResult(feedback, (key, params) => translateBuddy('zh-CN', key, params), result, context))
+  const write = vi.fn()
+  const selectionReferences = new WorkbenchSelectionReferences({
+    isSplit: () => split,
+    targets: () => [{ id: 'task-a', identity: 'identity-a', scope: 'task:a', label: '分屏 1 · 任务A', pane: { index: 1, title: '任务A' }, read: () => createBuddyUserContent(''), write }],
+  })
+  const f = setup({ selectionReferences, onQuoteResult })
+  f.controller.registry.register('ext-quote-test', scope => scope.view({ id: 'ext.quote.test', renderer: 'extensions.view', label: 'Ext', locations: ['context'], multiple: true, supports: resource => resource.scheme === 'extension' }))
+  const file = { spaceId: 'space', directoryId: 'directory', revision: 1, path: 'notes.md' }
+  const viewId = (await f.controller.open({ scheme: 'extension', id: 'ext-doc', data: { extensionId: f.status.manifest.id, viewType: 'tests.music.player', fileTarget: file } }, 'notes.md', { location: 'context' }))!
+  const generation = 'quote-generation'
+  const token = 'quote-token'
+  f.views.surfaces.set(viewId, { visible: true, ready: true, session: { id: 'session-1', generation, token } } as never)
+  selectionReferences.registerProvider('test', { captureSource: id => id === viewId ? { identity: 'source-1', owner: 'task:a' } : null })
+  f.ready.value = true
+
+  const captureId = crypto.randomUUID()
+  const captureRequestId = crypto.randomUUID()
+  f.receive({ kind: 'quote-capture', requestId: captureRequestId, viewId, generation, token, captureId, quote: { id: crypto.randomUUID(), text: 'Selected text', source: { kind: 'file', title: 'notes.md', file, format: 'markdown' } } })
+  await settle()
+  expect(f.replies.get(captureRequestId)).toBeTruthy()
+
+  const addRequestId = crypto.randomUUID()
+  f.receive({ kind: 'quote-add', requestId: addRequestId, viewId, generation, token, captureId, targetId: 'task-a' })
+  await vi.waitFor(() => expect(onQuoteResult).toHaveBeenCalledTimes(1))
+  expect(write).toHaveBeenCalledTimes(1)
+  expect(onQuoteResult).toHaveBeenCalledWith('added', { target: expect.objectContaining({ label: '分屏 1 · 任务A', pane: { index: 1, title: '任务A' } }), isSplit: split })
+  expect(feedback.success).toHaveBeenCalledWith(split ? '已引用到「分屏 1 · 任务A」' : '已引用到「任务A」')
 })

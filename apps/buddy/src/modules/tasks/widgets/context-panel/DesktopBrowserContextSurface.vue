@@ -12,7 +12,7 @@ import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { ContentWindowTooltip } from '@/platform/desktop/contentWindowOverlays'
 import { useBrowserDraftAttachmentHost } from '@/shared/ui/selection/browserDraftAttachmentContext'
 import ResourceSelectionQuoteMenu from '@/shared/ui/selection/ResourceSelectionQuoteMenu.vue'
-import { useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
+import { showSelectionReferenceResult, useSelectionReferences } from '@/shared/ui/selection/workbenchSelectionReferences'
 import WorkbenchPanelContent from '@/workbench/browser/WorkbenchPanelContent.vue'
 import { browserTaskId } from '../../model/context-panel/browserTabRestore'
 import DesktopBrowserControlBar from './DesktopBrowserControlBar.vue'
@@ -125,9 +125,9 @@ const picker = useBrowserElementReference({
   state: browserState,
   viewId: browserViewId,
   visible: interactive,
-  feedback(result, title) {
+  feedback(result, context) {
     if (result === 'added')
-      message.success(t('desktop.chat.quoteAddedToTarget', { title: title ?? '' }))
+      showSelectionReferenceResult(message, t, 'added', context)
     else if (result === 'duplicate')
       message.info(t('desktop.chat.quoteDuplicate'))
     else if (result === 'limit')

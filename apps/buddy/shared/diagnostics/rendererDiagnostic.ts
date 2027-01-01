@@ -13,6 +13,8 @@ export const rendererDiagnosticSchema = applicationDiagnosticSchema.pick({
   count: true,
 }).extend({
   event: z.enum([
+    'workbench.composer.resolve_slow',
+    'workbench.composer.render_slow',
     'workbench.copy.registered',
     'workbench.copy.restored',
     'workbench.copy.released',

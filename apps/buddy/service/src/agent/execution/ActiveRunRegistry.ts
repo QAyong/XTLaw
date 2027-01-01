@@ -17,11 +17,14 @@ export interface ExecutionSettled {
   readonly stopping: boolean
 }
 
+export const CANCEL_FALLBACK_TIMEOUT_MS = 5_000
+
 export interface ActiveRunSession {
   steer?: (prepare: () => BuddyInputReferenceV1, skills?: readonly SkillReference[]) => boolean
   followUp?: (prepare: () => BuddyInputReferenceV1, skills?: readonly SkillReference[]) => boolean
   abort: () => Promise<void>
   abortCompaction: () => void
+  reclaim?: () => void | Promise<void>
 }
 
 export interface ActiveRunContext {
@@ -37,7 +40,10 @@ export interface ActiveRunContext {
 
 interface ActiveRunState {
   cancellationCode: string | null
+  cleanup: ExecutionSettled['cleanup']
   controller: AbortController
+  fallbackTimer: ReturnType<typeof setTimeout> | null
+  fallbackTriggered: boolean
   identity: BuddySessionIdentity
   runId: string
   session: ActiveRunSession | null
@@ -99,10 +105,12 @@ export class ActiveRunRegistry {
       throw new BuddyAgentRunError('VALIDATION_FAILED')
 
     const executionId = randomUUID()
-    let cleanup: ExecutionSettled['cleanup'] = 'completed'
     const state: ActiveRunState = {
       cancellationCode: null,
+      cleanup: 'completed',
       controller: new AbortController(),
+      fallbackTimer: null,
+      fallbackTriggered: false,
       identity: { ...input.identity },
       runId: input.runId,
       session: null,
@@ -110,24 +118,25 @@ export class ActiveRunRegistry {
     const context: ActiveRunContext = {
       activateSession: session => this.#activateSession(state, session),
       getCancellationCode: () => state.cancellationCode,
-      getCleanupState: () => cleanup,
+      getCleanupState: () => state.cleanup,
       identity: state.identity,
       requestCancellation: errorCode => this.#requestCancellation(state, errorCode),
-      markCleanupDegraded: () => { cleanup = 'degraded' },
+      markCleanupDegraded: () => { state.cleanup = 'degraded' },
       runId: state.runId,
       signal: state.controller.signal,
     }
     const completion = Promise.resolve()
       .then(() => input.execute(context))
       .catch((error) => {
-        cleanup = 'degraded'
+        state.cleanup = 'degraded'
         throw error
       })
       .finally(() => {
+        this.#clearCancelFallback(state)
         const execution = this.#executions.get(state.runId)
         if (execution?.state === state)
           this.#executions.delete(state.runId)
-        if (cleanup === 'degraded')
+        if (state.cleanup === 'degraded')
           this.#degradedCleanup.set(state.runId, state.identity.conversationId)
         else
           this.#degradedCleanup.delete(state.runId)
@@ -136,7 +145,7 @@ export class ActiveRunRegistry {
           branchId: state.identity.branchId,
           runId: state.runId,
           executionId,
-          cleanup,
+          cleanup: state.cleanup,
           stopping: this.#disposed,
         }))
       })
@@ -159,7 +168,9 @@ export class ActiveRunRegistry {
     if (!execution)
       return false
     this.#requestCancellation(execution.state, errorCode)
-    await this.#abortSession(execution.state.session)
+    this.#scheduleCancelFallback(execution.state)
+    // The SDK abort may never resolve. The execution owns finalization and mutation leases.
+    void this.#abortSession(execution.state.session)
     await execution.completion.catch(() => {})
     return true
   }
@@ -167,12 +178,7 @@ export class ActiveRunRegistry {
   async dispose(): Promise<void> {
     this.#disposed = true
     const executions = [...this.#executions.values()]
-    for (const execution of executions)
-      this.#requestCancellation(execution.state, 'RUN_CANCELLED')
-    await Promise.allSettled(
-      executions.map(execution => this.#abortSession(execution.state.session)),
-    )
-    await Promise.allSettled(executions.map(execution => execution.completion))
+    await Promise.allSettled(executions.map(execution => this.cancel(execution.state.runId)))
     this.#executions.clear()
     this.#degradedCleanup.clear()
     this.#settled.dispose()
@@ -180,6 +186,8 @@ export class ActiveRunRegistry {
 
   #activateSession(state: ActiveRunState, session: ActiveRunSession): void {
     state.session = session
+    if (state.fallbackTriggered)
+      this.#reclaimSession(session)
     if (state.controller.signal.aborted)
       void this.#abortSession(session)
   }
@@ -193,6 +201,43 @@ export class ActiveRunRegistry {
     catch {}
     try {
       await session.abort()
+    }
+    catch {}
+  }
+
+  #scheduleCancelFallback(state: ActiveRunState): void {
+    if (state.fallbackTimer || state.fallbackTriggered)
+      return
+    state.fallbackTimer = setTimeout(() => {
+      state.fallbackTimer = null
+      this.#triggerCancelFallback(state)
+    }, CANCEL_FALLBACK_TIMEOUT_MS)
+    state.fallbackTimer.unref?.()
+  }
+
+  #clearCancelFallback(state: ActiveRunState): void {
+    if (state.fallbackTimer) {
+      clearTimeout(state.fallbackTimer)
+      state.fallbackTimer = null
+    }
+  }
+
+  #triggerCancelFallback(state: ActiveRunState): void {
+    if (state.fallbackTriggered)
+      return
+    if (this.#executions.get(state.runId)?.state !== state) {
+      this.#clearCancelFallback(state)
+      return
+    }
+    state.fallbackTriggered = true
+    // Reclaiming a wedged SDK session is safe once disposed; real shutdown or mutation hazards drive degradation.
+    if (state.session)
+      this.#reclaimSession(state.session)
+  }
+
+  #reclaimSession(session: ActiveRunSession): void {
+    try {
+      void Promise.resolve(session.reclaim?.()).catch(() => {})
     }
     catch {}
   }

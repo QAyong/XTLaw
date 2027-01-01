@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { InputMaterialView } from '../../model/materials/inputMaterialView'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
+import { isBrowserTabQuote } from '@buddy-shared/browser/browserTabReference'
 import { Chat20Regular, Dismiss16Regular, Globe20Regular, TextQuote20Regular } from '@vicons/fluent'
 import { NButton, NSpin } from 'naive-ui'
 import { computed, inject, shallowRef } from 'vue'
@@ -16,6 +17,7 @@ import { sessionReferenceNavigationKey } from '../references/sessionReferenceNav
 
 const props = defineProps<{
   material: InputMaterialView
+  pathHint?: string
   language: BuddyLocale
   removable?: boolean
   disabled?: boolean
@@ -34,6 +36,8 @@ const openedOnly = shallowRef(false)
 const label = computed(() => props.material.kind === 'resource' ? props.material.imageLabel ?? props.material.resource.name : inputMaterialLabel(props.material, props.language))
 const detail = computed(() => {
   const material = props.material
+  if (material.kind === 'session')
+    return ''
   if (material.kind !== 'resource')
     return inputMaterialText(material)
   if (material.resource.state !== 'ready')
@@ -49,7 +53,8 @@ const sourcePath = computed(() => {
   const quote = material.quote
   return 'element' in quote ? quote.source.url : quote.source.kind === 'file' ? quote.source.file.path : quote.source.kind === 'artifact' ? quote.source.path : undefined
 })
-const canLocate = computed(() => props.material.kind === 'resource_quote' ? !!references : props.material.kind === 'message_quote' ? !!locateMessage : props.material.kind === 'session' && !!locateSession)
+const originalTab = computed(() => props.material.kind === 'resource_quote' && isBrowserTabQuote(props.material.quote))
+const canLocate = computed(() => props.material.kind === 'resource_quote' ? !!references && !originalTab.value : props.material.kind === 'message_quote' ? !!locateMessage : props.material.kind === 'session' && !!locateSession)
 
 async function locate() {
   if (locating.value)
@@ -87,10 +92,10 @@ async function locate() {
           <FolderIcon v-else-if="material.kind === 'resource' && material.resource.kind === 'directory'" class="flex-none w-6 h-6" />
           <FileIcon v-else-if="material.kind === 'resource'" :name="material.resource.name" :size="compact ? 'small' : 'medium'" />
           <FileIcon v-else-if="material.kind === 'resource_quote' && (material.quote.source.kind === 'file' || material.quote.source.kind === 'artifact')" :name="material.quote.source.title" :size="compact ? 'small' : 'medium'" />
-          <DesktopIcon v-else :component="material.kind === 'session' ? Chat20Regular : material.kind === 'resource_quote' && 'element' in material.quote ? Globe20Regular : TextQuote20Regular" class="flex-none text-muted" />
+          <DesktopIcon v-else :component="material.kind === 'session' ? Chat20Regular : originalTab || (material.kind === 'resource_quote' && 'element' in material.quote) ? Globe20Regular : TextQuote20Regular" class="flex-none text-muted" />
           <span class="grid min-w-0 gap-[3px]">
-            <span class="truncate text-[length:var(--buddy-chat-caption-font-size)] leading-[var(--buddy-chat-caption-line-height)]">{{ label }}</span>
-            <small v-if="!compact && detail" class="chat-input-material-card__detail text-muted text-[length:var(--buddy-chat-caption-font-size)] leading-[1.5]">{{ detail }}</small>
+            <span class="text-[length:var(--buddy-chat-caption-font-size)] leading-[var(--buddy-chat-caption-line-height)]" :class="!compact && material.kind === 'session' ? 'chat-input-material-card__detail' : 'truncate'">{{ label }}</span>
+            <small v-if="!compact && (pathHint || detail)" class="chat-input-material-card__detail text-muted text-[length:var(--buddy-chat-caption-font-size)] leading-[1.5]">{{ pathHint ?? detail }}</small>
           </span>
         </button>
       </template>
@@ -102,7 +107,7 @@ async function locate() {
           {{ sourcePath }}
         </p>
         <pre v-if="material.kind === 'resource_quote' || material.kind === 'message_quote'" class="max-h-[min(320px,_45vh)] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-[inherit] border-y border-y-solid border-y-border py-3 my-3 text-[length:var(--buddy-chat-user-font-size)] leading-[var(--buddy-chat-user-line-height)] select-text">{{ material.quote.text }}</pre>
-        <p v-else class="my-2 text-muted text-[12px] [overflow-wrap:anywhere]">
+        <p v-else-if="detail && detail !== sourcePath" class="my-2 text-muted text-[12px] [overflow-wrap:anywhere]">
           {{ detail }}
         </p>
         <p v-if="openedOnly" class="text-muted text-[12px]">

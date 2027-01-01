@@ -25,7 +25,7 @@ async function mountFlow() {
   const records = new Map<string, BuddyComposerResource>()
   const storedFiles = new Set<string>()
   const storedText = new Map<string, string>()
-  const changes = new Emitter<{ revision: number, draftIds: string[] }>(() => {})
+  const changes = new Emitter<{ revision: number, draftIds: string[], createdResourceIds?: string[] }>(() => {})
   const api: LocalChatApi['composerResources'] = {
     async readText({ resourceId }) { return storedText.get(resourceId)! },
     onChanged: (listener) => {
@@ -80,6 +80,9 @@ async function mountFlow() {
       records.set(resource.resourceId, resource)
       return resource
     },
+    async selectSources({ draftId, sources }) {
+      return Promise.all(sources.map(item => api.selectSource({ draftId, ...item })))
+    },
     async selectSpaceFile() { throw new Error('Unexpected space-file selection') },
   }
   const draftId = shallowRef('draft-1')
@@ -130,6 +133,7 @@ async function mountFlow() {
         importPastedText: resources.importText,
         readResourceText: resources.readText,
         selectSource: resources.selectSource,
+        selectSources: resources.selectSources,
         onSend: sent,
         onUpdateContent: (text, value) => {
           draft.value = text
@@ -400,6 +404,31 @@ describe('pasted text attachments', () => {
 })
 
 describe('composer resource flow', () => {
+  it('merges selected resources without losing another owner’s concurrent addition or an eventual removal', async () => {
+    const flow = await mountFlow()
+    const select = flow.api.selectSources
+    const reply = deferred<readonly BuddyComposerResource[]>()
+    const source = { bindingId: 'binding-1', relativePath: 'notes.txt', spaceId: 'space-1' }
+    flow.api.selectSources = async (input, previous) => {
+      const resources = await select(input, previous)
+      flow.changes.fire({ revision: 1, draftIds: [input.draftId], createdResourceIds: resources.map(item => item.resourceId) })
+      return reply.promise
+    }
+    const pending = flow.resources.selectSources([source, { ...source, relativePath: 'next.txt' }], 'draft-1', [])
+    await nextTick()
+    const own = [...flow.records.values()]
+    expect(own).toHaveLength(2)
+    const other = { ...own[0]!, resourceId: 'other' }
+    flow.records.set(other.resourceId, other)
+    flow.changes.fire({ revision: 2, draftIds: ['draft-1'], createdResourceIds: ['other'] })
+    reply.resolve(own)
+    const ids = await pending
+    await vi.waitFor(() => expect(flow.resources.resources.value.map(entry => entry.resource.resourceId)).toEqual([...ids, 'other']))
+    flow.records.delete(ids[0]!)
+    flow.changes.fire({ revision: 3, draftIds: ['draft-1'] })
+    await vi.waitFor(() => expect(flow.resources.resources.value.map(entry => entry.resource.resourceId)).toEqual([ids[1], 'other']))
+  })
+
   it('reconciles owner notifications while fencing older reads and post-disposal delivery', async () => {
     const flow = await mountFlow()
     const stale = deferred<readonly BuddyComposerResource[]>()

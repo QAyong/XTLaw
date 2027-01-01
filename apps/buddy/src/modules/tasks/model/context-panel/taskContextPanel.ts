@@ -1,8 +1,10 @@
 import type { DesktopContextPanelMode } from '@buddy-electron/shared/desktopApi'
 import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
 import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
+import type { DeepReadonly } from '@buddy-shared/runtime/apiValidation'
 import type { FileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import type { BrowserRestore } from './browserTabRestore'
+import type { FileTreeView } from './fileTreeView'
 import { browserAgentTabId } from '@buddy-shared/browser/session'
 
 export type ContextPanelScope = `task:${string}` | `draft:${string}` | 'independent' | 'workspace'
@@ -56,6 +58,7 @@ export interface TaskFilesContextTab extends ContextTabSource {
   rootName: string
   // Where "locate" points in the tree; selecting a file clears it.
   treeTarget?: { path: string, kind: 'file' | 'directory' }
+  treeView?: DeepReadonly<FileTreeView>
   // A folder to open in the tree; a new token asks to expand it again after the user collapsed it.
   expand?: { path: string, token: string }
   // Shows or folds the tree pane; a new token applies it again after the user toggled the pane.

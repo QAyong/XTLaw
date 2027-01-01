@@ -6,7 +6,7 @@ import type { BrowserPasswordsApi } from './browserPasswords'
 import type { ScreenshotDestination } from './browserPreferences'
 import type { BrowserLocateElementInput, BrowserPickResult } from './browserSelection'
 import type { BROWSER_NOTICE_KINDS, BrowserFailureReason } from './primitives'
-import type { BrowserPageOwner } from './session'
+import type { BrowserDescriptor, BrowserPageOwner, BrowserSource } from './session'
 
 export const INCOGNITO_TAB_PREFIX = 'incognito:'
 
@@ -67,6 +67,7 @@ export interface DesktopBrowserState {
   favicon?: string
   notice?: { id: string, kind: BrowserNoticeKind }
   owner?: BrowserPageOwner
+  background?: boolean
   documentVersion?: number
   devToolsOpen?: boolean
   pendingUrl?: string
@@ -172,7 +173,21 @@ export interface DesktopBrowserSetSurfaceInput {
   visible: boolean
 }
 
+export interface DesktopBrowserPageReference {
+  browser: BrowserDescriptor
+  referenceId: string
+  tabId: string
+  title: string
+  origin?: string
+}
+
+export type BrowserDiscoveryIssue = 'denied' | 'ambiguous' | 'busy'
+
 export interface DesktopBrowserApi {
+  discoverForUser: (source: BrowserSource, conversationId: string) => Promise<DesktopBrowserPageReference[] | BrowserDiscoveryIssue>
+  areReferencesCurrent: (conversationId: string, referenceIds: readonly string[]) => Promise<boolean>
+  discardReferences: (conversationId: string, referenceIds: readonly string[]) => Promise<void>
+  revokeSource: (source: BrowserSource) => Promise<void>
   passwords: BrowserPasswordsApi
   onChildTabOpened: (listener: (child: DesktopBrowserChildTab) => void) => () => void
   listDownloads: (sessionId?: string) => Promise<BrowserDownload[]>
@@ -206,6 +221,7 @@ export interface DesktopBrowserApi {
   goBack: (sessionId: string) => Promise<void>
   goForward: (sessionId: string) => Promise<void>
   listGuests: () => Promise<DesktopBrowserGuestDescriptor[]>
+  revealAgentPage: (input: DesktopBrowserPageIdentity) => Promise<DesktopBrowserState>
   navigate: (sessionId: string, url: string) => Promise<DesktopBrowserState>
   onGuestsChanged: (listener: () => void) => () => void
   onStateChanged: (listener: (state: DesktopBrowserState) => void) => () => void

@@ -71,6 +71,62 @@ export function createComposerResourceRepository(database: DatabaseSync) {
     VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?)
   `)
   const findSource = database.prepare('SELECT * FROM composer_resources WHERE draft_id = ? AND source_json = ?')
+  const sources = database.prepare('SELECT id, source_json FROM composer_resources WHERE draft_id = ? AND source_json IS NOT NULL ORDER BY created_at, id')
+
+  function selectOne(draftId: string, resource: BuddyComposerResourceMetadata, source: BuddyComposerSourceOrigin, now: string, reuseSource: boolean): ComposerResourceRecord {
+    const sourceJson = JSON.stringify(buddyComposerSourceOriginSchema.parse(source))
+    const existing = find.get(resource.resourceId) as ComposerResourceRow | undefined
+    if (existing) {
+      if (existing.draft_id !== draftId || existing.source_json === null || sourceIdentity(existing.source_json) !== sourceIdentity(sourceJson))
+        throw new ComposerResourceConflictError('Resource identity conflict')
+      return toResource(existing)
+    }
+    const selected = reuseSource
+      ? 'localReference' in source
+        ? (list.all(draftId) as unknown as ComposerResourceRow[]).find(row => row.source_json !== null && sourceIdentity(row.source_json) === sourceIdentity(sourceJson))
+        : findSource.get(draftId, sourceJson) as ComposerResourceRow | undefined
+      : undefined
+    if (selected)
+      return toResource(selected)
+    insertSource.run(resource.resourceId, draftId, resource.name, resource.mimeType, resource.sizeBytes, sourceJson, now, now, resource.nameSource ?? 'file', resource.sourcePath ?? null)
+    return toResource(find.get(resource.resourceId) as unknown as ComposerResourceRow)
+  }
+
+  function selectMany(draftId: string, items: readonly { metadata: BuddyComposerResourceMetadata, source: BuddyComposerSourceOrigin }[], now: string) {
+    return withTransaction(database, () => {
+      const identities = new Map<string, string>()
+      for (const row of sources.all(draftId) as Array<{ id: string, source_json: string }>) {
+        const key = sourceIdentity(row.source_json)
+        if (!identities.has(key))
+          identities.set(key, row.id)
+      }
+      const created: ComposerResourceRecord[] = []
+      const resources = items.map((item) => {
+        const sourceJson = JSON.stringify(buddyComposerSourceOriginSchema.parse(item.source))
+        const identity = sourceIdentity(sourceJson)
+        const existing = find.get(item.metadata.resourceId) as ComposerResourceRow | undefined
+        if (existing) {
+          if (existing.draft_id !== draftId || existing.source_json === null || sourceIdentity(existing.source_json) !== identity)
+            throw new ComposerResourceConflictError('Resource identity conflict')
+          identities.set(identity, existing.id)
+          return toResource(existing)
+        }
+        const selected = identities.get(identity)
+        if (selected)
+          return toResource(find.get(selected) as unknown as ComposerResourceRow)
+        insertSource.run(item.metadata.resourceId, draftId, item.metadata.name, item.metadata.mimeType, item.metadata.sizeBytes, sourceJson, now, now, item.metadata.nameSource ?? 'file', item.metadata.sourcePath ?? null)
+        const record = toResource(find.get(item.metadata.resourceId) as unknown as ComposerResourceRow)
+        identities.set(identity, item.metadata.resourceId)
+        created.push(record)
+        return record
+      })
+      return { resources, created }
+    })
+  }
+
+  function selectSource(draftId: string, resource: BuddyComposerResourceMetadata, source: BuddyComposerSourceOrigin, now: string, reuseSource = true): ComposerResourceRecord {
+    return withTransaction(database, () => selectOne(draftId, resource, source, now, reuseSource))
+  }
 
   function acceptOne(draftId: string, resource: BuddyComposerResourceMetadata, now: string): ComposerResourceRecord {
     const existing = find.get(resource.resourceId) as ComposerResourceRow | undefined
@@ -92,29 +148,15 @@ export function createComposerResourceRepository(database: DatabaseSync) {
   return {
     acceptBatch(draftId: string, resources: readonly { metadata: BuddyComposerResourceMetadata, source?: BuddyComposerSourceOrigin }[], now: string): ComposerResourceRecord[] {
       return withTransaction(database, () => resources.map(resource => resource.source
-        ? this.selectSource(draftId, resource.metadata, resource.source, now, false)
+        ? selectOne(draftId, resource.metadata, resource.source, now, false)
         : acceptOne(draftId, resource.metadata, now)))
     },
-    selectSource(draftId: string, resource: BuddyComposerResourceMetadata, source: BuddyComposerSourceOrigin, now: string, reuseSource = true) {
-      const sourceJson = JSON.stringify(buddyComposerSourceOriginSchema.parse(source))
-      const existing = find.get(resource.resourceId) as ComposerResourceRow | undefined
-      if (existing) {
-        if (existing.draft_id !== draftId || existing.source_json === null || sourceIdentity(existing.source_json) !== sourceIdentity(sourceJson))
-          throw new ComposerResourceConflictError('Resource identity conflict')
-        return toResource(existing)
-      }
-      const selected = reuseSource
-        ? 'localReference' in source
-          ? (list.all(draftId) as unknown as ComposerResourceRow[]).find(row => row.source_json !== null && sourceIdentity(row.source_json) === sourceIdentity(sourceJson))
-          : findSource.get(draftId, sourceJson) as ComposerResourceRow | undefined
-        : undefined
-      if (selected)
-        return toResource(selected)
-      insertSource.run(resource.resourceId, draftId, resource.name, resource.mimeType, resource.sizeBytes, sourceJson, now, now, resource.nameSource ?? 'file', resource.sourcePath ?? null)
-      return toResource(find.get(resource.resourceId) as unknown as ComposerResourceRow)
+    selectSource,
+    selectSources(draftId: string, items: readonly { metadata: BuddyComposerResourceMetadata, source: BuddyComposerSourceOrigin }[], now: string) {
+      return selectMany(draftId, items, now)
     },
     selectSpaceFile(draftId: string, resource: BuddyComposerResourceMetadata, source: BuddySpaceFileOrigin, now: string) {
-      return this.selectSource(draftId, resource, source, now)
+      return selectSource(draftId, resource, source, now)
     },
     accept(draftId: string, resources: readonly BuddyComposerResourceMetadata[], now: string) {
       return withTransaction(database, () => resources.map(resource => acceptOne(draftId, resource, now)))

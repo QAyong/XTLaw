@@ -49,7 +49,7 @@ export function chatComposerDocumentToUserContent(document: JSONContent): BuddyU
   })
 }
 
-function inlineNodeToEditorNode(
+export function inlineNodeToEditorNode(
   node: BuddyInlineNodeV1,
   sessionReferences: NonNullable<BuddyUserContentV1['sessionReferences']>,
 ): JSONContent {

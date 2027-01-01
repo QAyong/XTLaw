@@ -22,6 +22,7 @@ import { getAttachmentLabels } from '../attachments/attachmentLabels'
 import { buddyExecutionFingerprint } from '../buddies/BuddyExecutionDefinition'
 import { RunEventCorruptionError } from '../events/RunEventFailure'
 import { BuddyServiceError } from '../rpc/runtimeRequest'
+import { toPublicRun } from '../runs/publicRun'
 import { assertSpaceNotArchived, isSpaceArchivedById } from '../spaces/spaceExecutionGuard'
 
 export interface ChatQueueServiceOptions {
@@ -49,7 +50,7 @@ export class ChatQueueService {
   readonly #options: ChatQueueServiceOptions
   readonly #operations = new Map<string, Promise<void>>()
   readonly #enqueues = new Set<Promise<unknown>>()
-  readonly #cancellations = new Map<string, LocalChatQueueScope & { buddyId: string, completion: Promise<LocalRun> }>()
+  readonly #cancellations = new Map<string, LocalChatQueueScope & { buddyId: string, accepted: Promise<LocalRun>, completion: Promise<LocalRun> }>()
   readonly #changes: Emitter<ChatQueueChange>
   readonly #stopping = new AbortController()
   readonly onDidChange: Emitter<ChatQueueChange>['event']
@@ -95,23 +96,30 @@ export class ChatQueueService {
   cancelRun(runId: string): Promise<LocalRun> {
     const pending = this.#cancellations.get(runId)
     if (pending)
-      return pending.completion
+      return pending.accepted
     const run = this.#options.runs.findById(runId)
     if (!run)
       return this.#options.turns.cancel(runId)
     const active = this.#options.queue.activeRun(run, run.buddyId)
     if (active ? active.id !== runId : this.#options.queue.latestRun(run, run.buddyId)?.id !== runId || !this.#options.runner.hasActiveExecution(run.conversationId, undefined, run.branchId))
       return this.#options.turns.cancel(runId)
-    const cancellation = Promise.withResolvers<LocalRun>()
-    this.#cancellations.set(runId, { conversationId: run.conversationId, branchId: run.branchId, buddyId: run.buddyId, completion: cancellation.promise })
-    void this.#cancelRun(run).then(cancellation.resolve, cancellation.reject)
-    return cancellation.promise
+    const snapshot = toPublicRun(run, this.#options.runInputs.findByRunId(run.id)?.reasoning ?? null)
+    const accepted = Promise.withResolvers<LocalRun>()
+    const completion = Promise.withResolvers<LocalRun>()
+    this.#cancellations.set(runId, { conversationId: run.conversationId, branchId: run.branchId, buddyId: run.buddyId, accepted: accepted.promise, completion: completion.promise })
+    // The RPC may return early, but queue guards and shutdown still wait for cleanup.
+    void this.#cancelRun(run, () => accepted.resolve(snapshot)).then(completion.resolve, completion.reject)
+    void completion.promise.then(accepted.resolve, (error) => {
+      accepted.reject(error)
+      this.#options.onObserverError?.(error)
+    })
+    return accepted.promise
   }
 
-  async #cancelRun(run: RunRecord): Promise<LocalRun> {
+  async #cancelRun(run: RunRecord, onAccepted: () => void): Promise<LocalRun> {
     try {
       this.pause(run, run.buddyId)
-      return await this.#options.turns.cancel(run.id)
+      return await this.#options.turns.cancel(run.id, onAccepted)
     }
     finally {
       try {

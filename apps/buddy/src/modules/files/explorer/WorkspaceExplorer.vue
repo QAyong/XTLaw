@@ -21,16 +21,19 @@ const props = defineProps<{
   nodes: readonly ExplorerNode[]
   loadingKeys: ReadonlySet<string>
   target: FileTarget
-  reveal?: { path: string, token: string }
+  anchorReady?: boolean
+  expand?: { path: string, token: string }
+  reveal?: { path: string, kind?: ExplorerNode['kind'] }
   language: BuddyLocale
   api: Pick<LocalChatApi['spaces'], 'revealFile' | 'fileHistory' | 'acknowledgeFileOperation' | 'cancelFileOperation' | 'onFilesChanged'>
   load: (node: ExplorerNode) => Promise<void>
   refresh: () => Promise<void>
 }>()
-const emit = defineEmits<{ select: [key: string], openInTab: [path: string] }>()
+const emit = defineEmits<{ select: [key: string], openInTab: [path: string], revealed: [] }>()
 const ERROR_NOTICE_DURATION = 6000
 const { t } = useBuddyI18n(() => props.language)
 const expandedKeys = defineModel<string[]>('expandedKeys', { required: true })
+const anchor = defineModel<{ key: string, offset: number } | null>('anchor')
 const menu = shallowRef<{ node: ExplorerNode | null } | null>(null)
 // Keep the anchor stable while the dropdown finishes its leave transition.
 const menuPosition = shallowRef({ x: 0, y: 0 })
@@ -146,7 +149,7 @@ async function acknowledge(operation: SpaceFileOperation) {
           </div>
         </Transition>
       </div>
-      <ExplorerTree v-model:expanded-keys="expandedKeys" :loading-keys="loadingKeys" :aria-busy="loadingKeys.has('')" :nodes="nodes" :selected-key="target.path || null" :reveal="reveal" :language="language" :load="load" @select="emit('select', $event)" @contextmenu="contextmenu" @command="commands.command" />
+      <ExplorerTree v-model:expanded-keys="expandedKeys" v-model:anchor="anchor" :anchor-ready="anchorReady" :loading-keys="loadingKeys" :aria-busy="loadingKeys.has('')" :nodes="nodes" :selected-key="target.path || null" :expand="expand" :reveal="reveal" :language="language" :load="load" @revealed="emit('revealed')" @select="emit('select', $event)" @contextmenu="contextmenu" @command="commands.command" />
     </div>
     <ExplorerRecovery v-if="recoveryOperations.length" :operations="recoveryOperations" :language="language" :busy="!!busy" @acknowledge="acknowledge" />
     <NDropdown :show="!!menu" :x="menuPosition.x" :y="menuPosition.y" :options="menuOptions" trigger="manual" placement="bottom-start" @select="selectCommand" @clickoutside="menu = null" />

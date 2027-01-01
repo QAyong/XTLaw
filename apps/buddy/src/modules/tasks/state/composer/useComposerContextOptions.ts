@@ -1,6 +1,7 @@
 import type { LocalChatApi } from '@buddy-electron/shared/localChatApi'
-import type { BuddyComposerSourceListResponse } from '@buddy-shared/conversation/composerResource'
+import type { BuddyComposerSourceList, BuddyComposerSourceListResponse } from '@buddy-shared/conversation/composerResource'
 import type { Ref } from 'vue'
+import type { ComposerContextLoader } from './typing'
 import type { ChatComposerContextOptions, ChatComposerSessionScope, ChatPromptContextOption } from '@/modules/prompt-input'
 import { isSkillAvailable, skillInvocationName } from '@buddy-shared/skills/skillApi'
 import { onScopeDispose, watch } from 'vue'
@@ -18,6 +19,27 @@ interface ComposerContextOptions {
   memberIds: Readonly<Ref<readonly string[]>>
 }
 
+function fileOptions(result: BuddyComposerSourceListResponse): ChatPromptContextOption[] {
+  return result.files.map(file => ({
+    category: file.category,
+    description: null,
+    fileName: file.name,
+    fileMetadata: {
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      createdAt: file.history?.createdAt,
+      messageNumber: file.history?.messageNumber,
+      nameSource: file.nameSource,
+    },
+    kind: 'file',
+    entryKind: file.kind,
+    label: file.label,
+    path: file.path,
+    value: JSON.stringify(file.source),
+    source: file.source,
+  }))
+}
+
 export function useComposerContextOptions(options: ComposerContextOptions) {
   let scopeVersion = 0
   watch([options.activeBranchId, options.activeConversationId, options.draftId, options.spaceId], () => {
@@ -26,79 +48,103 @@ export function useComposerContextOptions(options: ComposerContextOptions) {
   onScopeDispose(() => {
     scopeVersion += 1
   })
-  async function listContextOptions(fileQuery: string | null, deepSearch = false, sessionScope?: ChatComposerSessionScope): Promise<ChatComposerContextOptions> {
+
+  const listContextOptions: ComposerContextLoader = async (fileQuery, deepSearch = false, sessionScope, entryKind, search) => {
     const current = scopeVersion
+    const isCurrent = () => current === scopeVersion && !search?.signal.aborted
     const spaceId = options.spaceId.value
-    const request = {
-      branchId: options.activeBranchId.value,
-      conversationId: options.activeConversationId.value,
-      draftId: options.draftId.value,
-      query: fileQuery ?? '',
-      deepSearch,
-      spaceId,
-    }
-    const [catalog, sources, sessions, buddies] = await Promise.all([
-      fileQuery === null ? options.listSkills(spaceId, true) : null,
-      fileQuery === null || sessionScope ? null : options.listSources(request),
-      fileQuery === null ? [] : options.sessionOptions?.(fileQuery, sessionScope) ?? [],
-      fileQuery === null || sessionScope ? null : options.listBuddies(),
-    ])
-    if (current !== scopeVersion)
-      return { files: [], skills: [] }
-    const context: Omit<ChatComposerContextOptions, 'files'> = {
-      actors: createActorContextOptions((buddies?.buddies ?? []).filter(buddy => options.memberIds.value.includes(buddy.id)), fileQuery ?? ''),
-      sessions: sessions.slice(0, 100),
-      hasMoreSessions: sessions.length > 100,
-      skills: (catalog?.skills ?? [])
-        .filter(isSkillAvailable)
-        .map(skill => ({
+    const empty: ChatComposerContextOptions = { files: [], skills: [] }
+    if (fileQuery === null) {
+      const catalog = await options.listSkills(spaceId, true)
+      if (!isCurrent())
+        return empty
+      return {
+        files: [],
+        skills: catalog.skills.filter(isSkillAvailable).map(skill => ({
           description: skill.plugin ? `${skill.plugin.extensionName} · ${skill.plugin.extensionId}\n${skill.description}` : skill.description,
-          kind: 'skill' as const,
+          kind: 'skill',
           label: skillInvocationName(skill),
           path: null,
           value: skillInvocationName(skill),
           skillScope: skill.source,
           skillPlugin: skill.plugin,
-          skill: {
-            id: skill.id,
-            name: skillInvocationName(skill),
-            revision: skill.referenceRevision ?? skill.revision,
-          },
-        })),
-    }
-    const conversationFiles = sources?.files.filter(file => file.category === 'artifact' || file.category === 'history') ?? []
-    function withDirectory(result?: BuddyComposerSourceListResponse): ChatComposerContextOptions {
-      const directoryFiles = result?.files.filter(file => file.category === 'space' || file.category === 'external') ?? []
-      return {
-        ...context,
-        directory: result?.directory,
-        refreshDirectory: result?.directory?.scan === 'scanning'
-          ? async () => {
-            const next = await options.listSources({ ...request, directoryOnly: true })
-            return current === scopeVersion ? withDirectory(next) : { files: [], skills: [] }
-          }
-          : undefined,
-        files: [...directoryFiles, ...conversationFiles].map(file => ({
-          category: file.category,
-          description: null,
-          fileName: file.name,
-          fileMetadata: {
-            mimeType: file.mimeType,
-            sizeBytes: file.sizeBytes,
-            createdAt: file.history?.createdAt,
-            messageNumber: file.history?.messageNumber,
-            nameSource: file.nameSource,
-          },
-          kind: 'file' as const,
-          entryKind: file.kind,
-          label: file.label,
-          path: file.path,
-          value: JSON.stringify(file.source),
-          source: file.source,
+          skill: { id: skill.id, name: skillInvocationName(skill), revision: skill.referenceRevision ?? skill.revision },
         })),
       }
     }
-    return withDirectory(sources ?? undefined)
+    const tab = sessionScope ? 'sessions' : entryKind ? 'files' : search?.tab ?? 'all'
+    const request: BuddyComposerSourceList = {
+      branchId: options.activeBranchId.value,
+      conversationId: options.activeConversationId.value,
+      draftId: options.draftId.value,
+      query: fileQuery,
+      deepSearch,
+      entryKind,
+      spaceId,
+      searchSession: search?.id,
+    }
+    const files = { directory: [] as ChatPromptContextOption[], history: [] as ChatPromptContextOption[], artifacts: [] as ChatPromptContextOption[] }
+    let directoryVersion = 0
+    let context: ChatComposerContextOptions = empty
+    const sections: Promise<(() => void) | void>[] = []
+    let failure: unknown
+    function enqueue<T>(result: Promise<T>, apply: (value: T) => void) {
+      sections.push(result.then(value => () => apply(value), (error) => {
+        failure ??= error
+      }))
+    }
+    async function refreshDirectory(): Promise<ChatComposerContextOptions> {
+      const version = ++directoryVersion
+      const result = await options.listSources({ ...request, section: 'directory', continuation: true })
+      if (!isCurrent())
+        return empty
+      if (version === directoryVersion)
+        applyFiles('directory', result)
+      return context
+    }
+    function applyFiles(section: keyof typeof files, result: BuddyComposerSourceListResponse) {
+      files[section] = fileOptions(result)
+      context = {
+        ...context,
+        ...section === 'directory'
+          ? {
+              directory: result.directory,
+              refreshDirectory: result.directory?.scan === 'scanning' ? () => refreshDirectory() : undefined,
+            }
+          : {},
+        files: [...files.directory, ...files.history, ...files.artifacts],
+      }
+    }
+    if ((tab === 'all' || tab === 'actors') && options.memberIds.value.length) {
+      enqueue(options.listBuddies(), ({ buddies }) => {
+        const actors = createActorContextOptions(buddies.filter(buddy => options.memberIds.value.includes(buddy.id)), fileQuery)
+        if (actors.length)
+          context = { ...context, actors }
+      })
+    }
+    if (tab === 'all' || tab === 'files') {
+      const sources: Array<keyof typeof files> = request.conversationId ? ['directory', 'history', 'artifacts'] : ['directory']
+      for (const section of sources)
+        enqueue(options.listSources({ ...request, section, continuation: false }), result => applyFiles(section, result))
+    }
+    if ((tab === 'all' || tab === 'sessions') && options.sessionOptions) {
+      enqueue(options.sessionOptions(fileQuery, sessionScope), (sessions) => {
+        if (sessions.length)
+          context = { ...context, sessions: sessions.slice(0, 100), hasMoreSessions: sessions.length > 100 }
+      })
+    }
+    for (const section of sections) {
+      const apply = await section
+      if (!isCurrent())
+        return empty
+      const previous = context
+      apply?.()
+      if (previous !== context)
+        search?.onProgress(context)
+    }
+    if (failure && !context.files.length && !context.actors?.length && !context.sessions?.length && !context.directory)
+      throw failure
+    return context
   }
 
   return { listContextOptions }

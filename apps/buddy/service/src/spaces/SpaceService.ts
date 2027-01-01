@@ -445,7 +445,7 @@ export class SpaceService {
     const current = requireActiveSpace(this.#spaces.findById(spaceId))
     if (!getSpaceDirectories(current).some(candidate => candidate.id === directory.id && candidate.revision === directory.revision && !candidate.revokedAt))
       throw new SpaceDirectoryError()
-    return result.entries.map(entry => ({ ...entry, directoryId: directory.id, relativePath: relative(directory.canonicalRoot, entry.path), root: directory.root }))
+    return result.entries.map(({ name, kind, path }) => ({ name, kind, path, directoryId: directory.id, relativePath: relative(directory.canonicalRoot, path), root: directory.root }))
   }
 
   #additionalDirectories(input: CreateSpaceInput, space: SpaceRecord | null): SpaceAdditionalDirectoryInput[] {

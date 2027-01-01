@@ -5,13 +5,12 @@ import type { BuddyPermissionMode } from '@buddy-shared/permissions/permissionMo
 import type { SpeechProvider } from '@buddy-shared/speech/speechApi'
 import type { JSONContent } from '@tiptap/core'
 import type { DesktopChatComposerProps } from './typing'
-import type { ChatComposerContextOptions, ChatComposerSubmitPayload, ChatPromptContextOption } from '@/modules/prompt-input'
+import type { ChatComposerSubmitPayload, ChatPromptContextOption } from '@/modules/prompt-input'
 import type { WorkbenchMenuSelection } from '@/shared/ui/contributions/workbenchUiContext'
 import { getBuddyUserContentActorReferences } from '@buddy-shared/conversation/buddyUserContent'
 import { EditorContent } from '@tiptap/vue-3'
 import { useEventListener } from '@vueuse/core'
-import { NButton } from 'naive-ui'
-import { computed, shallowRef, toRef, useTemplateRef, watch } from 'vue'
+import { computed, h, shallowRef, toRef, useTemplateRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { DesktopModelSelector } from '@/modules/models/ui'
 import { chatComposerDocumentToUserContent, createChatComposerContentFromText } from '@/modules/prompt-input'
@@ -21,13 +20,16 @@ import { SpeechRecorderButton, SpeechRecordingToolbar } from '@/modules/speech/u
 import ChatContextUsage from '@/modules/tasks/widgets/composer/ChatContextUsage.vue'
 import DesktopChatComposerInteractionHost from '@/modules/tasks/widgets/composer/DesktopChatComposerInteractionHost.vue'
 import { useChatComposer } from '@/modules/tasks/widgets/composer/useChatComposer'
+import { ContentWindowDropdown } from '@/platform/desktop/contentWindowOverlays'
 import WorkbenchMenu from '@/shared/ui/contributions/WorkbenchMenu.vue'
 import WorkbenchSlot from '@/shared/ui/contributions/WorkbenchSlot.vue'
+import { useWorkbenchAnchor } from '@/shared/ui/contributions/workbenchUiContext'
+import DesktopIcon from '@/shared/ui/icon/DesktopIcon.vue'
 import ChatInputMaterialStrip from '../materials/ChatInputMaterialStrip.vue'
 import ChatComposerSourceMenu from './ChatComposerSourceMenu.vue'
-import ChatComposerSourcePicker from './ChatComposerSourcePicker.vue'
 import ComposerTextPreview from './ComposerTextPreview.vue'
 import DesktopComposerSubmitActions from './DesktopComposerSubmitActions.vue'
+import DesktopComposerSuggestions from './DesktopComposerSuggestions.vue'
 import DesktopComposerToolbar from './DesktopComposerToolbar.vue'
 
 const props = defineProps<DesktopChatComposerProps>()
@@ -50,9 +52,9 @@ defineSlots<{
 }>()
 
 const deepSearch = defineModel<boolean>('deepSearch', { required: true })
-
 const { t } = useBuddyI18n(() => props.language)
 const resourceStrip = useTemplateRef('resourceStrip')
+const inputSurface = useTemplateRef<HTMLElement>('inputSurface')
 let insertTranscript: ((text: string) => void) | undefined
 const speech = useSpeechRecorder({
   onTranscript: (text) => {
@@ -66,14 +68,17 @@ const speechError = computed(() => speech.error.value
 const {
   activeSuggestionIndex,
   activeTrigger,
+  browserNotice,
   attachFiles,
   canSubmit,
   isLocalCommand,
+  isComposing,
   closeSuggestions,
   editor,
   isLoadingContext,
   contextLoadFailed,
   contextOptions,
+  visitedDirectories,
   navigateDirectory,
   leaveSessions,
   sessionScope,
@@ -88,12 +93,33 @@ const {
   addQuote,
   selectPanelSource: selectPanelResource,
   selectSuggestion,
+  selectedMentions,
+  clearMentionSelection,
+  toggleMentionSelection,
+  confirmMentionSelection,
+  mentionTab,
+  mentionShortcutLabels,
+  setMentionTab,
+  mentionFilter,
+  setMentionFilter,
+  isReediting,
+  editingResourceId,
+  selectionSlow,
+  cancelSelection,
+  sessionLimitReached,
+  referenceMenu,
+  referenceEditPending,
+  updateReferencePath,
+  cancelReferenceEdit,
+  handleEditKeydown,
   submit,
   sourceOptions,
   suggestions,
 } = useChatComposer({
+  browserMentions: toRef(props, 'browserMentions'),
   pasteTextAsAttachment: toRef(props, 'pasteTextAsAttachment'),
   chineseInputTriggers: toRef(props, 'chineseInputTriggers'),
+  mentionShortcuts: toRef(props, 'mentionShortcuts'),
   deepSearch,
   canSend: computed(() => props.canSend && !speech.busy.value),
   composerContent: toRef(props, 'composerContent'),
@@ -108,12 +134,13 @@ const {
   isRunning: toRef(props, 'isRunning'),
   isSending: toRef(props, 'isSending'),
   language: toRef(props, 'language'),
-  loadContextOptions: (query, deepSearch, scope) => props.loadContextOptions(query, deepSearch, scope),
+  loadContextOptions: (...args) => props.loadContextOptions(...args),
   beginImport: (files, origin) => props.beginImport(files, origin),
   importPastedText: text => props.importPastedText(text),
   restoreHistoryInput: (source, isCurrent) => props.restoreHistoryInput?.(source, isCurrent) ?? Promise.resolve(null),
   readResourceText: id => props.readResourceText(id),
-  selectSource: source => props.selectSource(source),
+  selectSource: (...args) => props.selectSource(...args),
+  selectSources: (...args) => props.selectSources(...args),
   onSend: payload => emit('send', payload),
   onUpdateContent: (content, value) => emit('updateContent', content, value),
   onLocateResource: resourceId => resourceStrip.value?.highlightResource(resourceId),
@@ -131,6 +158,14 @@ const queuesSubmission = computed(() => {
 const collaborationCount = computed(() => isLocalCommand.value ? 0 : getBuddyUserContentActorReferences(chatComposerDocumentToUserContent(props.composerContent)).length)
 const modelSelectorRef = useTemplateRef<InstanceType<typeof DesktopModelSelector>>('modelSelectorRef')
 
+useWorkbenchAnchor('composer.input', () => inputSurface.value, () => {
+  const current = editor.value
+  if (!current || current.isDestroyed)
+    return null
+  const position = current.view.coordsAtPos(current.state.selection.head)
+  return new DOMRect(position.left, position.top, position.right - position.left, position.bottom - position.top)
+})
+
 defineExpose({
   focus: () => editor.value?.commands.focus(),
   inputElement: computed(() => editor.value?.view.dom ?? null),
@@ -143,44 +178,19 @@ defineExpose({
   mentionActor,
 })
 
+const referenceDropdown = referenceMenu.dropdown(() => [{
+  key: 'edit',
+  icon: () => h(DesktopIcon, { name: 'edit', size: 15 }),
+  label: () => h('span', { class: 'inline-flex items-center gap-6' }, [t('desktop.chat.editReference'), h('kbd', { class: 'text-xs text-muted' }, 'F2')]),
+}])
 const sourceMenuOpen = shallowRef(false)
 const suggestionOptions = computed(() => suggestions.value.map(({ option }) => option))
-const chooserVisible = computed(() => !sourceMenuOpen.value && Boolean(
-  activeTrigger.value && (activeTrigger.value.kind === 'mention' || activeTrigger.value.kind === 'skill' || suggestions.value.length || isLoadingContext.value),
+const chooserVisible = computed(() => !sourceMenuOpen.value && !isComposing.value && Boolean(
+  isReediting.value || (activeTrigger.value && (activeTrigger.value.kind === 'mention' || activeTrigger.value.kind === 'skill' || suggestions.value.length || isLoadingContext.value)),
 ))
-const pending = computed(() => activeTrigger.value?.kind === 'mention' && !sessionScope.value && !suggestionOptions.value.length
-  && (isLoadingContext.value || contextOptions.value.directory?.scan === 'scanning'))
-const showLoading = shallowRef(false)
-watch(pending, (waiting, _, onCleanup) => {
-  showLoading.value = false
-  if (waiting) {
-    const timer = setTimeout(() => {
-      showLoading.value = true
-    }, 90)
-    onCleanup(() => clearTimeout(timer))
-  }
-}, { immediate: true })
-
-const suggestionView = computed<Pick<ChatComposerContextOptions, 'directory'> & { options: readonly ChatPromptContextOption[] } | undefined>((previous) => {
-  if (pending.value && !showLoading.value)
-    return previous?.directory ? previous : undefined
-  return {
-    directory: activeTrigger.value?.kind === 'mention' ? contextOptions.value.directory : undefined,
-    options: suggestionOptions.value,
-  }
-})
-
-const suggestionEmptyLabel = computed(() => {
-  if (contextLoadFailed.value)
-    return t('desktop.chat.sourcePickerLoadFailed')
-  const trigger = activeTrigger.value
-  if (trigger?.kind === 'mention')
-    return t(trigger.query ? 'desktop.chat.sourcePickerNoMatches' : 'desktop.chat.sourcePickerNoReferences')
-  if (trigger?.kind === 'skill')
-    return t(trigger.query ? 'desktop.chat.sourcePickerNoMatches' : 'desktop.chat.sourcePickerNoSkills')
-  return t('desktop.chat.sourcePickerNoMatches')
-})
 const modelInputIssueMessage = computed(() => {
+  if (modelInputIssue.value === 'browser_tools_unsupported')
+    return t('desktop.chat.browserToolsRequired')
   if (modelInputIssue.value === 'reasoning_unsupported')
     return t('desktop.chat.modelReasoningUnsupported', { value: props.selectedEffort ?? '' })
   if (modelInputIssue.value === 'service_tier_unsupported')
@@ -295,6 +305,7 @@ function captureDraft(): WorkbenchMenuSelection {
         class="desktop-chat-composer__materials"
         :class="{ 'is-floating': !inlineMaterials && !hasQueuedMessages }"
         :materials="materials"
+        :editing-resource-id="editingResourceId"
         :language="language"
         :disabled="isSending"
         removable
@@ -308,54 +319,46 @@ function captureDraft(): WorkbenchMenuSelection {
     <template #overlay>
       <DesktopChatComposerInteractionHost
         :chooser-visible="chooserVisible"
+        :reediting="isReediting"
         :interaction="interaction"
+        :selection-slow="selectionSlow"
         :language="language"
+        @cancel-selection="cancelSelection"
         @dismiss="emit('dismissInteraction', $event)"
       >
         <template #chooser>
-          <ChatComposerSourcePicker
-            v-if="suggestionView"
-            :stale="pending && !showLoading"
-            :active-index="activeSuggestionIndex"
-            keyboard-navigation
-            :accessible-label="t('desktop.chat.sourcePickerSuggestions')"
-            :empty-label="suggestionEmptyLabel"
-            :language="language"
-            :loading="isLoadingContext"
-            :loading-label="t('desktop.chat.loadingContext')"
-            :options="suggestionView.options"
-            :directory="suggestionView.directory"
-            :deep-search="deepSearch"
-            :session-scope="sessionScope"
-            :has-more-sessions="contextOptions.hasMoreSessions"
-            @leave-sessions="leaveSessions"
-            @deep-search-change="deepSearch = $event"
-            @navigate="navigateDirectory"
-            @highlight="activeSuggestionIndex = $event"
-            @enter-directory="selectSuggestion($event, 'complete')"
-            @select="selectSuggestion"
-          >
-            <template #extra>
-              <NButton
-                v-if="activeTrigger?.kind === 'skill' && manageSkills"
-                class="desktop-chat-composer__manage-skills"
-                quaternary
-                size="tiny"
-                @mousedown.prevent
-                @click="manageSkills"
-              >
-                {{ t('desktop.skills.manage') }}
-              </NButton>
-            </template>
-          </ChatComposerSourcePicker>
+          <DesktopComposerSuggestions
+            v-model:active-index="activeSuggestionIndex" :language="language" :trigger="activeTrigger"
+            :context-options="contextOptions" :visited-directories="visitedDirectories" :suggestion-options="suggestionOptions" :loading="isLoadingContext"
+            :selection-slow="selectionSlow"
+            :context-load-failed="contextLoadFailed" :browser-notice="browserNotice" :deep-search="deepSearch" :session-scope="sessionScope" :can-manage-skills="Boolean(manageSkills)"
+            :selected-mentions="selectedMentions" :shortcut-labels="mentionShortcutLabels" :session-limit-reached="sessionLimitReached"
+            :mention-tab="mentionTab" :mention-filter="mentionFilter" :reediting="isReediting" :editing-pending="referenceEditPending"
+            @edit-path="updateReferencePath" @edit-keydown="handleEditKeydown" @cancel-edit="cancelReferenceEdit"
+            @change-tab="setMentionTab" @change-filter="setMentionFilter"
+            @toggle-selection="toggleMentionSelection" @confirm-selection="confirmMentionSelection" @clear-selection="clearMentionSelection"
+            @leave-sessions="leaveSessions" @deep-search-change="deepSearch = $event" @navigate="navigateDirectory"
+            @select="selectSuggestion" @manage-skills="manageSkills?.()"
+          />
         </template>
       </DesktopChatComposerInteractionHost>
     </template>
 
     <template #editor>
-      <EditorContent v-if="editor" :editor="editor" />
+      <div v-if="editor" ref="inputSurface" class="desktop-chat-composer__surface relative" data-theme-surface="layout">
+        <EditorContent :editor="editor" />
+        <ContentWindowDropdown
+          v-if="referenceDropdown.show" v-bind="referenceDropdown" placement="bottom-start" size="small"
+          :menu-props="() => ({ role: 'menu' })"
+          :node-props="() => ({ 'role': 'menuitem', 'aria-keyshortcuts': 'F2' })"
+          @select="referenceMenu.target.value?.()" @clickoutside="referenceMenu.close"
+        />
+      </div>
       <p v-if="pasteIssueMessage" role="status" class="m-0 py-1 text-xs text-muted">
         {{ pasteIssueMessage }}
+      </p>
+      <p v-if="modelInputIssue === 'browser_tools_unsupported'" role="alert" class="m-0 py-1 text-xs text-danger">
+        {{ modelInputIssueMessage }}
       </p>
       <p v-if="speechError" role="alert" class="m-0 py-1 text-xs text-danger">
         {{ speechError }}
@@ -368,6 +371,7 @@ function captureDraft(): WorkbenchMenuSelection {
         <template #leading>
           <WorkbenchMenu target="composer.actions" :disabled="isSending" :capture="captureDraft" />
           <ChatComposerSourceMenu
+            :key="editorKey"
             v-model:show="sourceMenuOpen"
             :disabled="isSelectingFiles || isSending"
             :language="language"
@@ -500,43 +504,6 @@ function captureDraft(): WorkbenchMenuSelection {
           linear-gradient(var(--buddy-accent-surface), var(--buddy-accent-surface)),
           var(--buddy-surface-raised);
       }
-    }
-  }
-
-  &__send-trigger {
-    display: inline-flex;
-    flex: none;
-  }
-
-  &__send-action,
-  &__queue-action {
-    --n-height: var(--buddy-composer-control-height);
-
-    width: var(--buddy-composer-control-height);
-    min-width: var(--buddy-composer-control-height);
-    height: var(--buddy-composer-control-height);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    &__send-action :deep(.n-base-loading__container) {
-      box-sizing: border-box;
-      width: 1em;
-      height: 1em;
-      border: 2px solid currentColor;
-      border-right-color: transparent;
-      border-radius: 50%;
-      animation: none;
-    }
-
-    &__send-action :deep(.n-base-loading__icon) { display: none; }
-  }
-
-  &__manage-skills {
-    font-size: 0.6rem;
-    color: var(--buddy-text-muted);
-
-    &:hover {
-      color: var(--buddy-accent-text);
     }
   }
 

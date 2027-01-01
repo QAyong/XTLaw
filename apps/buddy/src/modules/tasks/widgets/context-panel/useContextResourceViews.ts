@@ -37,7 +37,7 @@ export function useContextResourceViews(panel: TaskResourcePanel, context: TaskC
         const active = visible(id)
         return active?.kind === 'files' ? active : null
       })
-      return useWorkspaceFilePreview(tab, context.files, panel.hasTab)
+      return useWorkspaceFilePreview(tab, context.files, panel.hasTab, panel.updateTreeView)
     }),
     changes: cache((id) => {
       const tab = computed(() => {

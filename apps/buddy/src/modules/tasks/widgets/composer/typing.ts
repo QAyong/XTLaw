@@ -1,22 +1,32 @@
+import type { DesktopBrowserApi } from '@buddy-shared/browser/browserDesktopApi'
+import type { BrowserSource } from '@buddy-shared/browser/session'
 import type { BuddyInputMaterial, BuddyQuoteReference } from '@buddy-shared/conversation/buddyInputMaterial'
 import type { BuddySessionReference } from '@buddy-shared/conversation/buddyUserContent'
-import type { BuddyComposerSource } from '@buddy-shared/conversation/composerResource'
 import type { BuddyServiceTier, BuddyThinkingLevel } from '@buddy-shared/conversation/modelSelection'
 import type { BuddyPermissionMode } from '@buddy-shared/permissions/permissionMode'
 import type { LocalProvider, LocalRuntimeModelOption } from '@buddy-shared/providers/providerApi'
+import type { ComposerMentionShortcuts } from '@buddy-shared/shortcuts/composerMentionShortcut'
 import type { JSONContent } from '@tiptap/core'
 import type { Ref } from 'vue'
 import type { ChatContextUsage } from '../../model/runs/typing'
 import type { RestoreHistoryInput } from '../../state/composer/restoreHistoryInput'
-import type { ChatComposerInteraction, ComposerResourceView } from '../../state/composer/typing'
+import type { ChatComposerInteraction, ComposerContextLoader, ComposerResourcesState, ComposerResourceView } from '../../state/composer/typing'
 import type { BuddyLocale } from '@/i18n/buddyI18n'
-import type { ChatComposerContextOptions, ChatComposerSessionScope, ChatComposerSubmitPayload, ChatComposerTrigger } from '@/modules/prompt-input'
+import type { ChatComposerSubmitPayload, ChatComposerTrigger } from '@/modules/prompt-input'
+
+export interface BrowserMentionContext {
+  conversationId: string
+  preferredSource: BrowserSource
+  api: Pick<DesktopBrowserApi, 'discoverForUser' | 'areReferencesCurrent' | 'discardReferences'>
+}
 
 export interface UseChatComposerOptions {
+  browserMentions?: Readonly<Ref<BrowserMentionContext | undefined>>
   restoreHistoryInput?: RestoreHistoryInput
   pasteTextAsAttachment: Readonly<Ref<boolean>>
   chineseInputTriggers: Readonly<Ref<boolean>>
   deepSearch: Readonly<Ref<boolean>>
+  mentionShortcuts?: Readonly<Ref<ComposerMentionShortcuts | undefined>>
   canSend: Readonly<Ref<boolean>>
   composerContent: Readonly<Ref<JSONContent>>
   draft: Readonly<Ref<string>>
@@ -30,11 +40,12 @@ export interface UseChatComposerOptions {
   selectedModel: Readonly<Ref<LocalRuntimeModelOption | null>>
   selectedEffort: Readonly<Ref<BuddyThinkingLevel | null>>
   selectedServiceTier: Readonly<Ref<BuddyServiceTier | null>>
-  loadContextOptions: (fileQuery: string | null, deepSearch?: boolean, sessionScope?: ChatComposerSessionScope) => Promise<ChatComposerContextOptions>
+  loadContextOptions: ComposerContextLoader
   beginImport: (files: readonly File[], origin?: 'file' | 'clipboard') => readonly string[]
   importPastedText: (text: string) => Promise<string | null>
   readResourceText: (resourceId: string) => Promise<string>
-  selectSource: (source: BuddyComposerSource) => Promise<string | null>
+  selectSource: ComposerResourcesState['selectSource']
+  selectSources: ComposerResourcesState['selectSources']
   onSend: (payload: ChatComposerSubmitPayload) => void
   onUpdateContent: (content: string, value: JSONContent) => void
   onLocateResource?: (resourceId: string) => void
@@ -55,6 +66,7 @@ export interface ChatComposerEditorOptions {
   resources: Readonly<Ref<readonly ComposerResourceView[]>>
   onUpdateContent: (content: string, value: JSONContent) => void
   onTrigger: (trigger: ChatComposerTrigger | null) => void
+  browserPickerPending?: Readonly<Ref<boolean>>
   onSuggestionKeydown: (event: KeyboardEvent) => boolean
   onPasteFiles: (files: readonly File[]) => void
   onPasteEmptyImage: (timeStamp: number) => void
@@ -72,6 +84,7 @@ export interface DesktopComposerInputDelivery {
 }
 
 export interface DesktopChatComposerProps {
+  browserMentions?: BrowserMentionContext
   restoreHistoryInput?: RestoreHistoryInput
   inputDelivery?: DesktopComposerInputDelivery
   speechEnabled?: boolean
@@ -80,6 +93,7 @@ export interface DesktopChatComposerProps {
   isUpdatingModel?: boolean
   pasteTextAsAttachment: boolean
   chineseInputTriggers: boolean
+  mentionShortcuts?: ComposerMentionShortcuts
   manageSkills?: () => void
   hasQueuedMessages?: boolean
   inlineMaterials?: boolean
@@ -95,7 +109,8 @@ export interface DesktopChatComposerProps {
   beginImport: (files: readonly File[], origin?: 'file' | 'clipboard') => readonly string[]
   importPastedText: (text: string) => Promise<string | null>
   readResourceText: (resourceId: string) => Promise<string>
-  selectSource: (source: BuddyComposerSource) => Promise<string | null>
+  selectSource: ComposerResourcesState['selectSource']
+  selectSources: ComposerResourcesState['selectSources']
   isRunning: boolean
   isStopping: boolean
   isSelectingFiles: boolean
@@ -103,7 +118,7 @@ export interface DesktopChatComposerProps {
   isUpdatingPermissionSettings: boolean
   interaction: ChatComposerInteraction | null
   language: BuddyLocale
-  loadContextOptions: (fileQuery: string | null, deepSearch?: boolean, sessionScope?: ChatComposerSessionScope) => Promise<ChatComposerContextOptions>
+  loadContextOptions: UseChatComposerOptions['loadContextOptions']
   models: ReadonlyArray<LocalRuntimeModelOption>
   permissionMode: BuddyPermissionMode
   providers: ReadonlyArray<LocalProvider>

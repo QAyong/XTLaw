@@ -69,6 +69,7 @@ import { inputMaterialInlineBytes } from '../../../shared/conversation/inputMate
 import { isBuddyThinkingLevel } from '../../../shared/conversation/modelSelection'
 import { isExecutionProfileWithin } from '../../../shared/permissions/executionProfile'
 import { renderUserQuestionReply, userQuestionReplyText } from '../../../shared/questions/userQuestionReply'
+import { canUseBrowserTabReferences } from '../browser/browserToolContract'
 import { canReadReferenceSnapshots } from '../conversations/referenceSnapshotToolContract'
 import { resolveGrantedPath } from '../directories/resolveGrantedPath'
 import { getModelFileInputMimeTypes } from '../providers/modelCapabilities'
@@ -144,7 +145,7 @@ interface TurnModelSelection extends Omit<InteractiveModelSelection, 'reasoning'
 
 interface PrepareTurnMaterializationInput {
   actorId: string
-  composer?: { content: BuddyUserContentV1, resourceIds: readonly string[], resources?: readonly BuddyUserMessageResourceSnapshot[], sourceMessageId?: string, quoteReadAvailable?: boolean }
+  composer?: { content: BuddyUserContentV1, resourceIds: readonly string[], resources?: readonly BuddyUserMessageResourceSnapshot[], sourceMessageId?: string, quoteReadAvailable?: boolean, browserTabsAvailable?: boolean }
   attachmentIds: readonly string[]
   content: string
   contextItems: readonly ChatContextItem[]
@@ -339,6 +340,7 @@ export class ChatTurnService {
         attachmentIds,
         composer: {
           sourceMessageId: userMessageId,
+          browserTabsAvailable: selectedModel.toolCall !== false && canUseBrowserTabReferences(resolvedActor.definition.settings.tools),
           quoteReadAvailable: selectedModel.toolCall !== false && canReadReferenceSnapshots(resolvedActor.definition.settings.tools),
           content: { ...draft.content, sessionReferences },
           resourceIds: resourceInputs.map(resource => resource.resourceId),
@@ -535,7 +537,7 @@ export class ChatTurnService {
         actorId: buddyId,
         attachmentIds,
         composer: draft
-          ? { content: { ...draft.content, sessionReferences }, resourceIds: resourceInputs.map(resource => resource.resourceId), resources: resourceInputs, sourceMessageId: userMessageId, quoteReadAvailable: selectedModel?.toolCall !== false && !!resolvedActor && canReadReferenceSnapshots(resolvedActor.definition.settings.tools) }
+          ? { content: { ...draft.content, sessionReferences }, resourceIds: resourceInputs.map(resource => resource.resourceId), resources: resourceInputs, sourceMessageId: userMessageId, browserTabsAvailable: selectedModel?.toolCall !== false && !!resolvedActor && canUseBrowserTabReferences(resolvedActor.definition.settings.tools), quoteReadAvailable: selectedModel?.toolCall !== false && !!resolvedActor && canReadReferenceSnapshots(resolvedActor.definition.settings.tools) }
           : undefined,
         content: '',
         contextItems: [],
@@ -700,8 +702,8 @@ export class ChatTurnService {
     return this.#launchPreparedTurn(prepared)
   }
 
-  async cancel(runId: string) {
-    await this.#options.runner.cancel(runId)
+  async cancel(runId: string, onAccepted?: () => void) {
+    await this.#options.runner.cancel(runId, 'RUN_CANCELLED', onAccepted)
     return this.#publicRun(this.#requireRun(runId))
   }
 

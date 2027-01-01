@@ -322,7 +322,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
     sessionOptions: async (query, scope) => createSessionContextOptions({
       conversations: scope
         ? await api.localChat.conversations.list(101, { spaceId: scope.spaceId, query, excludeConversationId: activeConversationId.value ?? undefined })
-        : conversations.value,
+        : query.trim() ? conversations.value : [],
       spaces: taskIndexData.spaces.value,
       activeConversationId: activeConversationId.value,
       query,
@@ -732,6 +732,7 @@ export function useTaskCapability(options: UseTaskCapabilityOptions): TaskCapabi
       importPastedText: (text: string) => !isClosing.value && lifecycle.hasCompletedInitialLoad.value ? composerResources.importText(text) : Promise.resolve(null),
       readResourceText: composerResources.readText,
       selectSource: composerResources.selectSource,
+      selectSources: composerResources.selectSources,
       importFileSnapshot: (file: File) => !isClosing.value && lifecycle.hasCompletedInitialLoad.value ? composerResources.importFileSnapshot(file) : Promise.resolve(null),
       retryResource: composerResources.retry,
       canUpdatePermissionSettings: readonly(canUpdatePermissionSettings),

@@ -8,6 +8,7 @@ import type { SpaceFileTarget } from '@buddy-shared/spaces/spaceFileApi'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
 import { mapDocuments, openDocument } from '@/modules/tasks/model/context-panel/fileDocuments'
+import { createFileTreeView, mapFileTreePaths } from '@/modules/tasks/model/context-panel/fileTreeView'
 import { readContextTab } from '@/modules/tasks/model/context-panel/readContextTab'
 import { useTaskContextPanel } from '../useTaskContextPanel'
 import { contextPanelFixture, createTaskPanel } from './contextPanelFixture'
@@ -242,6 +243,108 @@ describe('useTaskContextPanel', () => {
     panel.restoreSnapshot({ tabs: [saved, { ...saved, id: 'files:bad', target: { conversationId: 'conversation-1', root: 'relative', path: '' } }] })
     expect(panel.allTabs.value.map(tab => tab.id)).toEqual(['files:granted'])
     expect(panel.allTabs.value[0]).toMatchObject({ kind: 'files', target: saved.target })
+  })
+
+  it('restores legacy file tabs and bounds only the recoverable tree intent of invalid snapshots', () => {
+    const space = fileSpace()
+    const panel = createTaskPanel({ spaces: shallowRef([space]) })
+    const target = { spaceId: space.id, directoryId: space.primaryDirectory!.id, revision: 1, path: 'src/file.ts' }
+    const legacy = { kind: 'files', id: 'old', scope: 'draft:draft-new', target, rootName: 'workspace' }
+    const paths = ['src', 'src', '/absolute', 'D:/data', 'C:relative', '\\\\network\\share', 'one/../two', 'bad//path', '\0', '~/user', './x', 'file:///secret', 'file:secret', 'src/lib', 4]
+    panel.restoreSnapshot({ tabs: [
+      legacy,
+      { ...legacy, id: 'damaged', treeView: 'invalid' },
+      { ...legacy, id: 'bad', treeView: { treeWidth: -10, treeVisible: 1, searching: 'yes', sidebar: 'runtime', expandedKeys: paths, anchor: { key: '/outside', offset: 0 }, search: { query: 'private' } } },
+      { ...legacy, id: 'over', treeView: { treeWidth: 90000, expandedKeys: Array.from({ length: 500 }, (_, i) => `dir-${i}`), searching: true, anchor: { key: 'src', offset: 24 } } },
+      { ...legacy, id: 'huge', treeView: { expandedKeys: ['a'.repeat(4096), 'b'.repeat(4096), 'c'.repeat(4096)] } },
+    ] })
+    const tabs = panel.allTabs.value.filter(tab => tab.kind === 'files')
+    expect(tabs.map(tab => tab.id)).toEqual(['old', 'damaged', 'bad', 'over', 'huge'])
+    for (const tab of tabs.slice(0, 2)) {
+      expect(tab.target.path).toBe('src/file.ts')
+      expect(createFileTreeView(tab)).toEqual({ treeWidth: 220, treeVisible: true, searching: false, expandedKeys: [], anchor: null })
+    }
+    expect(tabs[2]!.treeView).toEqual({ treeWidth: 120, treeVisible: true, searching: false, expandedKeys: ['src', 'src/lib'], anchor: null })
+    expect(tabs[3]!.treeView).toMatchObject({ treeWidth: 1200, treeVisible: true, searching: true, anchor: null })
+    expect(tabs[3]!.treeView?.expandedKeys).toHaveLength(32)
+    expect(tabs[4]!.treeView?.expandedKeys).toHaveLength(2)
+    for (const tab of tabs)
+      expect(readContextTab(tab)).toEqual(tab)
+    expect(JSON.stringify(panel.snapshot())).not.toMatch(/private|sidebar/)
+  })
+
+  it('saves independent tree views per tab, drops consumed reveals on snapshot and ignores stale or closed tab writes', () => {
+    const space = fileSpace()
+    const spaces = shallowRef([space])
+    const panel = createTaskPanel({ spaces })
+    panel.openFiles(space.id)
+    const first = panel.activeTab.value as Extract<typeof panel.activeTab.value, { kind: 'files' }>
+    panel.openFiles(space.id)
+    const second = panel.activeTab.value as typeof first
+    expect(second.id).not.toBe(first.id)
+
+    const viewA = { treeWidth: 300, treeVisible: false, searching: false, expandedKeys: ['src'], anchor: { key: 'src/a.ts', offset: 4 } }
+    const viewB = { treeWidth: 200, treeVisible: true, searching: true, expandedKeys: [], anchor: null }
+    const treeViewOf = (target: ReturnType<typeof createTaskPanel>, id: string) => {
+      const tab = target.allTabs.value.find(item => item.id === id)
+      return tab?.kind === 'files' ? tab.treeView : undefined
+    }
+    panel.updateTreeView(first, viewA)
+    panel.updateTreeView(second, viewB, true)
+    // Deferred write is still pending until flushed, while the immediate write is already in the snapshot.
+    expect(panel.activeTab.value?.kind === 'files' && panel.activeTab.value.treeView).toBeUndefined()
+    expect(treeViewOf(panel, first.id)).toMatchObject(viewA)
+    panel.flushTreeViews()
+    expect(treeViewOf(panel, second.id)).toMatchObject(viewB)
+
+    // An explicit reveal on a tab that never reported a view survives snapshot; once reported, treeTarget is not replayed.
+    panel.locateFile({ spaceId: space.id, directoryId: space.primaryDirectory!.id, revision: 1, path: 'src/a.ts' }, 'file')
+    const revealTarget = panel.activeTab.value!.id
+    if (!treeViewOf(panel, revealTarget))
+      expect(panel.snapshot().tabs.find(tab => tab.id === revealTarget)).toHaveProperty('treeTarget')
+
+    // Wrong directory revision and stale target identity are rejected.
+    const spaceTarget = first.target as SpaceFileTarget
+    panel.updateTreeView({ ...first, target: { ...spaceTarget, revision: spaceTarget.revision + 10 } }, { ...viewA, treeWidth: 777 }, true)
+    panel.flushTreeViews()
+    expect(treeViewOf(panel, first.id)).toMatchObject(viewA)
+
+    // Closed tabs are never resurrected or written back by a late view cleanup.
+    const savedSnapshot = JSON.parse(JSON.stringify(panel.snapshot()))
+    panel.closeTab(first.id)
+    panel.updateTreeView(first, { ...viewA, treeWidth: 999 }, true)
+    panel.flushTreeViews()
+    expect(panel.allTabs.value.some(tab => tab.id === first.id)).toBe(false)
+    expect(savedSnapshot.tabs.find((tab: { id: string }) => tab.id === first.id).treeView.treeWidth).toBe(300)
+
+    const restarted = createTaskPanel({ spaces: shallowRef([space]) })
+    restarted.restoreSnapshot(savedSnapshot)
+    expect(treeViewOf(restarted, first.id)).toMatchObject(viewA)
+  })
+
+  it('maps tree expansion and anchor paths with document renames only when mapped paths change', () => {
+    const tab = {
+      id: 'files:map-tree',
+      kind: 'files' as const,
+      scope: 'workspace' as const,
+      rootName: 'root',
+      target: { spaceId: 'space', directoryId: 'dir', revision: 1, path: 'src/a.md' },
+      treeView: { treeWidth: 240, treeVisible: true, searching: false, expandedKeys: ['src', 'src/deep'], anchor: { key: 'src/deep/a.md', offset: 6 } },
+    }
+    expect(mapFileTreePaths(tab, path => path)).toBe(tab)
+    const renamed = mapFileTreePaths(tab, path => path.replace(/^src/, 'lib'))
+    expect(renamed.treeView).toEqual({ ...tab.treeView, expandedKeys: ['lib', 'lib/deep'], anchor: { key: 'lib/deep/a.md', offset: 6 } })
+    const removed = mapFileTreePaths(tab, path => path.startsWith('src/deep') ? '' : path)
+    expect(removed.treeView).toMatchObject({ expandedKeys: ['src'], anchor: null })
+    // mapFileDocuments also flushes any deferred view writes for that tab first.
+    const space = fileSpace()
+    const panel = createTaskPanel({ spaces: shallowRef([space]) })
+    panel.openFiles(space.id)
+    const opened = panel.activeTab.value as Extract<typeof panel.activeTab.value, { kind: 'files' }>
+    panel.updateTreeView(opened, tab.treeView, true)
+    expect(opened.treeView).toBeUndefined()
+    panel.mapFileDocuments(opened.id, path => path.replace(/^src/, 'lib'))
+    expect(panel.allTabs.value[0]).toMatchObject({ treeView: { expandedKeys: ['lib', 'lib/deep'], anchor: { key: 'lib/deep/a.md', offset: 6 } } })
   })
 
   it('refuses stale directory revisions instead of opening another binding', () => {

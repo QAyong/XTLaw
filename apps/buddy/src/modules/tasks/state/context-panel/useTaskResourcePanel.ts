@@ -1,5 +1,6 @@
 import type { DesktopBrowserApi, DesktopBrowserState } from '@buddy-electron/shared/desktopApi'
 import type { ArtifactFileRoot, LocalArtifact } from '@buddy-shared/artifacts/artifactApi'
+import type { DesktopBrowserPageIdentity } from '@buddy-shared/browser/browserDesktopApi'
 import type { BrowserPreferences } from '@buddy-shared/browser/browserPreferences'
 import type { LocalChangeSetSummary } from '@buddy-shared/changes/changeApi'
 import type { ContextPanelSource } from '@buddy-shared/context-panel/contextPanel'
@@ -66,7 +67,7 @@ interface TaskResourcePanelOptions extends UseTaskContextPanelOptions {
   closeContextViews?: (tabIds: readonly string[], signal?: AbortSignal, windowId?: string) => Promise<boolean>
   // Confirms a cross-window move of file and view tabs, including the child views they own, before it commits (a moved iframe reloads).
   prepareContextMove?: PrepareContextMove
-  browser: Pick<DesktopBrowserApi, 'setManualTabTask' | 'ensureSession' | 'close' | 'openArtifact' | 'openFile' | 'chooseHtml' | 'onStateChanged' | 'onChildTabOpened' | 'onDetachedPageClosed' | 'onGuestsChanged' | 'listGuests' | 'listDetachedSessions' | 'navigate'>
+  browser: Parameters<typeof useTaskBrowserSessions>[0]['browser'] & Pick<DesktopBrowserApi, 'chooseHtml' | 'onGuestsChanged' | 'listGuests' | 'listDetachedSessions'>
 }
 
 // Office files open in a document plugin tab beside the file manager, so the file manager keeps its tree for browsing.
@@ -808,6 +809,10 @@ export function useTaskResourcePanel(options: TaskResourcePanelOptions) {
     browserTabTasks: options.browserTabTasks,
     browserGuestSnapshot: guestCatalog.snapshot,
     browserStates: readonly(browserStates),
+    async revealAgentPage(page: DesktopBrowserPageIdentity) {
+      const isCurrent = currentOperation()
+      return await browserSessions.revealAgentPage(page) && isCurrent()
+    },
     fileSpacePickerOpen: readonly(fileSpacePickerOpen),
     fileSpacePickerGroup: readonly(fileSpacePickerGroup),
     setFileSpacePickerOpen,

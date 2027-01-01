@@ -57,6 +57,7 @@ export const buddyModelSchema = z.object({
   catalogMatch: z.enum(['matched', 'ambiguous', 'unmatched', 'not_applicable']),
   catalog: modelCatalogResolutionSchema,
   metadataKnown: z.boolean(),
+  toolCalling: z.boolean().optional(),
   id: z.string(),
   displayName: z.string(),
   providerId: z.string(),

@@ -26,4 +26,10 @@
 - WSL 联合 Vitest 60 个文件、734 项通过。范围包括输入框、草稿、文件和文件夹搜索、批量写入和回滚、快捷键、引用投影、Office 选区与网页引用等。服务端另跑 18 个文件、359 项通过，两次范围有交集，不累计。
 - `pnpm type-check`（应用和 Node）、变更 TS/Vue 文件的 ESLint 零警告、`git diff --check` 和 `node --check .playwright/scripts/__tests__/file-explorer.e2e.mjs` 通过。补充顶栏网页入口、多选隔离和新任务草稿测试。
 - Windows `D:\dev\Lexora-win` 干净检出 `8538a695da13930c2dc2b8cee28e86be855cf567`。从实际桌面使用开发数据目录 `.xtlaw-dev` 启动 `XTLaw Dev`，窗口响应并激活，`runtime.ready` 1 次，凭据解密和启动失败均为 0。控制台仍有 2 条 `SANDBOX_BACKGROUND_PREPARATION_FAILED` 和 1 条 `EXTENSION_OPERATION_FAILED`，上一轮预览也有相同提示，影响未确认。
-- Windows Playwright E2E、外部浏览器实际授权、真实 Office 联合交互、打包与安装包验证未跑。未合并 `master`，未推送或发布。
+- Windows Playwright E2E、外部浏览器实际授权、真实 Office 联合交互、打包与安装包验证未跑。用户在 Windows 预览反馈其他目录正常。一个不可读的空间绑定路径经 Windows 核查返回 `ENOENT`，保留原绑定。
+
+## 合并与云端验证范围
+
+本地 `master` 已快进合入 `b4067dd4cb800ba6c66b22a874296e237366ea27`。与预览提交 `8538a695d` 的差异只有文档。文件树、浏览器、引用面板相关临时分支与工作树已清理。独立聊天过程折叠功能不在本次合并范围。
+
+按要求跳过 macOS。现有 `XTLaw CI` 将 `docs/` 变更归入原生平台矩阵，无法单独取消一个平台。本次在 `QAyong/XTLaw` 以 `origin/master` 为基线，用仅含非文档差异的草稿 PR 验证，包含本地主线此前两笔聊天停止修复。执行前比对全部非文档文件并预检 `workspace=true`、`repository=true`、`native=false`。原生平台矩阵整体跳过，保留 Linux 工作区和 Windows 平台检查，不改工作流、不推送 `master`、不发布。

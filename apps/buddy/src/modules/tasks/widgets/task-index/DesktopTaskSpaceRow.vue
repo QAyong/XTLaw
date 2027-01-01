@@ -27,10 +27,9 @@ import DesktopTaskActivityIcon from './DesktopTaskActivityIcon.vue'
 import {
   desktopTaskArchiveMenuOption,
   desktopTaskDeleteMenuGroup,
-  desktopTaskMenuDivider,
   desktopTaskMenuIcons,
   desktopTaskMenuThemeOverrides,
-  desktopTaskPinMenuOption,
+  desktopTaskQuickGroup,
 } from './desktopTaskMenu'
 import DesktopTaskUnreadIndicator from './DesktopTaskUnreadIndicator.vue'
 import { useTaskHistoryDrag } from './useTaskHistoryDrag'
@@ -69,14 +68,12 @@ const pinLabel = computed(() => props.pinMode === 'pin'
   ? t('desktop.tasks.pin')
   : t('desktop.tasks.unpin'))
 const menuOptions = computed<DropdownOption[]>(() => [
-  {
+  ...desktopTaskQuickGroup([{
     icon: () => h(DesktopIcon, { component: FolderOpen20Regular }),
     key: 'open-directory',
     label: t('desktop.tasks.openSpaceWorkingDirectory'),
     show: Boolean(props.space.primaryDirectory),
-  },
-  desktopTaskPinMenuOption({ pinMode: props.pinMode, label: pinLabel.value }),
-  desktopTaskMenuDivider('task-management-divider'),
+  }], props.pinMode, pinLabel.value),
   {
     icon: () => h(DesktopIcon, { component: SkillIcon }),
     key: 'skills',

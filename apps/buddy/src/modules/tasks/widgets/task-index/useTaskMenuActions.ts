@@ -33,10 +33,10 @@ export function useTaskMenuActions(options: {
   const { t } = useBuddyI18n(options.language)
   const { clipboard, conversationExport } = useTaskEnvironment()
   const notification = useMessage()
-  const actions = computed<DropdownOption[]>(() => {
+  const items = computed(() => {
     const task = options.task()
     if (!task.taskId)
-      return []
+      return null
     const markOptions: DropdownOption[] = [
       {
         key: 'read',
@@ -55,10 +55,9 @@ export function useTaskMenuActions(options: {
     ]
     if (options.manageMarks)
       markOptions.push({ key: 'manage-marks', icon: () => h(DesktopIcon, { component: Settings20Regular }), label: t('desktop.marks.manage') })
-    return [
-      { key: 'marks', icon: () => h(DesktopIcon, { component: Tag20Regular }), label: t('desktop.marks.select'), children: markOptions },
-      { type: 'divider', key: 'task-actions-divider' },
-      {
+    return {
+      marks: { key: 'marks', icon: () => h(DesktopIcon, { component: Tag20Regular }), label: t('desktop.marks.select'), children: markOptions },
+      copy: {
         key: 'copy',
         icon: () => h(DesktopIcon, { component: Copy20Regular }),
         label: t('desktop.tasks.copy'),
@@ -70,8 +69,13 @@ export function useTaskMenuActions(options: {
           { key: 'copy-markdown', label: t('desktop.tasks.copyMarkdown'), disabled: conversationExport.busy.value },
         ],
       },
-      ...moveActions(),
-    ]
+      move: moveActions(),
+    } satisfies { marks: DropdownOption, copy: DropdownOption, move: DropdownOption[] }
+  })
+
+  const actions = computed<DropdownOption[]>(() => {
+    const entry = items.value
+    return entry ? [entry.marks, { type: 'divider', key: 'task-actions-divider' }, entry.copy, ...entry.move] : []
   })
 
   function moveActions(): DropdownOption[] {
@@ -130,5 +134,5 @@ export function useTaskMenuActions(options: {
     }
   }
 
-  return { actions, select }
+  return { actions, items, select }
 }

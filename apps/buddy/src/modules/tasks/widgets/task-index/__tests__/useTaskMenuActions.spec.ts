@@ -32,6 +32,11 @@ function fixture() {
 }
 
 describe('task copy menu', () => {
+  it('keeps the editor divider between marks and copy', () => {
+    const { first } = fixture()
+    expect(first.actions.value.map(option => option.key)).toEqual(['marks', 'task-actions-divider', 'copy'])
+  })
+
   it('exposes Markdown in the shared menu and leaves all existing copy payloads unchanged', async () => {
     const f = fixture()
     expect(f.markdownItem().label).toBe('复制为 Markdown')

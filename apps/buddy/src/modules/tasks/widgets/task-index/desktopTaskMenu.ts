@@ -19,21 +19,14 @@ export const desktopTaskMenuIcons = {
   pin: (pinMode: 'pin' | 'unpin') => () => h(DesktopIcon, { name: pinMode === 'pin' ? 'windowPin' : 'pinOff' }),
 }
 
-export function desktopTaskMenuDivider(key: string): DropdownOption {
-  return { key, type: 'divider' }
-}
-
-export function desktopTaskPinMenuOption(options: {
-  pinMode?: 'pin' | 'unpin'
-  label: string
-  show?: boolean
-}): DropdownOption {
-  return {
-    icon: desktopTaskMenuIcons.pin(options.pinMode ?? 'unpin'),
-    key: 'pin',
-    label: options.label,
-    show: options.show,
-  }
+// 快捷组以置顶收尾，只有可见的快捷项才与管理组分隔。
+export function desktopTaskQuickGroup(actions: DropdownOption[], pinMode: 'pin' | 'unpin' | undefined, label: string): DropdownOption[] {
+  const visible = actions.filter(action => action.show !== false)
+  if (pinMode)
+    visible.push({ icon: desktopTaskMenuIcons.pin(pinMode), key: 'pin', label })
+  if (visible.length)
+    visible.push({ type: 'divider', key: 'task-management-divider' })
+  return visible
 }
 
 export function desktopTaskArchiveMenuOption(label: string, disabled?: boolean): DropdownOption {
@@ -48,7 +41,7 @@ export function desktopTaskArchiveMenuOption(label: string, disabled?: boolean):
 // 末尾统一为删除分组：前置分隔线 + 全局主题危险色的图标与文案。
 export function desktopTaskDeleteMenuGroup(label: string): DropdownOption[] {
   return [
-    desktopTaskMenuDivider('delete-divider'),
+    { type: 'divider', key: 'delete-divider' },
     {
       icon: desktopTaskMenuIcons.delete,
       key: 'delete',

@@ -25,7 +25,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-it.each(['space', 'task'])('keeps both %s menus consistent and dismisses the context menu on Escape and selection', async (kind) => {
+it.each(['space', 'task', 'task-without-pin'])('keeps both %s menus consistent and dismisses the context menu on Escape and selection', async (kind) => {
   const archive = vi.fn()
   const root = document.createElement('div')
   document.body.append(root)
@@ -41,6 +41,8 @@ it.each(['space', 'task'])('keeps both %s menus consistent and dismisses the con
       : h(DesktopTaskRow, {
           taskId: 'task',
           active: false,
+          pinMode: kind === 'task' ? 'pin' : undefined,
+          moveToSpaceAvailable: kind === 'task' ? true : undefined,
           marks: [],
           marksBusy: false,
           activity: 'idle',
@@ -60,9 +62,22 @@ it.each(['space', 'task'])('keeps both %s menus consistent and dismisses the con
     await vi.waitFor(() => expect(menu()).toBeTruthy())
   }
   await open()
-  const labels = () => [...menu()!.querySelectorAll('.n-dropdown-option')].map(el => el.textContent)
+  const labels = () => [...menu()!.querySelectorAll('.n-dropdown-option, .n-dropdown-divider')].map(el => el.textContent || '|')
   const expected = labels()
-  expect(expected).toContain('归档')
+  expect(expected.filter(label => label === '|')).toHaveLength(2)
+  expect(expected.slice(-3)).toEqual(['归档', '|', kind === 'space' ? '删除' : '永久删除…'])
+  const boundary = expected.indexOf('|')
+  if (kind === 'task-without-pin') {
+    expect(boundary).toBe(2)
+    expect(expected[boundary + 1]).toBe('重命名')
+  }
+  else {
+    expect(expected[boundary - 1]).toBe('置顶')
+    if (kind === 'task') {
+      expect(boundary).toBe(3)
+      expect(expected[boundary + 1]).toContain('空间')
+    }
+  }
   function checkAppearance() {
     expect(menu()!.style.getPropertyValue('--n-font-size')).toBe('13px')
     expect(menu()!.style.getPropertyValue('--n-option-icon-size')).toBe('14px')

@@ -25,7 +25,7 @@ import {
   desktopTaskDeleteMenuGroup,
   desktopTaskMenuIcons,
   desktopTaskMenuThemeOverrides,
-  desktopTaskPinMenuOption,
+  desktopTaskQuickGroup,
 } from './desktopTaskMenu'
 import { formatTaskRelativeTime } from './taskRelativeTime'
 import { useTaskHistoryDrag } from './useTaskHistoryDrag'
@@ -137,7 +137,7 @@ const pinLabel = computed(() => props.pinMode === 'pin'
   : t('desktop.tasks.unpin'))
 const marker = computed(() => props.marks.find(mark => mark.id === props.markState?.markId)
   ?? (props.markState?.unread ? { name: t('desktop.marks.unread'), description: t('desktop.marks.unreadDescription'), color: 'var(--buddy-accent-solid)' } : null))
-const { actions: taskActions, select: selectTaskAction } = useTaskMenuActions({
+const { items: taskItems, select: selectTaskAction } = useTaskMenuActions({
   task: () => props,
   language: () => props.language,
   assignMark: (_, markId) => emit('assignMark', markId),
@@ -148,12 +148,8 @@ const { actions: taskActions, select: selectTaskAction } = useTaskMenuActions({
   moveToSpace: () => emit('moveToSpace'),
 })
 const actions = computed<DropdownOption[]>(() => [
-  ...taskActions.value,
-  desktopTaskPinMenuOption({
-    pinMode: props.pinMode,
-    label: pinLabel.value,
-    show: props.pinMode !== undefined,
-  }),
+  ...desktopTaskQuickGroup(taskItems.value ? [taskItems.value.marks, taskItems.value.copy] : [], props.pinMode, pinLabel.value),
+  ...(taskItems.value?.move ?? []),
   ...(taskWindows
     ? [{
         key: 'move-window',

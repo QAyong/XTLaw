@@ -12,17 +12,17 @@
 
 ## 当前记录
 
-2026-11-25 及之后的记录留在本目录：
+2026-12-29 及之后的记录留在本目录：
 
-- [2026-12-07 上游桌面修复与 Windows 环境集成](upstream-20261207-integration.md)
-- [2026-12-04 上游桌面修复集成](upstream-20261204-integration.md)
-- [2026-11-30 上游 MCP、图片滚动、自动保存和 Gemini 修复](upstream-20261130-integration.md)
-- [2026-11-27 上游 Pi、桌面首屏与 MCP 修复](upstream-20261127-integration.md)
-- [2026-11-25 上游桌面修复](upstream-20261125-integration.md)（流式文本、草稿冲突、任务活动排序、取消提示和文件引擎）
+- [2027-01-01 文件树与浏览器专项移植](upstream-20270101-files-browser.md)
+- [2027-01-01 输入框 @ 分类与多选](upstream-20270101-mentions.md)
+- [2026-12-30 对话大纲问答分行专项移植](upstream-20261230-outline.md)
+- [2026-12-30 模型快照同步与终端重启专项移植](upstream-20261230-snapshot-terminal.md)
+- [2026-12-29 历史全文搜索专项移植](upstream-20261229-history-search.md)
 
 ## 已归档
 
-2026-11-21 及更早的记录已移到 [`../archive/upstream/`](../archive/upstream/)，文件名不变，目录里没有逐文件索引，按文件名日期查找；归档规则见 [`../archive/README.md`](../archive/README.md)。早期分轮记录也在其中：`upstream-round-1`、`upstream-remaining`、`upstream-round-4`。
+2026-12-25 及更早的记录已移到 [`../archive/upstream/`](../archive/upstream/)，文件名不变，目录里没有逐文件索引，按文件名日期查找；归档规则见 [`../archive/README.md`](../archive/README.md)。早期分轮记录也在其中：`upstream-round-1`、`upstream-remaining`、`upstream-round-4`。
 
 ## 后续维护
 

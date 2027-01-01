@@ -73,7 +73,7 @@ pnpm exec playwright test --config .playwright/scripts/playwright.config.mjs bro
 
 1. 联调期间无需回退原预览。Windows 原克隆保持在 42fbee67，现有 Electron 进程未关闭。隔离测试副本不能用作正式回退备份。
 2. 正式切换前先退出对应程序及后台服务。为开发目录 C:\Users\Lenovo\.xtlaw-dev 建立完整的 .xtlaw-dev.bak-日期 备份，另行备份实际使用的外部数据目录，确认可读和可恢复。正式环境应另备其自己的目录，禁止混用开发数据。记录原应用提交及库版本。
-3. 在干净克隆检出明确提交，按 [Windows 开发说明](../windows-dev-notes.md) 从桌面上下文启动，核对本次 runtime.ready 和 credential.decrypt.failed 日志，再检查历史、分支、草稿、头像、插件窗口和权限。此次未对现有开发配置执行这一步。
+3. 在干净克隆检出明确提交，按 [Windows 开发说明](../../windows-dev-notes.md) 从桌面上下文启动，核对本次 runtime.ready 和 credential.decrypt.failed 日志，再检查历史、分支、草稿、头像、插件窗口和权限。此次未对现有开发配置执行这一步。
 4. 回退时先停新版，另存升级后的数据和新增工作。恢复同一时间点的整套旧目录与关联数据，使用与备份匹配的旧程序启动。禁止旧程序直开 v51、手动降低 user_version 或混用两个版本的 WAL 文件。恢复旧备份会丢失备份后的修改，需要单独保全。
 
 本地尚未执行全量 check:buddy、全量 E2E、安装包打包及安装验证和正式用户库升级。原工作区的两份未跟踪规格草案未纳入合并或 PR。

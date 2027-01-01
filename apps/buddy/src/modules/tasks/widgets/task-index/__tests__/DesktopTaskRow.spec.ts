@@ -105,8 +105,7 @@ it('keeps permanent deletion at the bottom of the shared menu and routes it to t
   const options = f.root.querySelector<HTMLElement>('.test-dropdown-options')!
   const labels = [...options.querySelectorAll('button')].map(button => button.textContent?.trim())
   expect(labels).toContain('归档')
-  expect(labels).toContain('永久删除…')
-  expect(options.textContent?.indexOf('归档')).toBeLessThan(options.textContent?.indexOf('永久删除…') ?? -1)
+  expect(labels.slice(-2)).toEqual(['归档', '删除'])
   const deleteAction = options.querySelector<HTMLButtonElement>('[data-dropdown-key="delete"]')!
   deleteAction.click()
   expect(f.deleted).toHaveBeenCalledOnce()

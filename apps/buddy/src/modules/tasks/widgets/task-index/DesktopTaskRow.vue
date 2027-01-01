@@ -159,7 +159,7 @@ const actions = computed<DropdownOption[]>(() => [
     : []),
   { icon: desktopTaskMenuIcons.edit, key: 'rename', label: t('desktop.tasks.renameTask') },
   desktopTaskArchiveMenuOption(t('desktop.archive.archive'), props.archiveBusy),
-  ...desktopTaskDeleteMenuGroup(t('desktop.archive.permanentDelete')),
+  ...desktopTaskDeleteMenuGroup(t('common.delete')),
 ])
 
 function handleAction(action: string | number) {

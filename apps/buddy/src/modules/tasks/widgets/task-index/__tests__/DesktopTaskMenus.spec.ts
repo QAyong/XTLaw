@@ -65,7 +65,7 @@ it.each(['space', 'task', 'task-without-pin'])('keeps both %s menus consistent a
   const labels = () => [...menu()!.querySelectorAll('.n-dropdown-option, .n-dropdown-divider')].map(el => el.textContent || '|')
   const expected = labels()
   expect(expected.filter(label => label === '|')).toHaveLength(2)
-  expect(expected.slice(-3)).toEqual(['归档', '|', kind === 'space' ? '删除' : '永久删除…'])
+  expect(expected.slice(-3)).toEqual(['归档', '|', '删除'])
   const boundary = expected.indexOf('|')
   if (kind === 'task-without-pin') {
     expect(boundary).toBe(2)

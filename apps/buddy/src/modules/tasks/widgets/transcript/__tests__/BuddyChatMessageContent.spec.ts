@@ -29,6 +29,13 @@ describe('buddyChatMessageContent', () => {
     expect(parseHtml(html).querySelector('.buddy-chat-user-bubble__body')?.textContent?.trim()).toBe(text)
   })
 
+  it('only enables grouped image layout in assistant replies', async () => {
+    const text = '![a](https://example.com/a.png)\n\n![b](https://example.com/b.png)'
+    const reply = parseHtml(await renderMessage('assistant', text))
+    expect(reply.querySelectorAll('.assistant-image-layout .paragraph-node')).toHaveLength(1)
+    expect(await renderMessage('user', text)).not.toContain('assistant-image-layout')
+  })
+
   it('renders assistant Markdown links', async () => {
     const html = await renderMessage('assistant', '参考 **说明** 和 [版本](https://example.com)')
     const document = parseHtml(html)

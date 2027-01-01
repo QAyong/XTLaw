@@ -63,9 +63,6 @@ export function useTaskIndexController(options: UseTaskIndexControllerOptions) {
     expandedSpaceIds: new Set(activeSpaces.value
       .filter(space => isSpaceExpanded(space.id))
       .map(space => space.id)),
-    markedTaskIds: new Set([...options.markStates().values()]
-      .filter(state => state.markId !== null)
-      .map(state => state.conversationId)),
     pinnedItems: options.pinnedItems.value,
     spaces: options.spaces.value,
     tasks: options.tasks.value,

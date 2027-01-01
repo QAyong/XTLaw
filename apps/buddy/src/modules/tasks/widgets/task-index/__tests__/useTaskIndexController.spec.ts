@@ -86,7 +86,7 @@ function createController(input: {
 }
 
 describe('task index presentation', () => {
-  it.each([false, true])('prioritizes custom marks only within each Space and restores order when cleared (pinned: %s)', (pinned) => {
+  it.each([false, true])('keeps Space task order across mark add, change, and clear (pinned: %s)', (pinned) => {
     const spaces = shallowRef<readonly LocalSpace[]>([space('a'), space('b')])
     const pins = shallowRef<readonly DesktopTaskPinnedItem[]>([
       ...(pinned ? [{ kind: 'space' as const, id: 'b' }, { kind: 'space' as const, id: 'a' }] : []),
@@ -104,12 +104,13 @@ describe('task index presentation', () => {
       ['global-new', null],
       ['global-marked', null],
       ['global-pinned', null],
-    ].map(([id, spaceId]) => ({
+    ].map(([id, spaceId], index) => ({
       id,
       spaceId,
       title: id,
       activity: 'idle',
-      updatedAt: '2026-09-08T00:00:00.000Z',
+      updatedAt: '2026-09-01T00:00:00.000Z',
+      lastActivityAt: `2026-09-08T12:00:${String(59 - index).padStart(2, '0')}.000Z`,
     } as LocalConversationSummary))
     const tasks = shallowRef<readonly LocalConversationSummary[]>(originalTasks)
     const state = (conversationId: string, markId: string | null = null, unread = false): LocalTaskMarkState => ({
@@ -130,28 +131,64 @@ describe('task index presentation', () => {
       : ['a', ...aTasks, 'b', ...bTasks]
     const originalATasks = ['a-new', 'a-marked-new', 'a-unread', 'a-marked-old', 'a-old']
     const originalBTasks = ['b-new', 'b-marked']
-    expect(spaceRows()).toEqual(expectedRows(originalATasks, originalBTasks))
+    const originalGlobalTasks = ['global-new', 'global-marked']
 
+    const expectUnchangedPresentation = (unreadIds: string[]) => {
+      const unreadSet = new Set(unreadIds)
+      expect(spaceRows()).toEqual(expectedRows(originalATasks, originalBTasks))
+      expect(rowIds(controller.taskRows.value)).toEqual(originalGlobalTasks)
+      if (!pinned)
+        expect(rowIds(controller.pinnedRows.value)).toEqual(['global-pinned'])
+      expect(controller.pinnedItems.value).toEqual(originalPins)
+      expect(tasks.value).toBe(originalTasks)
+
+      const taskRows = [...controller.spaceRows.value, ...controller.pinnedRows.value, ...controller.taskRows.value]
+        .flatMap(row => row.kind === 'task' ? [row] : [])
+      expect(taskRows.map(row => row.task.id).sort()).toEqual([...originalATasks, ...originalBTasks, ...originalGlobalTasks, 'global-pinned'].sort())
+      for (const row of taskRows) {
+        const source = originalTasks.find(task => task.id === row.task.id)!
+        expect(row.hasUnread).toBe(unreadSet.has(row.task.id))
+        expect(row.task.lastActivityAt).toBe(source.lastActivityAt)
+        expect(row.task.updatedAt).toBe(source.updatedAt)
+      }
+
+      const rowsWithSpaceHeaders = pinned ? controller.pinnedRows.value : controller.spaceRows.value
+      for (const spaceId of ['a', 'b']) {
+        const header = rowsWithSpaceHeaders.find(row => row.kind === 'space' && row.space.id === spaceId)
+        expect(header?.hasUnread).toBe(originalTasks.some(task => task.spaceId === spaceId && unreadSet.has(task.id)))
+      }
+    }
+
+    expectUnchangedPresentation(['a-unread'])
+
+    // Adding custom marks to later tasks must not lift them above earlier tasks.
     markStates.value = new Map([
       [unread.conversationId, unread],
-      ...['a-marked-new', 'a-marked-old', 'b-marked', 'global-marked', 'global-pinned']
+      ...['a-marked-old', 'a-old', 'b-marked', 'global-marked', 'global-pinned']
         .map(id => [id, state(id, 'custom')] as const),
     ])
-    expect(spaceRows()).toEqual(expectedRows(
-      ['a-marked-new', 'a-marked-old', 'a-new', 'a-unread', 'a-old'],
-      ['b-marked', 'b-new'],
-    ))
-    expect(rowIds(controller.taskRows.value)).toEqual(['global-new', 'global-marked'])
-    expect(controller.pinnedItems.value).toEqual(originalPins)
-    expect(tasks.value.map(task => task.id)).toEqual(originalTasks.map(task => task.id))
-    if (!pinned)
-      expect(rowIds(controller.pinnedRows.value)).toEqual(['global-pinned'])
+    expectUnchangedPresentation(['a-unread'])
 
+    // Changing mark ids, combining marks with unread, or toggling unread keeps positions and unread badges.
     markStates.value = new Map([
-      [unread.conversationId, unread],
-      ['a-marked-old', state('a-marked-old', null, true)],
+      ['a-unread', state('a-unread', 'custom-2', false)],
+      ['a-marked-old', state('a-marked-old', 'custom-2', true)],
+      ['a-old', state('a-old', 'custom-3')],
+      ['b-marked', state('b-marked', null, true)],
+      ['global-marked', state('global-marked', 'custom-2')],
+      ['global-pinned', state('global-pinned', null, true)],
     ])
-    expect(spaceRows()).toEqual(expectedRows(originalATasks, originalBTasks))
+    expectUnchangedPresentation(['a-marked-old', 'b-marked', 'global-pinned'])
+
+    // Clearing marks (including empty mark state entries) still keeps the original order.
+    markStates.value = new Map([
+      ['a-old', state('a-old', null, false)],
+      ['b-marked', state('b-marked', null, false)],
+    ])
+    expectUnchangedPresentation([])
+
+    markStates.value = new Map()
+    expectUnchangedPresentation([])
   })
 
   it('keeps folded Spaces and pinned order across refresh while expanding newly introduced Spaces', async () => {

@@ -35,7 +35,6 @@ describe('taskIndexProjection pinned conversations', () => {
   it('pins a conversation that belongs to a Space', () => {
     const projection = resolveTaskIndexProjection({
       expandedSpaceIds: new Set(['space-a']),
-      markedTaskIds: new Set(),
       pinnedItems: [{ kind: 'conversation', id: 'task-a1' }],
       spaces: [createSpace('space-a')],
       tasks: [createTask('task-a1', 'space-a'), createTask('task-a2', 'space-a')],
@@ -50,7 +49,6 @@ describe('taskIndexProjection pinned conversations', () => {
   it('keeps a pinned Space conversation out of the pinned Space expansion', () => {
     const projection = resolveTaskIndexProjection({
       expandedSpaceIds: new Set(['space-a']),
-      markedTaskIds: new Set(),
       pinnedItems: [{ kind: 'space', id: 'space-a' }, { kind: 'conversation', id: 'task-a1' }],
       spaces: [createSpace('space-a')],
       tasks: [createTask('task-a1', 'space-a'), createTask('task-a2', 'space-a')],
@@ -66,7 +64,6 @@ describe('taskIndexProjection pinned conversations', () => {
   it('drops pinned conversations that no longer exist', () => {
     const projection = resolveTaskIndexProjection({
       expandedSpaceIds: new Set(['space-a']),
-      markedTaskIds: new Set(),
       pinnedItems: [{ kind: 'conversation', id: 'task-gone' }],
       spaces: [createSpace('space-a')],
       tasks: [createTask('task-a1', 'space-a')],
@@ -82,7 +79,6 @@ describe('taskIndexProjection conversation limit', () => {
   it('caps the tasks group and appends an expand row with the remaining count', () => {
     const projection = resolveTaskIndexProjection({
       expandedSpaceIds: new Set(),
-      markedTaskIds: new Set(),
       pinnedItems: [],
       spaces: [],
       tasks,
@@ -102,7 +98,6 @@ describe('taskIndexProjection conversation limit', () => {
     const projection = resolveTaskIndexProjection({
       expandedConversationGroups: new Set([DESKTOP_TASK_SIDEBAR_TASKS_GROUP_KEY]),
       expandedSpaceIds: new Set(),
-      markedTaskIds: new Set(),
       pinnedItems: [],
       spaces: [],
       tasks,
@@ -115,7 +110,6 @@ describe('taskIndexProjection conversation limit', () => {
   it('caps a Space conversation list independently', () => {
     const projection = resolveTaskIndexProjection({
       expandedSpaceIds: new Set(['space-a']),
-      markedTaskIds: new Set(),
       pinnedItems: [],
       spaces: [createSpace('space-a')],
       tasks: Array.from({ length: 7 }, (_, index) => createTask(`task-a${index}`, 'space-a')),
@@ -133,7 +127,6 @@ describe('taskIndexProjection conversation limit', () => {
   it('does not add an expand row when the group fits the limit', () => {
     const projection = resolveTaskIndexProjection({
       expandedSpaceIds: new Set(),
-      markedTaskIds: new Set(),
       pinnedItems: [],
       spaces: [],
       tasks: tasks.slice(0, DESKTOP_TASK_SIDEBAR_CONVERSATION_LIMIT),
@@ -148,7 +141,6 @@ describe('taskIndexProjection unread summaries', () => {
   it('follows the sidebar location of pinned conversations and folders', () => {
     const input = {
       expandedSpaceIds: new Set<string>(),
-      markedTaskIds: new Set(['task-marked']),
       pinnedItems: [
         { kind: 'conversation', id: 'task-pinned' },
         { kind: 'space', id: 'space-pinned' },
@@ -174,7 +166,6 @@ describe('taskIndexProjection unread summaries', () => {
     const input = {
       conversationLimit: 1,
       expandedSpaceIds: new Set<string>(),
-      markedTaskIds: new Set<string>(),
       pinnedItems: [],
       spaces: [],
       tasks: [createTask('visible', null), createTask('hidden', null)],
@@ -190,6 +181,27 @@ describe('taskIndexProjection unread summaries', () => {
       unreadTaskIds: new Set(['hidden']),
     })
     expect(expanded.taskRows.map(row => [row.kind, row.hasUnread])).toEqual([['task', false], ['task', true]])
+  })
+})
+
+describe('taskIndexProjection Space task order', () => {
+  it('keeps input order within regular and pinned Spaces', () => {
+    const projection = resolveTaskIndexProjection({
+      expandedSpaceIds: new Set(['space-a', 'space-b']),
+      pinnedItems: [{ kind: 'space', id: 'space-b' }],
+      spaces: [createSpace('space-a'), createSpace('space-b')],
+      tasks: [
+        createTask('a-second', 'space-a'),
+        createTask('a-first', 'space-a'),
+        createTask('a-third', 'space-a'),
+        createTask('b-second', 'space-b'),
+        createTask('b-first', 'space-b'),
+      ],
+    })
+    const labels = (rows: typeof projection.spaceRows) => rows.map(row => row.kind === 'space' ? row.space.id : row.kind === 'task' ? row.task.id : row.key)
+
+    expect(labels(projection.spaceRows)).toEqual(['space-a', 'a-second', 'a-first', 'a-third'])
+    expect(labels(projection.pinnedRows)).toEqual(['space-b', 'b-second', 'b-first'])
   })
 })
 

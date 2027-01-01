@@ -65,7 +65,9 @@ describe('generation tool schema through the public Pi extension lifecycle', () 
       await session.prompt('Use the compatible image model')
       snapshot = {}
       await session.prompt('Continue without a configured image route')
-      expect(payloads).toHaveLength(4)
+      snapshot = { generate: { mode: 'auto', target: candidates[0]!.target, fallbacks: [] } }
+      await session.prompt('Use the default order or choose a specific model')
+      expect(payloads).toHaveLength(5)
       const tools = payloads.map(payload => (payload as { tools: Array<{ function: { name: string, description: string, parameters: Schema } }> }).tools.find(tool => tool.function.name === 'lexora_image_generate')?.function)
       expect(JSON.stringify(payloads[0])).toContain('When the user asks to create or generatively edit an image, use lexora_image_generate')
       expect(tools[0]!.description).toContain('Generate only: backend_declaration')
@@ -82,6 +84,11 @@ describe('generation tool schema through the public Pi extension lifecycle', () 
       expect(tools[2]!.description).toContain('actual model capabilities are unverified')
       expect(tools[2]!.parameters.properties.referenceIds!.maxItems).toBe(4)
       expect(tools[3]).toBeUndefined()
+      expect(tools[0]!.parameters.properties.model).toBeUndefined()
+      expect(tools[4]!.parameters.properties.model).toBeDefined()
+      expect(tools[4]!.parameters.required).not.toContain('model')
+      expect(tools[4]!.description).toContain('default order')
+      expect(tools[4]!.description).toContain('Custom image model')
     }
     finally {
       session.dispose()

@@ -83,7 +83,9 @@ function createImageGenerationTool(options: CreateImageGenerationExtensionOption
     execute: async (toolCallId, parameters, signal, _onUpdate, context) => {
       if (!isImageGenerationToolInput(parametersSchema, parameters) || !options.getRunId())
         return imageToolFailure('VALIDATION_FAILED')
-      if (description && !(parameters.referenceIds || parameters.referencePaths ? description.edit : description.generate).length)
+      const operation = parameters.referenceIds || parameters.referencePaths ? 'edit' : 'generate'
+      const routes = description?.[operation]
+      if (routes && (!routes.length || (parameters.model !== undefined && !routes.some(route => route.id === parameters.model))))
         return imageToolFailure('IMAGE_GENERATION_UNSUPPORTED')
       const outputPath = parameters.outputPath.trim()
       const model = context.model
@@ -107,6 +109,7 @@ function createImageGenerationTool(options: CreateImageGenerationExtensionOption
           executionSignal.throwIfAborted()
         return imageToolFailure(failure.code, {
           ...failure,
+          selectedModel: parameters.model,
           outputPath,
           inspectionReferences: parameters.referenceIds?.some(id => id.startsWith('image:')),
         })
@@ -136,6 +139,7 @@ function imageToolFailure(
     artifactIds?: string[]
     retainedOutputs?: ImageGenerationRetainedOutput[]
     outputPath?: string
+    selectedModel?: string
     inspectionReferences?: boolean
   } = {},
 ) {
@@ -174,6 +178,8 @@ function imageToolFailure(
   }
   if (code === 'IMAGE_GENERATION_BLOCKED')
     message = `No new image request was submitted because a matching request in this run is active or unresolved. ${message}`
+  if (options.selectedModel)
+    message += ` Requested model: ${JSON.stringify(options.selectedModel)}. Do not switch models or retry through the default queue without user approval.`
   const details = {
     artifactIds,
     ...(retainedOutputs.length ? { retainedOutputs } : {}),

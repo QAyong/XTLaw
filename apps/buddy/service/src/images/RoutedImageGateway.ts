@@ -1,8 +1,8 @@
 import type { Api, Model } from '@earendil-works/pi-ai'
-import type { ImageCandidate, ImageCatalog, ImagePreferences, ImageSupport, ImageTarget } from '../../../shared/images/imagePreferences'
+import type { ImageCandidate, ImageCatalog, ImagePolicy, ImagePreferences, ImageSupport, ImageTarget } from '../../../shared/images/imagePreferences'
 import type { ProviderService } from '../providers/ProviderService'
 import type { ImageGenerationDescription, ImageGenerationGateway, ImageGenerationInput, ImageGenerationResult, ImageGenerationRoute } from './ImageGenerationGateway'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { imageOutputOptionsSchema, imagePolicyTargets, resolveImagePolicy } from '../../../shared/images/imagePreferences'
 import { ImageGenerationError } from './ImageGenerationGateway'
 import { nativeImageSupport, supportsImageRequest } from './imageGenerationSupport'
@@ -23,6 +23,28 @@ interface RoutedImageGatewayOptions {
   preferences: () => Promise<ImagePreferences>
 }
 
+interface AutoImageCandidate {
+  target: ImageTarget
+  title: string
+  owner: string
+  support: ImageSupport
+  isDefault: boolean
+}
+
+function imageTargetKey(target: ImageTarget): string {
+  return target.kind === 'model'
+    ? JSON.stringify(['model', target.providerId, target.modelId])
+    : JSON.stringify(['plugin', target.extensionId, target.modelId])
+}
+
+function imageRouteId(target: ImageTarget): string {
+  return `img-${createHash('sha256').update(imageTargetKey(target)).digest('hex').slice(0, 24)}`
+}
+
+function routeCapabilitySource(target: ImageTarget): ImageGenerationRoute['capabilitySource'] {
+  return target.kind === 'plugin' ? 'backend_declaration' : 'adapter_constraints'
+}
+
 export class RoutedImageGateway implements ImageGenerationGateway {
   readonly options: RoutedImageGatewayOptions
   constructor(options: RoutedImageGatewayOptions) { this.options = options }
@@ -36,27 +58,71 @@ export class RoutedImageGateway implements ImageGenerationGateway {
     const preferences = input.preferences ?? catalog.preferences
     const current: ImageTarget = { kind: 'model', providerId: input.model.provider, modelId: input.model.id }
     const nativeSupported = this.options.native.supports(input.model)
-    const routes = (operation: 'generate' | 'edit'): ImageGenerationRoute[] => {
-      const policy = resolveImagePolicy(preferences, operation)
-      const targets = policy.mode === 'native'
-        ? [current]
-        : [...policy.mode === 'auto' && nativeSupported ? [current] : [], ...imagePolicyTargets(policy)]
+    const generatePolicy = resolveImagePolicy(preferences, 'generate')
+    const editPolicy = resolveImagePolicy(preferences, 'edit')
+    const routes = (policy: ImagePolicy, operation: 'generate' | 'edit'): ImageGenerationRoute[] => {
+      if (policy.mode === 'auto') {
+        return this.#autoCandidates(catalog.candidates, imagePolicyTargets(policy), operation, current, input.model.name, nativeSupported)
+          .map(candidate => ({
+            target: candidate.target,
+            title: candidate.title,
+            owner: candidate.owner,
+            support: candidate.support,
+            capabilitySource: routeCapabilitySource(candidate.target),
+            id: imageRouteId(candidate.target),
+            isDefault: candidate.isDefault,
+          }))
+      }
+      const targets = policy.mode === 'native' ? [current] : imagePolicyTargets(policy)
       const seen = new Set<string>()
       return targets.flatMap((target) => {
-        const key = JSON.stringify(target)
+        const key = imageTargetKey(target)
         if (seen.has(key))
           return []
         seen.add(key)
-        const candidate = catalog.candidates.find(candidate => JSON.stringify(candidate.target) === key)
+        const candidate = catalog.candidates.find(candidate => imageTargetKey(candidate.target) === key)
         const isCurrent = target.kind === 'model' && target.providerId === current.providerId && target.modelId === current.modelId
         if (isCurrent && nativeSupported)
           return [{ target, title: input.model.name, support: nativeImageSupport, capabilitySource: 'adapter_constraints' as const }]
         if (!candidate?.available || !candidate.support.operations.includes(operation))
           return []
-        return [{ target, title: candidate.title, support: candidate.support, capabilitySource: target.kind === 'plugin' ? 'backend_declaration' as const : 'adapter_constraints' as const }]
+        return [{ target, title: candidate.title, support: candidate.support, capabilitySource: routeCapabilitySource(target) }]
       })
     }
-    return { generate: routes('generate'), edit: routes('edit') }
+    return { mode: generatePolicy.mode, editMode: editPolicy.mode, generate: routes(generatePolicy, 'generate'), edit: routes(editPolicy, 'edit') }
+  }
+
+  #autoCandidates(
+    catalogCandidates: readonly ImageCandidate[],
+    defaultTargets: readonly ImageTarget[],
+    operation: 'generate' | 'edit',
+    current: Extract<ImageTarget, { kind: 'model' }>,
+    currentTitle: string,
+    nativeSupported: boolean,
+  ): AutoImageCandidate[] {
+    const pool = new Map<string, Omit<AutoImageCandidate, 'isDefault'>>()
+    for (const candidate of catalogCandidates) {
+      const key = imageTargetKey(candidate.target)
+      if (!candidate.available || !candidate.support.operations.includes(operation) || pool.has(key))
+        continue
+      pool.set(key, { target: candidate.target, title: candidate.title, owner: candidate.owner, support: candidate.support })
+    }
+    const currentKey = imageTargetKey(current)
+    if (nativeSupported && !catalogCandidates.some(candidate => imageTargetKey(candidate.target) === currentKey))
+      pool.set(currentKey, { target: current, title: currentTitle, owner: current.providerId, support: nativeImageSupport })
+
+    const result: AutoImageCandidate[] = []
+    for (const target of defaultTargets) {
+      const key = imageTargetKey(target)
+      const entry = pool.get(key)
+      if (!entry)
+        continue
+      pool.delete(key)
+      result.push({ ...entry, isDefault: true })
+    }
+    for (const entry of pool.values())
+      result.push({ ...entry, isDefault: false })
+    return result
   }
 
   async catalog(): Promise<ImageCatalog> {
@@ -84,8 +150,26 @@ export class RoutedImageGateway implements ImageGenerationGateway {
     const policy = resolveImagePolicy(input.preferences ?? await this.options.preferences(), operation)
     const output = imageOutputOptionsSchema.parse(input.output ?? {})
     const current: ImageTarget = { kind: 'model', providerId: input.model.provider, modelId: input.model.id }
-    const nativeSupported = this.options.native.supports(input.model) && supportsImageRequest(nativeImageSupport, operation, input.inputImages.length, output)
-    const targets = policy.mode === 'native' ? [current] : [...policy.mode === 'auto' && nativeSupported ? [current] : [], ...imagePolicyTargets(policy)]
+    const modelRoute = input.modelRoute
+    if (modelRoute !== undefined && policy.mode !== 'auto')
+      throw new ImageGenerationError('IMAGE_GENERATION_UNSUPPORTED', { retryable: false })
+
+    let targets: ImageTarget[]
+    if (policy.mode === 'auto' && modelRoute !== undefined) {
+      const catalog = await this.catalog()
+      input.signal.throwIfAborted()
+      const candidate = this.#autoCandidates(catalog.candidates, imagePolicyTargets(policy), operation, current, input.model.name, this.options.native.supports(input.model))
+        .find(candidate => imageRouteId(candidate.target) === modelRoute)
+      if (!candidate
+        || !supportsImageRequest(candidate.support, operation, input.inputImages.length, output)
+        || (candidate.target.kind === 'plugin' && input.inputImages.some(image => !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType)))) {
+        throw new ImageGenerationError('IMAGE_GENERATION_UNSUPPORTED', { retryable: false })
+      }
+      targets = [candidate.target]
+    }
+    else {
+      targets = policy.mode === 'native' ? [current] : imagePolicyTargets(policy)
+    }
     if (!targets.length)
       throw new ImageGenerationError('IMAGE_GENERATION_UNSUPPORTED', { retryable: true })
     const plugins = targets.some(target => target.kind === 'plugin') ? await this.options.plugins?.candidates(input.signal) ?? [] : []
@@ -93,13 +177,13 @@ export class RoutedImageGateway implements ImageGenerationGateway {
     const visited = new Set<string>()
     let failure: unknown
     for (const [index, target] of targets.entries()) {
-      const key = JSON.stringify(target)
+      const key = imageTargetKey(target)
       if (visited.has(key))
         continue
       visited.add(key)
       input.signal.throwIfAborted()
       try {
-        const plugin = target.kind === 'plugin' ? plugins.find(candidate => JSON.stringify(candidate.target) === JSON.stringify(target)) : undefined
+        const plugin = target.kind === 'plugin' ? plugins.find(candidate => imageTargetKey(candidate.target) === key) : undefined
         const selected = target.kind === 'model' ? (await this.options.providers.listModels(target.providerId)).find(model => model.id === target.modelId) : undefined
         const provider = selected?.type === 'image-generation' && target.kind === 'model' ? (await this.options.providers.listProviders()).find(provider => provider.id === target.providerId) : undefined
         const support = target.kind === 'plugin' ? plugin?.support : selected?.type === 'image-generation' ? resolveProviderImageAdapter(provider?.baseUrl).support : nativeImageSupport

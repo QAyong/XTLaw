@@ -6,6 +6,10 @@ import { Check } from 'typebox/value'
 import { readRecord } from '../events/toolPresentationSupport'
 import { nativeImageSupport } from './imageGenerationSupport'
 
+function allowsModelChoice(description: ImageGenerationDescription, operation: 'generate' | 'edit') {
+  return (operation === 'edit' ? description.editMode ?? description.mode : description.mode) === 'auto'
+}
+
 export function createImageGenerationParameters(description?: ImageGenerationDescription) {
   const operationSupports = description ? [description.generate.map(route => route.support), description.edit.map(route => route.support)].filter(supports => supports.length) : [[nativeImageSupport]]
   const supports = operationSupports.flat()
@@ -57,6 +61,15 @@ export function createImageGenerationParameters(description?: ImageGenerationDes
       description: `Local images to send to the image provider, using absolute or workspace-relative paths. Images follow referenceIds in order. Combined limit: ${maxReferences}.`,
     }))
   }
+  if (description) {
+    const choices = (['generate', 'edit'] as const).flatMap(operation => allowsModelChoice(description, operation) ? description[operation] : [])
+    const ids = new Set(choices.flatMap(route => route.id ? [route.id] : []))
+    if (ids.size) {
+      properties.model = Type.Optional(Type.Union([...ids].map(id => Type.Literal(id)), {
+        description: 'Omit for the ordered default queue. To select a single model without fallback, pass its exact id for this operation.',
+      }))
+    }
+  }
   return Type.Object(properties, {
     additionalProperties: false,
     ...(maxReferences > 0 && description?.generate.length === 0 ? { anyOf: [{ required: ['referenceIds'] }, { required: ['referencePaths'] }] } : {}),
@@ -91,8 +104,20 @@ export function describeImageGeneration(description?: ImageGenerationDescription
   const base = 'Generate or edit images. Pass all intended images explicitly via referenceIds (conversation images) and/or referencePaths (local files). Images are numbered IDs first, then paths. Without either field the backend receives only the prompt. Size, background and quality are requests, not guarantees; inspect actual outputs before claiming those properties. A local publication failure may return retainedOutputs: copy and present those saved files without another generation request.'
   if (!description)
     return `${base} Backend capabilities have not been declared; accepted adapter parameters do not guarantee backend support for generation, editing or transparency.`
+  const label = (route: ImageGenerationDescription['generate'][number]) => route.id ? JSON.stringify({ title: route.title, owner: route.owner, id: route.id }) : route.title
   const routes = (operation: 'generate' | 'edit') => description[operation].length
-    ? description[operation].map(route => `${route.title}: ${route.capabilitySource}; sizes=${route.support.sizes.join(',')}; quality=${route.support.qualities.join(',')}; background=${route.support.backgrounds.join(',')}${route.support.resolutions ? `; resolution=${route.support.resolutions.join(',')}` : ''}${route.support.aspectRatios ? `; aspectRatio=${route.support.aspectRatios.join(',')}` : ''}${operation === 'edit' ? `; references<=${Math.min(4, route.support.maxReferenceImages)}` : ''}`).join(' | ')
+    ? description[operation].map(route => `${label(route)}: ${route.capabilitySource}; sizes=${route.support.sizes.join(',')}; quality=${route.support.qualities.join(',')}; background=${route.support.backgrounds.join(',')}${route.support.resolutions ? `; resolution=${route.support.resolutions.join(',')}` : ''}${route.support.aspectRatios ? `; aspectRatio=${route.support.aspectRatios.join(',')}` : ''}${operation === 'edit' ? `; references<=${Math.min(4, route.support.maxReferenceImages)}` : ''}`).join(' | ')
     : 'unavailable under the current policy'
-  return `${base} Current routes in priority order: generate [${routes('generate')}]; edit [${routes('edit')}]. backend_declaration is advertised by the backend; adapter_constraints are accepted transport parameters and actual model capabilities are unverified. Each output variant is a complete parameter combination from one candidate. Pixel size cannot be combined with resolution or aspectRatio. Select a variant belonging to the requested generate or edit operation; required output may be {} when that operation supports auto defaults; fallback remains limited to the configured policy.`
+  const policy = (operation: 'generate' | 'edit') => {
+    if (!description[operation].length)
+      return 'unavailable'
+    if (!allowsModelChoice(description, operation))
+      return 'fixed order; omit model'
+    const defaults = description[operation].filter(route => route.isDefault).map(route => route.id)
+    return defaults.length ? `default order ${JSON.stringify(defaults)}` : 'no default; select a model explicitly'
+  }
+  const order = description.mode === 'auto' || description.editMode === 'auto'
+    ? `Use generate without references and edit with references. For each operation follow its policy: generate (${policy('generate')}), edit (${policy('edit')}). Where model ids are listed, omit model for ordinary requests to preserve the default order and retryable fallback. Pass an exact id when the user names a model, a specific capability or style justifies a different choice, or no default is available. If the named model is unavailable, tell the user instead of substituting. Explicit selection runs only that model. Use its supported parameters. Available routes`
+    : 'Current routes in priority order'
+  return `${base} ${order}: generate [${routes('generate')}]; edit [${routes('edit')}]. backend_declaration is advertised by the backend; adapter_constraints are accepted transport parameters and actual model capabilities are unverified. Each output variant is a complete parameter combination from one candidate. Pixel size cannot be combined with resolution or aspectRatio. Select a variant belonging to the requested generate or edit operation; required output may be {} when that operation supports auto defaults; fallback remains limited to the configured policy.`
 }

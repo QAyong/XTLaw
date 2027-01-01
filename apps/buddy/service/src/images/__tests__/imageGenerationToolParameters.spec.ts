@@ -2,7 +2,7 @@ import type { ImageSupport } from '../../../../shared/images/imagePreferences'
 import type { ImageGenerationRoute } from '../ImageGenerationGateway'
 import { Check } from 'typebox/value'
 import { describe, expect, it } from 'vitest'
-import { createImageGenerationParameters, isImageGenerationToolInput } from '../imageGenerationToolParameters'
+import { createImageGenerationParameters, describeImageGeneration, isImageGenerationToolInput } from '../imageGenerationToolParameters'
 
 const input = { prompt: 'fixture', outputPath: 'fixture.png' }
 const generator = route({ operations: ['generate'], maxReferenceImages: 0, sizes: ['1024x1024'], qualities: ['high'], backgrounds: ['opaque'] })
@@ -10,6 +10,26 @@ const fallback = route({ operations: ['generate'], maxReferenceImages: 0, sizes:
 const editor = route({ operations: ['edit'], maxReferenceImages: 2, sizes: ['auto'], qualities: ['auto'], backgrounds: ['auto'] })
 
 describe('image generation parameter contracts', () => {
+  const defaults = { ...generator, id: 'primary', isDefault: true }
+  const other = { ...fallback, id: 'other', isDefault: false }
+  const request = { ...input, output: { size: '1024x1024', quality: 'high', background: 'opaque' } }
+
+  it('keeps the ordered queue optional to override and distinguishes other models from defaults', () => {
+    const description = { mode: 'auto' as const, generate: [defaults, other], edit: [] }
+    const schema = createImageGenerationParameters(description)
+    expect(Check(schema, request)).toBe(true)
+    expect(Check(schema, { ...request, model: 'other', output: { size: '1536x1024', quality: 'low', background: 'transparent' } })).toBe(true)
+    expect(Check(schema, { ...request, model: 'missing' })).toBe(false)
+    expect(describeImageGeneration(description)).toContain('default order ["primary"]')
+    expect(describeImageGeneration({ ...description, generate: [other] })).toContain('no default; select a model explicitly')
+  })
+
+  it.each(['selected', 'native'] as const)('does not expose a model override for %s', (mode) => {
+    const schema = createImageGenerationParameters({ mode, generate: [defaults], edit: [] })
+    expect(Check(schema, request)).toBe(true)
+    expect(Check(schema, { ...request, model: 'primary' })).toBe(false)
+  })
+
   it('accepts complete candidate combinations and rejects impossible mixtures across fallback routes', () => {
     const schema = createImageGenerationParameters({ generate: [generator, fallback], edit: [] })
     expect(Check(schema, { ...input, output: { size: '1024x1024', quality: 'high', background: 'opaque' } })).toBe(true)

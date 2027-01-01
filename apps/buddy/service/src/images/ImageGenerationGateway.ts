@@ -1,6 +1,6 @@
 import type { Api, ImageContent, Model } from '@earendil-works/pi-ai'
 import type { ImageGenerationErrorCode, ImageGenerationErrorDiagnostic, ImageGenerationOutcome, ImageGenerationRetainedOutput, ImageRequestRef } from '../../../shared/images/imageGeneration'
-import type { ImageOutputOptions, ImagePreferencesSnapshot, ImageSource, ImageSupport, ImageTarget } from '../../../shared/images/imagePreferences'
+import type { ImageOutputOptions, ImagePolicy, ImagePreferencesSnapshot, ImageSource, ImageSupport, ImageTarget } from '../../../shared/images/imagePreferences'
 import { imageGenerationRetainedOutputSchema, readImageDiagnostic } from '../../../shared/images/imageGeneration'
 
 export { IMAGE_GENERATION_ERROR_CODES } from '../../../shared/images/imageGeneration'
@@ -16,6 +16,7 @@ export interface ImageGenerationInput {
   preferences?: ImagePreferencesSnapshot
   inputImages: readonly ImageContent[]
   model: Model<Api>
+  modelRoute?: string
   prompt: string
   signal: AbortSignal
 }
@@ -33,6 +34,9 @@ export interface ImageGenerationGateway {
 }
 
 export interface ImageGenerationRoute {
+  id?: string
+  isDefault?: boolean
+  owner?: string
   target: ImageTarget
   title: string
   support: ImageSupport
@@ -40,6 +44,8 @@ export interface ImageGenerationRoute {
 }
 
 export interface ImageGenerationDescription {
+  mode?: ImagePolicy['mode']
+  editMode?: ImagePolicy['mode']
   generate: ImageGenerationRoute[]
   edit: ImageGenerationRoute[]
 }

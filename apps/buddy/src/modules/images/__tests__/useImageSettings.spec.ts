@@ -114,6 +114,49 @@ describe('image settings automatic persistence', () => {
     expect(f.saved()).toEqual({ understand: alternate, generate: selected })
   })
 
+  it('persists a shared ordered list across generate auto and selected while allowing an empty auto list', async () => {
+    const first = selected.target!
+    const second = alternate.target!
+    const initial: ImagePolicy = { mode: 'selected', target: first, fallbacks: [second] }
+    const f = fixture({ generate: initial })
+    await f.ready()
+    expect(f.settings.policy('generate')).toEqual(initial)
+
+    f.settings.change('generate', { mode: 'auto', target: first, fallbacks: [second] })
+    await f.idle()
+    expect(f.saved().generate).toEqual({ mode: 'auto', target: first, fallbacks: [second] })
+
+    f.settings.change('generate', { mode: 'auto', target: null, fallbacks: [] })
+    await f.idle()
+    expect(f.saved().generate).toEqual({ mode: 'auto', target: null, fallbacks: [] })
+    expect(f.settings.failedOperations.value.size).toBe(0)
+
+    f.settings.change('generate', { mode: 'selected', target: null, fallbacks: [] })
+    await nextTick()
+    expect(f.settings.policy('generate')).toEqual({ mode: 'selected', target: null, fallbacks: [] })
+    expect(f.saved().generate).toEqual({ mode: 'auto', target: null, fallbacks: [] })
+    expect(f.settings.failedOperations.value.size).toBe(0)
+
+    f.settings.change('generate', { mode: 'selected', target: second, fallbacks: [first] })
+    await f.idle()
+    expect(f.saved().generate).toEqual({ mode: 'selected', target: second, fallbacks: [first] })
+    expect(f.settings.policy('generate')).toEqual({ mode: 'selected', target: second, fallbacks: [first] })
+  })
+
+  it('loads legacy auto policies with only fallbacks and normalizes their order on mode change', async () => {
+    const first = selected.target!
+    const second = alternate.target!
+    const legacyAuto: ImagePolicy = { mode: 'auto', target: null, fallbacks: [second, first] }
+    const f = fixture({ generate: legacyAuto })
+    await f.ready()
+    expect(f.settings.policy('generate')).toEqual(legacyAuto)
+
+    f.settings.change('generate', { ...f.settings.policy('generate'), mode: 'selected' })
+    await f.idle()
+    expect(f.saved().generate).toEqual({ mode: 'selected', target: second, fallbacks: [first] })
+    expect(f.settings.failedOperations.value.size).toBe(0)
+  })
+
   it('serializes full-object writes and preserves newer drafts while a previous write completes', async () => {
     const f = fixture()
     await f.ready()

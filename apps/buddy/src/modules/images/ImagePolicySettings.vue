@@ -15,6 +15,25 @@ const { t } = useBuddyI18n(() => props.language)
 const modes = computed(() => (['auto', 'selected', 'native'] as const).map(value => ({ value, label: t(`images.mode.${value}`) })))
 const targets = computed(() => imagePolicyTargets(props.policy))
 const candidates = computed(() => props.candidates.filter(candidate => candidate.support.operations.some(operation => props.operation === 'generate' ? operation === 'generate' || operation === 'edit' : operation === 'understand' || operation === 'document')))
+const modelLabel = computed(() => {
+  if (props.operation === 'generate' && props.policy.mode === 'auto')
+    return t('images.defaultModel')
+  return t(props.policy.mode === 'auto' ? 'images.supplement' : 'images.model')
+})
+const modelDescription = computed(() => {
+  if (props.operation !== 'generate')
+    return undefined
+  if (props.policy.mode === 'auto')
+    return t(targets.value.length ? 'images.generateAutoHint' : 'images.generateAutoEmptyHint')
+  return t('images.generateSelectedHint')
+})
+function changeMode(mode: ImagePolicy['mode']) {
+  if (props.operation !== 'generate') {
+    emit('change', { ...props.policy, mode })
+    return
+  }
+  emit('change', { ...props.policy, mode, target: targets.value[0] ?? null, fallbacks: targets.value.slice(1) })
+}
 function changeTargets(targets: ImageTarget[]) {
   emit('change', { ...props.policy, target: targets[0] ?? null, fallbacks: targets.slice(1) })
 }
@@ -27,10 +46,10 @@ function changeTargets(targets: ImageTarget[]) {
         v-bind="controlAttrs"
         class="image-policy-mode justify-self-end"
         :model-value="policy.mode" :options="modes" :disabled="disabled"
-        @update:model-value="emit('change', { ...policy, mode: $event })"
+        @update:model-value="changeMode"
       />
     </DesktopSettingRow>
-    <DesktopSettingRow v-if="policy.mode !== 'native'" v-slot="{ controlAttrs }" :data-settings-target="`models.${operation}Model`" :label="t(policy.mode === 'auto' ? 'images.supplement' : 'images.model')" :error="policy.mode === 'selected' && !targets.length ? t('images.required') : null">
+    <DesktopSettingRow v-if="policy.mode !== 'native'" v-slot="{ controlAttrs }" :data-settings-target="`models.${operation}Model`" :label="modelLabel" :description="modelDescription" :error="policy.mode === 'selected' && !targets.length ? t('images.required') : null">
       <ImageModelsSelect v-bind="controlAttrs" :targets="targets" :candidates="candidates" :language="language" :placeholder="t(policy.mode === 'auto' ? 'images.optional' : 'images.choose')" :disabled="disabled" @change="changeTargets" />
     </DesktopSettingRow>
     <slot />

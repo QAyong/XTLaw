@@ -31,6 +31,7 @@ const MAX_REFERENCE_PATH_LENGTH = 4096
 const LOCAL_PATH_REFERENCES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 export interface GenerateConversationImageInput {
+  model?: string
   output?: Partial<ImageOutputOptions>
   outputPath: string
   prompt: string
@@ -133,7 +134,7 @@ export class ImageGenerationService {
       const hash = (value: string) => createHash('sha256').update(value).digest('hex')
       const begun = invocation && this.#options.requests
         ? await this.#options.requests.begin(this.#options.conversationId, invocation.runId, invocation.toolCallId, {
-            fingerprint: hash(JSON.stringify({ prompt: request.prompt.trim(), output, references: references.images.map(image => ({ mimeType: image.mimeType, digest: hash(image.data) })) })),
+            fingerprint: hash(JSON.stringify({ model: request.model, prompt: request.prompt.trim(), output, references: references.images.map(image => ({ mimeType: image.mimeType, digest: hash(image.data) })) })),
             destination: hash(extname(destination) ? destination : `${destination}.png`),
           }, references.images.map((image, index) => {
             const sha256 = createHash('sha256').update(Buffer.from(image.data, 'base64')).digest('hex')
@@ -173,6 +174,7 @@ export class ImageGenerationService {
           preferences,
           inputImages: references.images,
           model,
+          modelRoute: request.model,
           prompt: request.prompt.trim(),
           signal,
         })

@@ -569,6 +569,7 @@ describe('conversation image generation with local reference paths', () => {
   function createPathFixture(options: { authorize?: (ids: readonly string[]) => void } = {}) {
     const authorized: string[][] = []
     const submitted: Array<{ data: string, mimeType: string }> = []
+    const modelRoutes: Array<string | undefined> = []
     const begun: Array<{ identity: unknown, references: unknown }> = []
     const validate = vi.spyOn(nativeImage, 'runNativeImage')
     let saved: Parameters<ImageGenerationServiceOptions['artifactService']['registerGeneratedImages']>[0] | undefined
@@ -597,6 +598,7 @@ describe('conversation image generation with local reference paths', () => {
       },
       imageGenerationGateway: { supports: () => true, generate: async (input) => {
         submissions++
+        modelRoutes.push(input.modelRoute)
         submitted.push(...input.inputImages.map(item => ({ data: item.data, mimeType: item.mimeType })))
         return { images: [{ bytes: new Uint8Array(png), mimeType: 'image/png' }], responseId: 'response-1' }
       } },
@@ -605,6 +607,7 @@ describe('conversation image generation with local reference paths', () => {
       service,
       authorized,
       submitted,
+      modelRoutes,
       begun,
       validate,
       get saved() { return saved },
@@ -613,6 +616,16 @@ describe('conversation image generation with local reference paths', () => {
   }
 
   const invocation = () => ({ runId: randomUUID(), toolCallId: 'fixture' })
+
+  it('passes model overrides separately from the chat model and distinguishes their request identities', async () => {
+    const fixture = createPathFixture()
+    const runId = randomUUID()
+    for (const route of [undefined, 'first', 'second']) {
+      await generate(fixture.service, { model: route, outputPath: 'result.png', prompt: 'Draw' }, model, new AbortController().signal, grants, publication.writeFiles, { runId, toolCallId: randomUUID() })
+    }
+    expect(fixture.modelRoutes).toEqual([undefined, 'first', 'second'])
+    expect(new Set(fixture.begun.map(item => JSON.stringify(item.identity))).size).toBe(3)
+  })
 
   it('appends relative and absolute local files after referenceIds without leaking paths or changing lineage', async () => {
     await mkdir(join(workspace, 'refs'))

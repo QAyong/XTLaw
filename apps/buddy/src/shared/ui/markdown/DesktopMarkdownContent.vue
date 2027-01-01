@@ -177,6 +177,8 @@ const animateStreaming = computed(() => (
   justify-content: center;
   align-items: center;
   container-type: inline-size;
+  --image-gap: 8px;
+  gap: var(--image-gap);
 
   > .desktop-markdown-image {
     width: auto;
@@ -186,29 +188,29 @@ const animateStreaming = computed(() => (
     border-radius: var(--buddy-radius-micro);
   }
 
-  // Break after the second image even if four narrow portraits would fit in one row.
+  // Keep four images in two rows without adding a spacer row between them.
   &:has(> :nth-child(4):last-child) {
-    &::after {
-      content: '';
-      flex-basis: 100%;
-      order: 1;
-    }
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, auto));
+    justify-items: center;
+  }
 
-    > :nth-child(n + 3) {
-      order: 2;
+  @container (width < 400px) {
+    > .desktop-markdown-image {
+      grid-column: 1 / -1;
     }
   }
 
   @container (min-width: 400px) {
-    > .desktop-markdown-image:not(:only-child) {
-      max-width: 50%;
+    &:where(:not(:has(> :nth-child(4):last-child))) > .desktop-markdown-image:not(:only-child) {
+      max-width: calc((100% - var(--image-gap)) / 2);
     }
   }
 
   @container (min-width: 600px) {
     &:has(> :nth-child(3):last-child) > .desktop-markdown-image,
     &:has(> :nth-child(5)) > .desktop-markdown-image {
-      max-width: calc(100% / 3);
+      max-width: calc((100% - 2 * var(--image-gap)) / 3);
     }
   }
 }

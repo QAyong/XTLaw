@@ -217,7 +217,7 @@ function highlight(index: number, fromPointer = false) {
       </NButton>
     </div>
     <div :id="panelId" ref="list" class="chat-composer-source-picker__list min-h-0 overflow-y-auto pt-[0.15rem] pr-[0.35rem] pb-[0.35rem] pl-[0.35rem]" :role="tab ? 'tabpanel' : undefined" :aria-labelledby="tab ? `${panelId}-${tab}` : undefined" :inert="stale" :aria-busy="loading || directory?.scan === 'scanning'" @scroll.passive="showScrolledRows">
-      <div role="listbox" :aria-label="accessibleLabel" :aria-multiselectable="selectedMentions ? true : undefined">
+      <div role="listbox" :aria-label="accessibleLabel" :aria-multiselectable="selectedMentions ? tab !== 'pages' : undefined">
         <span v-if="loading && !stale && !directory && !visibleOptions.length" role="status" class="chat-composer-source-picker__empty block text-muted text-[0.7rem] py-[0.55rem] px-[0.4rem]">
           {{ loadingLabel }}
         </span>
@@ -282,7 +282,7 @@ function highlight(index: number, fromPointer = false) {
             <button
               v-if="keyboardNavigation && ((option.entryKind === 'directory' && option.path) || option.kind === 'sessionGroup')"
               type="button" tabindex="-1" aria-keyshortcuts="Tab" :class="{ invisible: index !== activeIndex }"
-              class="chat-composer-source-picker__enter inline-flex flex-none items-center justify-center gap-[5px] h-6 px-1.5 mr-1 rounded-micro border-1 border-solid border-border text-fg text-[11.5px] font-500 leading-[18px] whitespace-nowrap cursor-pointer ui-focus-ring hover:(border-accent-border-hover bg-raised text-accent-text) active:bg-accent-surface-pressed"
+              class="chat-composer-source-picker__enter inline-flex flex-none items-center justify-center gap-[5px] h-6 px-1.5 mr-1 rounded-micro border-1 border-solid border-border text-fg text-[11.5px] font-500 leading-[18px] whitespace-nowrap cursor-pointer ui-focus-ring hover:(border-accent-border-hover bg-raised text-accent-text) active:bg-pressed"
               @click.stop="emit('enterDirectory', option)"
             >
               {{ t('desktop.chat.sourcePickerEnterDirectory') }}<kbd aria-hidden="true" class="relative top-[1px] font-[inherit] text-[10px] font-400 text-muted">Tab</kbd>

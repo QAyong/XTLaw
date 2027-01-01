@@ -140,7 +140,7 @@ const suggestionEmptyLabel = computed(() => {
           <input
             ref="pathInput" v-model="editPath" :aria-label="t('desktop.chat.editReference')" type="text" autocomplete="off" :spellcheck="false" :readonly="!trigger || editingPending"
             :aria-controls="panelId" :aria-busy="!trigger || editingPending" aria-autocomplete="list"
-            class="flex-1 min-w-0 h-7 box-border rounded-micro pl-2 pr-7 border-1 border-solid border-border focus:border-focus outline-none bg-composer text-composer-fg text-xs font-mono"
+            class="flex-1 min-w-0 h-7 box-border rounded-micro pl-2 pr-7 border-1 border-solid border-border focus:border-focus outline-none bg-surface text-fg text-xs font-mono"
             @keydown.stop="emit('editKeydown', $event)" @blur="emit('cancelEdit', false)"
           >
           <span v-if="selectionSlow" class="absolute right-2 flex pointer-events-none" role="status" :aria-label="t('desktop.chat.mentionPending')"><NSpin :size="14" /></span>

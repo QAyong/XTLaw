@@ -53,7 +53,6 @@ export interface UseChatComposerOptions {
 }
 
 export interface ChatComposerEditorOptions {
-  isLinuxWorkspace?: Readonly<Ref<boolean>>
   restoreHistoryInput?: RestoreHistoryInput
   pasteTextAsAttachment: Readonly<Ref<boolean>>
   chineseInputTriggers: Readonly<Ref<boolean>>

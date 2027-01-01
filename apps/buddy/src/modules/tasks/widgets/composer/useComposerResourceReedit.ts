@@ -1,5 +1,5 @@
-import type { Editor } from '@tiptap/core'
 import type { BuddyComposerResource } from '@buddy-shared/conversation/composerResource'
+import type { Editor } from '@tiptap/core'
 import type { UseChatComposerOptions } from './typing'
 import type { useChatComposerSuggestions } from './useChatComposerSuggestions'
 import type { ChatPromptContextOption } from '@/modules/prompt-input'
@@ -16,6 +16,7 @@ interface ResourceEdit {
   resourceId: string
   path: string
   directory: boolean
+  fromSpace: boolean
   initial: string
 }
 
@@ -55,7 +56,10 @@ export function useComposerResourceReedit(options: UseChatComposerOptions, query
     if (!path)
       return
     const directory = resource.kind === 'directory' || resource.localReference?.kind === 'directory'
-    return { editor, from, path, directory, resourceId: resource.resourceId, initial: '' }
+    const source = 'source' in resource ? resource.source : undefined
+    const origin = source && 'localReference' in source ? source.origin : source
+    const fromSpace = Boolean(origin && 'spaceId' in origin)
+    return { editor, from, path, directory, fromSpace, resourceId: resource.resourceId, initial: '' }
   }
 
   function openMenu(editor: Editor, from: number, x: number, y: number) {
@@ -78,7 +82,10 @@ export function useComposerResourceReedit(options: UseChatComposerOptions, query
       return false
     current = edit
     query.editingResourceId.value = edit.resourceId
-    initialize(edit)
+    if (edit.fromSpace && !query.contextOptions.value.directory?.workingDirectory)
+      void query.loadContextOptions('').then(() => initialize(edit))
+    else
+      initialize(edit)
     return true
   }
 

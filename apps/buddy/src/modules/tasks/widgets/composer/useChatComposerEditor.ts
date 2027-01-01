@@ -1,6 +1,7 @@
 import type { BuddyResourceQuote } from '@buddy-shared/conversation/buddyUserContent'
 import type { JSONContent } from '@tiptap/core'
 import type { ChatComposerEditorOptions } from './typing'
+import type { useComposerResourceReedit } from './useComposerResourceReedit'
 import type { BuddyI18nKey } from '@/i18n/buddyI18n'
 import { shouldRecoverEmptyClipboardPng } from '@buddy-electron/shared/desktopClipboard'
 import { resolveBuddyQuoteReference } from '@buddy-shared/conversation/buddyInputMaterial'
@@ -13,7 +14,7 @@ import { useEditor } from '@tiptap/vue-3'
 import { computed, nextTick, onScopeDispose, shallowRef, watch } from 'vue'
 import { useBuddyI18n } from '@/i18n/buddyI18n'
 import { chatComposerDocumentToUserContent, createChatComposerContentFromText, findChatComposerTrigger, getChatComposerResourceIds, serializeChatComposerContent, shouldSubmitChatComposerKey } from '@/modules/prompt-input'
-import { CHAT_COMPOSER_CLIPBOARD_TYPE, ChatComposerActorReference, ChatComposerDocument, ChatComposerPromptDirective, ChatComposerQuoteReference, ChatComposerResourceClipboard, ChatComposerResourceReference, ChatComposerSessionReference, dispatchComposerEdit, moveChatComposerResourceSelection, replaceChatComposerDocument } from '@/modules/prompt-input/ui'
+import { CHAT_COMPOSER_CLIPBOARD_TYPE, ChatComposerActorReference, ChatComposerDocument, ChatComposerPromptDirective, ChatComposerQuoteReference, ChatComposerResourceClipboard, ChatComposerResourceReference, ChatComposerSessionReference, dispatchComposerEdit, moveChatComposerResourceSelection, replaceChatComposerDocument, restoreChatComposerState, skipChatComposerResourceSelection } from '@/modules/prompt-input/ui'
 import { useContentWindowScope } from '@/platform/desktop/useContentWindowScope'
 import { resolveFileIcon } from '@/shared/ui/file-icon'
 import { readReferenceClipboard } from '@/shared/ui/selection/referenceClipboard'
@@ -22,8 +23,9 @@ import { shouldAttachPastedText } from '../../model/composer/pastedText'
 import { inputMaterialLabel } from '../../model/materials/inputMaterialView'
 import { parseSessionReferenceClipboard } from '../../model/sessionReferenceClipboard'
 import { useChatHistoryPaste } from './useChatHistoryPaste'
+import { composerResourcePath } from './useComposerResourceReedit'
 
-export function useChatComposerEditor(options: ChatComposerEditorOptions) {
+export function useChatComposerEditor(options: ChatComposerEditorOptions, reedit: ReturnType<typeof useComposerResourceReedit>) {
   const { t } = useBuddyI18n(options.language)
   const contentJSON = shallowRef(resolveComposerContent(options.composerContent.value, options.draft.value))
   const serializedContent = computed(() => serializeChatComposerContent(contentJSON.value))
@@ -38,7 +40,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
   watch([options.draftId, options.editorKey], () => {
     pasteIssue.value = null
   }, { flush: 'sync' })
-  let isComposing = false
+  const isComposing = shallowRef(false)
   let isHydrating = false
 
   const { ownerDocument } = useContentWindowScope()
@@ -73,7 +75,8 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
       ChatComposerDocument,
       ChatComposerResourceReference.configure({
         resourcePresentation: (id) => {
-          const name = resourceById.value.get(id)?.name ?? 'file'
+          const resource = resourceById.value.get(id)
+          const name = resource?.name ?? 'file'
           const imageLabel = imageLabels.value.get(id)
           const iconName = resolveFileIcon(name)
           return {
@@ -82,6 +85,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
             isImage: Boolean(imageLabel),
             label: imageLabel ?? `@${name}`,
             text: imageLabel ?? `@${name}`,
+            title: resource ? composerResourcePath(resource) : undefined,
           }
         },
       }),
@@ -117,6 +121,16 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
         return false
       },
       handleDOMEvents: {
+        contextmenu: (view, event) => {
+          const current = editor.value
+          if (!current || isComposing.value || historyPaste.pending.value || event.defaultPrevented)
+            return false
+          const chip = (event.target as Element).closest<HTMLElement>('[data-type="chat-resource-reference"]')
+          if (!chip || !reedit.openMenu(current, view.posAtDOM(chip, 0), event.clientX, event.clientY))
+            return false
+          event.preventDefault()
+          return true
+        },
         beforeinput: blockPendingInput,
         // ProseMirror parses the clipboard before handlePaste. Handle the paste
         // here so history restore and long text are consumed before that parse.
@@ -127,23 +141,30 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
             return false
           return handleEditorPaste(event)
         },
-        drop: blockPendingInput,
+        drop: (view, event) => {
+          reedit.cancel()
+          return blockPendingInput(view, event)
+        },
         compositionend: () => {
-          isComposing = false
+          isComposing.value = false
           queueMicrotask(refreshActiveTrigger)
           return false
         },
         compositionstart: () => {
-          isComposing = true
-          options.onTrigger(null)
+          isComposing.value = true
           return false
         },
       },
     },
     onBlur: ({ event }) => {
+      isComposing.value = false
       // A native browser authorization dialog can temporarily take window focus.
-      if (!options.browserPickerPending?.value || event.relatedTarget)
+      if (!reedit.current && (!options.browserPickerPending?.value || event.relatedTarget))
         options.onTrigger(null)
+    },
+    onTransaction: ({ transaction }) => {
+      if (transaction.docChanged || transaction.selectionSet)
+        reedit.cancel()
     },
     onFocus: refreshActiveTrigger,
     onSelectionUpdate: refreshActiveTrigger,
@@ -164,6 +185,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     const current = editor.value
     if (!current)
       return
+    reedit.cancel()
     const version = ++migration
     if (!surface) {
       surface = current.view.dom.parentElement
@@ -183,6 +205,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
       current.view.updateState(current.state)
   })
   watch(() => [...options.rejectedResourceIds()], () => {
+    reedit.cancel()
     const current = editor.value
     if (current)
       current.view.dispatch(current.state.tr)
@@ -201,6 +224,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
         return
       }
 
+      reedit.cancel()
       const nextContent = resolveComposerContent(composerContent, draft)
       const current = editor.value
       if (current) {
@@ -233,9 +257,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
             .setDocAttribute('sessionReferences', document.attrs.sessionReferences)
           if (reset) {
             const nextState = EditorState.create({ doc: document, plugins: current.state.plugins })
-            current.emit('beforeTransaction', { editor: current, transaction, nextState })
-            current.view.updateState(nextState)
-            current.emit('transaction', { editor: current, transaction, appendedTransactions: [] })
+            restoreChatComposerState(current, nextState, transaction)
           }
           else if (isQuoteInsertion(current.getJSON(), nextContent)) {
             replaceChatComposerDocument(current, chatComposerDocumentToUserContent(nextContent))
@@ -260,12 +282,18 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
   }
 
   function handleEditorKeydown(event: KeyboardEvent) {
+    if (isComposing.value || event.isComposing || event.keyCode === 229)
+      return false
     if (options.isSending.value) {
       if (event.key === 'Enter') {
         event.preventDefault()
         return true
       }
       return false
+    }
+    if (editor.value && !historyPaste.pending.value && reedit.handleKeydown(editor.value, event)) {
+      event.preventDefault()
+      return true
     }
     if (options.onSuggestionKeydown(event))
       return true
@@ -285,19 +313,18 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     if (
       (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
       && !event.altKey
-      && !event.ctrlKey
-      && !event.metaKey
       && !event.shiftKey
-      && moveChatComposerResourceSelection(
-        editor.value!,
-        event.key === 'ArrowLeft' ? -1 : 1,
-      )
+      && editor.value
     ) {
-      event.preventDefault()
-      return true
+      const direction = event.key === 'ArrowLeft' ? -1 as const : 1 as const
+      const move = event.ctrlKey || event.metaKey ? skipChatComposerResourceSelection : moveChatComposerResourceSelection
+      if (move(editor.value, direction)) {
+        event.preventDefault()
+        return true
+      }
     }
 
-    if (event.key === 'Enter' && event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && event.shiftKey) {
       event.preventDefault()
       editor.value?.chain().focus().setHardBreak().scrollIntoView().run()
       return true
@@ -374,11 +401,12 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
   watch(options.chineseInputTriggers, refreshActiveTrigger)
 
   function refreshActiveTrigger() {
+    if (isComposing.value || reedit.current)
+      return
     const currentEditor = editor.value
     if (
       !currentEditor
       || options.isSending.value
-      || isComposing
       || !currentEditor.isFocused
       || !currentEditor.state.selection.empty
     ) {
@@ -397,7 +425,7 @@ export function useChatComposerEditor(options: ChatComposerEditorOptions) {
     pasteIssue.value = issue
   }
 
-  return { contentJSON, editor, imageLabels, serializedContent, pasteIssueMessage, showAttachmentIssue, addResourceQuote, historyPastePending: historyPaste.pending }
+  return { contentJSON, editor, imageLabels, isComposing, serializedContent, pasteIssueMessage, showAttachmentIssue, addResourceQuote, historyPastePending: historyPaste.pending }
 }
 
 function resolveComposerContent(

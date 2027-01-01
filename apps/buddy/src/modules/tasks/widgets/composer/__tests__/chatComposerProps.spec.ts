@@ -55,6 +55,40 @@ function resource(resourceId: string): ComposerResourceView {
   }
 }
 
+function modelWithTools(toolCalling: boolean): LocalRuntimeModelOption {
+  return {
+    available: true,
+    type: 'chat',
+    sourceType: 'chat',
+    typeOverride: null,
+    catalogMatch: 'not_applicable',
+    catalog: { source: null, selection: null, candidates: [] },
+    metadataKnown: true,
+    capabilityOverrides: null,
+    fileInputMimeTypes: [],
+    sourceCapabilities: { image: false, reasoningOptions: ['off'] },
+    api: 'openai-completions',
+    capabilities: ['text'],
+    contextWindow: 128_000,
+    displayName: toolCalling ? 'Tools' : 'Text only',
+    enabled: true,
+    hasParameterOverride: false,
+    lastSeenAt: null,
+    maxTokens: 4_096,
+    modelId: toolCalling ? 'tools' : 'text-only',
+    overrideContextWindow: null,
+    overrideMaxTokens: null,
+    providerId: 'fixture',
+    reasoningOptions: [],
+    serviceTiers: [],
+    source: 'builtin',
+    sourceContextWindow: 128_000,
+    sourceMaxTokens: 4_096,
+    sourceParametersUpdated: false,
+    toolCalling,
+  }
+}
+
 async function mountComposer() {
   const props = shallowReactive<DesktopChatComposerProps>({
     pasteTextAsAttachment: true,
@@ -120,7 +154,7 @@ async function mountComposer() {
 }
 
 describe('chat composer prop updates', () => {
-  it('adapts original tab selection to the single-select @ picker, requires a task and gates non-tool models inline', async () => {
+  it('offers web pages from the top tab without the bottom-right button, requires a task first and attaches only the chosen tab', async () => {
     const flow = await mountComposer()
     flow.props.composerContent = createChatComposerContentFromText('Read @')
     flow.props.draft = 'Read @'
@@ -128,16 +162,12 @@ describe('chat composer prop updates', () => {
     const input = flow.root.querySelector<HTMLElement>('[data-lexora-composer]')!
     input.focus()
     await nextTick()
-    const optionButtons = () => Array.from(flow.root.querySelectorAll<HTMLButtonElement>('[role="option"]'))
-    expect(optionButtons().some(button => button.textContent?.includes('原标签页'))).toBe(false)
-    await vi.waitFor(() => expect(flow.root.querySelector('.desktop-chat-composer__browser-pages')).toBeTruthy())
-    const footerPagesButton = flow.root.querySelector<HTMLButtonElement>('.desktop-chat-composer__browser-pages')!
-    expect(footerPagesButton.textContent?.trim()).toBe('网页')
-    footerPagesButton.click()
+    expect(flow.root.querySelector('.desktop-chat-composer__browser-pages')).toBeNull()
+    const tab = flow.root.querySelector<HTMLButtonElement>('[role="tab"][aria-label="网页"]')!
+    expect(tab).toBeTruthy()
+    tab.click()
     await nextTick()
-    expect(flow.root.querySelector('[role="tab"]')).toBeNull()
     expect(flow.root.textContent).toContain('先发送一条消息建立任务')
-
     const discoverForUser = vi.fn<NonNullable<DesktopChatComposerProps['browserMentions']>['api']['discoverForUser']>().mockResolvedValue([{
       browser: { source: 'builtin', instanceId: 'builtin', generation: 0, capabilities: ['read'] },
       tabId: 'tabcdef012345',
@@ -149,53 +179,22 @@ describe('chat composer prop updates', () => {
     flow.props.browserMentions = { conversationId: 'task', preferredSource: 'builtin', api: { discoverForUser, areReferencesCurrent: async () => true, discardReferences } }
     await nextTick()
     expect(discoverForUser).not.toHaveBeenCalled()
-    const browserSource = optionButtons().find(button => button.textContent?.includes('内置浏览器'))!
-    expect(browserSource).toBeTruthy()
-    browserSource.click()
-    await vi.waitFor(() => expect(optionButtons().some(button => button.textContent?.includes('Visible tab'))).toBe(true))
-    const pageOption = optionButtons().find(button => button.textContent?.includes('Visible tab'))!
-    expect(pageOption.textContent).toContain('https://example.test')
+    const option = () => flow.root.querySelector<HTMLButtonElement>('[role="option"]')!
+    expect(option().textContent).toContain('内置浏览器')
+    option().click()
+    await nextTick()
+    await nextTick()
+    expect(option().textContent).toContain('Visible tab')
+    expect(option().textContent).toContain('https://example.test')
     expect(flow.props.composerContent.attrs?.resourceQuotes).toBeFalsy()
-    pageOption.click()
+    option().click()
     await nextTick()
     expect(input.textContent).toContain('@Visible tab')
     expect(flow.props.composerContent.attrs?.resourceQuotes).toHaveLength(1)
-    expect(flow.root.querySelector('[role="listbox"]')).toBeNull()
-    expect(flow.root.querySelector('[role="alert"]')).toBeNull()
+    expect(flow.root.querySelector('[role="tab"][aria-label="网页"]')).toBeNull()
 
-    const toolLessModel: LocalRuntimeModelOption = {
-      available: true,
-      type: 'chat',
-      sourceType: 'chat',
-      typeOverride: null,
-      catalogMatch: 'not_applicable',
-      catalog: { source: null, selection: null, candidates: [] },
-      metadataKnown: true,
-      capabilityOverrides: null,
-      fileInputMimeTypes: [],
-      sourceCapabilities: { image: false, reasoningOptions: ['off'] },
-      api: 'openai-completions',
-      capabilities: ['text'],
-      contextWindow: 128_000,
-      displayName: 'Text only',
-      enabled: true,
-      hasParameterOverride: false,
-      lastSeenAt: null,
-      maxTokens: 4_096,
-      modelId: 'text-only',
-      overrideContextWindow: null,
-      overrideMaxTokens: null,
-      providerId: 'fixture',
-      reasoningOptions: [],
-      serviceTiers: [],
-      source: 'builtin',
-      sourceContextWindow: 128_000,
-      sourceMaxTokens: 4_096,
-      sourceParametersUpdated: false,
-      toolCalling: false,
-    }
-    flow.props.selectedModel = toolLessModel
-    flow.props.selectedModelId = toolLessModel.modelId
+    flow.props.selectedModel = modelWithTools(false)
+    flow.props.selectedModelId = 'text-only'
     await nextTick()
     expect(flow.root.querySelector('[role="alert"]')?.textContent).toContain('使用原标签页需要模型支持工具调用')
 
@@ -205,6 +204,24 @@ describe('chat composer prop updates', () => {
     expect(flow.props.composerContent.attrs?.resourceQuotes).toBeFalsy()
     expect(flow.root.querySelector('[role="alert"]')).toBeNull()
     expect(discardReferences).toHaveBeenCalledWith('task', ['document'])
+  })
+
+  it('switches the @web quick entry to the top pages category without opening a nested mode', async () => {
+    const flow = await mountComposer()
+    flow.props.composerContent = createChatComposerContentFromText('@web')
+    flow.props.draft = '@web'
+    await nextTick()
+    const input = flow.root.querySelector<HTMLElement>('[data-lexora-composer]')!
+    input.focus()
+    flow.root.querySelector('.desktop-chat-composer__prosemirror')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+    await nextTick()
+    const entry = Array.from(flow.root.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(button => button.textContent?.includes('原标签页'))!
+    expect(entry).toBeTruthy()
+    expect(flow.root.querySelector('.desktop-chat-composer__browser-pages')).toBeNull()
+    entry.click()
+    await nextTick()
+    expect(flow.root.querySelector<HTMLButtonElement>('[role="tab"][aria-label="网页"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(flow.root.textContent).toContain('先发送一条消息建立任务')
   })
 
   it('disables Stop immediately and only spins after 300 ms of continuous stopping', async () => {

@@ -15,7 +15,7 @@ interface BrowserRow {
 }
 
 function option(value: string, label: string, description: string | null): ChatPromptContextOption {
-  return { kind: 'browser', category: 'browser', value, label, description, path: null }
+  return { kind: 'browser', value, label, description, path: null }
 }
 
 export function useBrowserMentions(options: {

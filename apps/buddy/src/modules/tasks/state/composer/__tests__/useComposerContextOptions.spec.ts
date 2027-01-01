@@ -1,5 +1,6 @@
 import type { LocalChatApi } from '@buddy-electron/shared/localChatApi'
 import type { BuddyComposerSourceList, BuddyComposerSourceListResponse } from '@buddy-shared/conversation/composerResource'
+import type { MentionTab } from '../../../model/composer/mentionTypeFilter'
 import type { ChatComposerContextOptions, ChatComposerSessionScope, ChatPromptContextOption } from '@/modules/prompt-input'
 import { deferred } from '@buddy-tests/deferred'
 import { describe, expect, it, vi } from 'vitest'
@@ -79,7 +80,7 @@ function filterHarness(overrides: {
   return { activeBranchId, activeConversationId, draftId, spaceId, listSources, listBuddies, listSkills, sessionOptions, listContextOptions, scope }
 }
 
-function searchSession(tab: 'all' | 'files' | 'actors' | 'sessions' | 'quotes', onProgress: (value: ChatComposerContextOptions) => void = () => {}) {
+function searchSession(tab: MentionTab, onProgress: (value: ChatComposerContextOptions) => void = () => {}) {
   const controller = new AbortController()
   return {
     controller,
@@ -155,10 +156,10 @@ describe('composer type filtering and pagination', () => {
   it('applies entryKind filtering without fetching actors or sessions even without a search session', async () => {
     const h = filterHarness()
     try {
-      const result = await h.listContextOptions('src', true, undefined, 'directory')
+      const result = await h.listContextOptions('current', true, undefined, 'file')
       expect(h.listSources).toHaveBeenCalledTimes(3)
       for (const [input] of h.listSources.mock.calls)
-        expect(input).toMatchObject({ query: 'src', deepSearch: true, entryKind: 'directory', searchSession: undefined })
+        expect(input).toMatchObject({ query: 'current', deepSearch: true, entryKind: 'file', searchSession: undefined })
       expect(h.listSources.mock.calls.map(([input]) => input.section)).toEqual(['directory', 'history', 'artifacts'])
       expect(h.listBuddies).not.toHaveBeenCalled()
       expect(h.sessionOptions).not.toHaveBeenCalled()
@@ -197,10 +198,10 @@ describe('composer type filtering and pagination', () => {
     finally { h.scope.stop() }
   })
 
-  it('skips backend candidates entirely on the local-only quotes tab', async () => {
+  it.each(['quotes', 'pages'] as const)('skips unrelated candidate requests on the %s tab', async (tab) => {
     const onProgress = vi.fn()
     const h = filterHarness()
-    const { search } = searchSession('quotes', onProgress)
+    const { search } = searchSession(tab, onProgress)
     try {
       const result = await h.listContextOptions('', false, undefined, undefined, search)
       expect(result).toEqual({ files: [], skills: [] })

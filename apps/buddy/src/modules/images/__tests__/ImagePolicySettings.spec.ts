@@ -124,7 +124,8 @@ describe('image policy settings for generation', () => {
     await ui.clickMode('按需')
     expect(ui.policy.value).toEqual({ mode: 'auto', target: alphaTarget, fallbacks: [betaTarget, gammaTarget] })
     expect(ui.label()).toBe('默认模型')
-    expect(ui.description()).toContain('默认按列表顺序生图')
+    expect(ui.description()).toContain('默认按列表顺序尝试，成功后即停止')
+    expect(ui.description()).toContain('在对话中指定模型')
     expect(ui.description()).toContain('列表外')
     expect(ui.description()).toContain('其他服务商')
     expect(ui.error()).toBeUndefined()
@@ -157,7 +158,7 @@ describe('image policy settings for generation', () => {
   it('allows an empty auto list with a concise hint and keeps native round-trips non-destructive', async () => {
     const ui = mountPolicy({ mode: 'auto', target: null, fallbacks: [] }, { operation: 'generate' })
     expect(ui.label()).toBe('默认模型')
-    expect(ui.description()).toBe('未设置默认顺序。AI 会从所有可用的生图模型中选择，你也可以直接点名。')
+    expect(ui.description()).toBe('未设置默认模型时，AI 会从所有可用的生图模型中选择。你也可以在对话中指定模型。')
     expect(ui.error()).toBeUndefined()
     expect(ui.trigger()?.textContent).toContain('可选')
 
@@ -179,7 +180,7 @@ describe('image policy settings for generation', () => {
     await ui.clickMode('按需')
     expect(ui.policy.value).toEqual({ mode: 'auto', target: alphaTarget, fallbacks: [] })
     expect(ui.label()).toBe('默认模型')
-    expect(ui.description()).toContain('默认按列表顺序生图')
+    expect(ui.description()).toContain('默认按列表顺序尝试')
     expect(ui.error()).toBeUndefined()
   })
 
@@ -193,7 +194,7 @@ describe('image policy settings for generation', () => {
     ui.action(ui.clearLabel())!.click()
     await nextTick()
     expect(ui.policy.value).toEqual({ mode: 'auto', target: null, fallbacks: [] })
-    expect(ui.description()).toBe('No default order set. AI will choose from all available image generation models, or you can name one directly.')
+    expect(ui.description()).toBe('With no defaults set, AI chooses from all available image models. You can also specify a model in chat.')
     expect(ui.error()).toBeUndefined()
 
     await ui.clickMode('Selected')

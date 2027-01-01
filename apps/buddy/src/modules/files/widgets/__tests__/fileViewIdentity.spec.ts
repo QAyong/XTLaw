@@ -306,7 +306,7 @@ describe('file view semantic identity', () => {
 })
 
 describe('file editor auto-save controls', () => {
-  it('shows the compact control only in edit mode and preserves its shared setting across modes', async () => {
+  it('shares the auto-save setting across Markdown and source editing', async () => {
     const f = await mount({ autoSave: true, visible: true, duplicate: true })
     await vi.waitFor(() => expect(document.querySelectorAll('[role="switch"]')).toHaveLength(2))
     const switches = () => [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')]
@@ -321,12 +321,9 @@ describe('file editor auto-save controls', () => {
     first.click()
     await nextTick()
     expect(switches().map(value => value.getAttribute('aria-checked'))).toEqual(['false', 'false'])
-    for (const mode of ['preview']) {
-      f.controller.updateView(f.id, { state: { mode } })
-      await nextTick()
-      expect(switches()).toHaveLength(0)
-      expect(f.element.querySelector('.file-editor__auto-save')).toBeNull()
-    }
+    f.controller.updateView(f.id, { state: { mode: 'preview' } })
+    await nextTick()
+    expect(switches().map(value => value.getAttribute('aria-checked'))).toEqual(['false', 'false'])
     // Legacy `source` resolves to Monaco source (`edit`) for writable Markdown, where auto-save applies.
     f.controller.updateView(f.id, { state: { mode: 'source' } })
     await nextTick()
@@ -367,7 +364,7 @@ describe('file editor auto-save controls', () => {
     }
   })
 
-  it('keeps toolbar controls stable during auto save and the subsequent file refresh', async () => {
+  it.each(['edit', 'preview'] as const)('keeps save feedback in the toolbar during auto save and refresh in %s', async (mode) => {
     const target = resource('first.md')
     const original = { text: 'first.md', etag: 'version' }
     const updated = { text: 'edited', etag: 'saved-version' }
@@ -380,25 +377,38 @@ describe('file editor auto-save controls', () => {
     })
     const f = await mount({ autoSave: true, readDocument, save })
     await vi.waitFor(() => expect(f.editors).toHaveLength(1))
+    f.controller.updateView(f.id, { state: { mode } })
+    await nextTick()
     const toggle = f.element.querySelector<HTMLButtonElement>('[role="switch"]')!
     const manualSave = [...f.element.querySelectorAll<HTMLButtonElement>('header button')].find(button => button.getAttribute('aria-label') === 'Save')!
-    const status = () => f.element.querySelector('footer [role="status"]')?.textContent
+    function checkLayout() {
+      expect(f.element.querySelector('footer, .file-editor__save-notice')).toBeNull()
+      expect(f.element.querySelector('[role="switch"]')).toBe(toggle)
+      expect(f.element.querySelector('header button[aria-label="Save"]')).toBe(manualSave)
+    }
+    checkLayout()
+    expect(manualSave.disabled).toBe(true)
 
     vi.useFakeTimers()
     try {
       f.copies.edit(target, updated.text)
       await nextTick()
+      checkLayout()
+      expect(manualSave.querySelector('.file-editor__save-dot')).not.toBeNull()
       expect(manualSave.disabled).toBe(false)
       await vi.advanceTimersByTimeAsync(1000)
       expect(save).toHaveBeenCalledTimes(1)
       expect(manualSave.disabled).toBe(true)
-      expect(manualSave.hasAttribute('data-loading')).toBe(false)
-      expect(status()).toBe('Saving · UTF-8')
+      checkLayout()
+      expect(manualSave.getAttribute('aria-busy')).toBe('true')
+      expect(manualSave.getAttribute('aria-description')).toBe('Saving · UTF-8')
 
       pendingSave.resolve()
       await vi.advanceTimersByTimeAsync(0)
       expect(manualSave.disabled).toBe(true)
-      expect(status()).toBe('Saved · UTF-8')
+      checkLayout()
+      expect(manualSave.getAttribute('aria-description')).toBe('Saved · UTF-8')
+      expect(manualSave.querySelector('.file-editor__save-dot')).toBeNull()
 
       const refreshing = f.copies.refresh(target)
       await nextTick()
@@ -407,6 +417,8 @@ describe('file editor auto-save controls', () => {
       expect(toggle.getAttribute('aria-checked')).toBe('true')
       pendingRead.resolve(updated)
       await refreshing
+      await nextTick()
+      checkLayout()
     }
     finally {
       pendingSave.resolve()
@@ -418,7 +430,7 @@ describe('file editor auto-save controls', () => {
   it('shows recovery feedback and explicitly saves before resuming auto save', async () => {
     const save = vi.fn<WorkingCopyProvider['save']>(async (_, value) => ({ status: 'saved', document: value }))
     const f = await mount({ autoSave: true, visible: true, recovered: true, save })
-    await vi.waitFor(() => expect(f.element.textContent).toContain('Unsaved changes recovered'))
+    await vi.waitFor(() => expect(f.element.querySelector('.file-editor__save-notice')?.textContent).toContain('Unsaved changes recovered'))
     expect(save).not.toHaveBeenCalled()
     const resume = [...f.element.querySelectorAll('button')].find(value => value.textContent === 'Save and resume auto save')!
     resume.click()
@@ -439,13 +451,32 @@ describe('file editor auto-save controls', () => {
     f.copies.edit(resource('first.md'), 'changed')
     await f.autoSave!.retry(resource('first.md'))
     await nextTick()
-    expect(f.element.textContent).toContain('Auto save failed')
+    expect(f.element.querySelector('.file-editor__save-notice')?.textContent).toContain('Save failed')
     expect(f.element.textContent).not.toContain('View failed to load')
     fail = false
     const retry = [...f.element.querySelectorAll('button')].find(value => value.textContent === 'Retry')!
     retry.click()
     await vi.waitFor(() => expect(f.copies.dirty(resource('first.md'))).toBe(false))
-    expect(f.element.textContent).not.toContain('Auto save failed')
+    expect(f.element.querySelector('.file-editor__save-notice')).toBeNull()
+  })
+
+  it('lets Markdown users retry a manual save without the auto-save service', async () => {
+    const save = vi.fn<WorkingCopyProvider['save']>(async (_, value) => ({ status: 'saved', document: value }))
+      .mockRejectedValueOnce(new Error('DISK_UNAVAILABLE'))
+    const f = await mount({ save })
+    await vi.waitFor(() => expect(f.editors).toHaveLength(1))
+    f.controller.updateView(f.id, { state: { mode: 'preview' } })
+    const target = resource('first.md')
+    f.copies.edit(target, 'draft')
+    await f.copies.save(target)
+    await nextTick()
+    expect(f.element.querySelector('footer')).toBeNull()
+    expect(f.element.querySelector('.file-editor__save-notice')?.textContent).toContain('Save failed')
+    const retry = f.element.querySelector<HTMLButtonElement>('.file-editor__save-notice button')!
+    retry.click()
+    await vi.waitFor(() => expect(f.copies.dirty(target)).toBe(false))
+    expect(f.element.querySelector('.file-editor__save-notice')).toBeNull()
+    expect(save).toHaveBeenCalledTimes(2)
   })
 
   it('does not show an auto-save switch for a read-only preview', async () => {

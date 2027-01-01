@@ -86,14 +86,35 @@ const saveStatusText = computed(() => {
     case 'waiting': return labels.value.autoSaveWaiting
     case 'saving': return labels.value.saving
     case 'saving-dirty': return labels.value.savingDirty
-    case 'failed': return labels.value.autoSaveFailed
+    case 'failed': return labels.value.saveFailed
     case 'conflict': return labels.value.autoSaveConflict
     case 'recovered': return labels.value.autoSaveRecovered
     case 'blocked': return labels.value.autoSaveBlocked
     case 'paused': return labels.value.autoSavePaused
-    default: return copy.value?.dirty ? labels.value.dirty : labels.value.saved
+    default:
+      if (copy.value?.saving)
+        return labels.value.saving
+      if (copy.value?.error === 'FILE_SAVE_FAILED' && copy.value.dirty)
+        return labels.value.saveFailed
+      return copy.value?.dirty ? labels.value.dirty : labels.value.saved
   }
 })
+const saveHint = computed(() => `${saveStatusText.value} · UTF-8`)
+const saveNotice = computed<'failed' | 'recovered' | null>(() => {
+  if (copy.value?.conflict)
+    return null
+  if (autoSave && autoSaveStatus.value === 'recovered')
+    return 'recovered'
+  if (autoSaveStatus.value === 'failed' || (copy.value?.error === 'FILE_SAVE_FAILED' && !!copy.value.dirty))
+    return 'failed'
+  return null
+})
+function retrySave() {
+  if (autoSave)
+    void autoSave.retry(props.view.resource)
+  else
+    void copies.save(props.view.resource)
+}
 const opening = useFileOpening()
 const target = computed(() => requireFileTarget(props.view.resource.data))
 const imageResolver = computed(() => fileImageResolver(target.value))
@@ -124,6 +145,7 @@ const mode = computed({
     controller.updateView(props.view.id, { state: { ...props.view.state, mode: value } })
   },
 })
+const saveControlsVisible = computed(() => mode.value === 'edit' || (mode.value === 'preview' && markdownSourceMode.value && !previewRenderer.value))
 function onMarkdownEdit(markdown: string) {
   if (typeof markdown !== 'string' || !editableMarkdown.value)
     return
@@ -342,11 +364,11 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
       <DesktopDocumentToolbar v-model="mode" :name="String(view.resource.data.path)" :modes="modes" :markdown-source="markdownSourceMode" :language="language" :embedded="!!toolbarHost" :searchable="searchable" :search-open="find.open.value" @toggle-search="find.toggle()">
         <template #actions>
           <WorkbenchMenu target="resource.actions" :values="{ 'resource.scheme': view.resource.scheme }" :capture="captureResource" />
-          <div v-if="autoSave && mode === 'edit'" class="file-editor__auto-save" :title="labels.autoSaveHint">
+          <div v-if="autoSave && saveControlsVisible" class="file-editor__auto-save" :title="labels.autoSaveHint">
             <span :id="autoSaveLabelId">{{ labels.autoSave }}</span>
             <NSwitch v-model:value="autoSaveEnabled" class="file-editor__auto-save-switch" size="small" :round="false" :theme-overrides="autoSaveSwitchTheme" :disabled="!copy?.etag" :aria-labelledby="autoSaveLabelId" />
           </div>
-          <DesktopFileAction v-if="mode === 'edit' || copy?.dirty" class="file-editor__save" :icon="Save20Regular" :size="18" :label="labels.save" :hint="saveStatusText" :disabled="!copy || copy.loading || copy.saving || copy.blocked || !!copy.conflict || !copy.dirty" @click="copies.save(view.resource)">
+          <DesktopFileAction v-if="saveControlsVisible || copy?.dirty" class="file-editor__save" :icon="Save20Regular" :size="18" :label="labels.save" :hint="saveHint" :loading="!!copy?.saving" :disabled="!copy || copy.loading || copy.saving || copy.blocked || !!copy.conflict || !copy.dirty" :aria-busy="!!copy?.saving" :aria-description="saveHint" @click="copies.save(view.resource)">
             <span v-if="copy?.dirty && !copy.saving" class="file-editor__save-dot" aria-hidden="true" />
           </DesktopFileAction>
         </template>
@@ -383,17 +405,17 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
         </template>
       </DesktopDocumentContent>
     </div>
-    <footer v-if="mode === 'edit' || copy?.dirty || copy?.saving || copy?.error === 'FILE_SAVE_FAILED'" class="file-editor__status">
-      <span role="status">{{ saveStatusText }} · UTF-8</span>
-      <NButton v-if="autoSave && (autoSaveStatus === 'failed' || autoSaveStatus === 'recovered')" size="tiny" secondary :loading="copy?.saving" :disabled="copy?.loading || copy?.blocked || !!copy?.conflict" @click="autoSave.retry(view.resource)">
-        {{ autoSaveStatus === 'recovered' ? autoSaveEnabled ? labels.autoSaveResume : labels.save : labels.retry }}
+    <div v-if="saveNotice" class="file-editor__save-notice" :role="saveNotice === 'failed' ? 'alert' : 'status'">
+      <span class="file-editor__save-notice-text">{{ saveNotice === 'recovered' ? labels.autoSaveRecovered : labels.saveFailed }}</span>
+      <NButton class="file-editor__save-notice-action" size="tiny" secondary :loading="copy?.saving" :disabled="!copy || copy.loading || copy.blocked || !!copy.conflict || !copy.etag" @click="retrySave">
+        {{ saveNotice === 'recovered' ? autoSaveEnabled ? labels.autoSaveResume : labels.save : labels.retry }}
       </NButton>
-    </footer>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.file-editor { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; }
+.file-editor { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; }
 .file-editor__document { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
 .file-editor__conflict button, .file-editor__error button { padding: 3px 7px; background: var(--buddy-state-hover); border: 1px solid var(--buddy-border-subtle); border-radius: 4px; color: var(--buddy-text-secondary); cursor: pointer; }
 .file-editor__monaco { flex: 1; min-height: 0; }
@@ -403,6 +425,7 @@ onScopeDispose(controller.configuration.subscribe(() => editor?.updateOptions({ 
 .file-editor__auto-save-switch { height: 22px; }
 .file-editor__save { position: relative; }
 .file-editor__save-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--buddy-accent-solid); pointer-events: none; }
-.file-editor__status { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 3px 12px; color: var(--buddy-text-secondary); border-top: 1px solid var(--buddy-border-subtle); font-size: 10px; }
-.file-editor__status span { overflow-wrap: anywhere; }
+.file-editor__save-notice { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; max-width: min(420px, calc(100% - 24px)); align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--buddy-border-subtle); border-radius: 6px; background: var(--buddy-surface-raised); box-shadow: 0 8px 24px rgb(32 37 34 / 16%); color: var(--buddy-text-secondary); font-size: 11px; line-height: 1.4; }
+.file-editor__save-notice-text { overflow-wrap: anywhere; }
+.file-editor__save-notice-action { flex: none; }
 </style>

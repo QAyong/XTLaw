@@ -91,6 +91,7 @@ export function createOutputPresentationExtension(
             ? 'Use lexora_output_present only for exact Linux files the user should receive. Each file is transferred as an independent snapshot; present it again after edits. Never transfer credentials or supporting files.'
             : 'After creating or updating user-facing deliverables with file or shell tools, call lexora_output_present with the exact files or directories the user should receive.',
           'Use the output card by default. If the user asks to see an image inline, or its placement helps explain the text, use the image’s returned `inlineRef` as the Markdown image destination instead of its file path.',
+          'For side-by-side image comparisons, use a Markdown table with descriptive column headings. Keep sequential images in separate paragraphs with their explanations.',
           ...linux
             ? []
             : [

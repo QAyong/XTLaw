@@ -269,6 +269,30 @@ test('unbinding a directory preserves the open image and published replies witho
   })
 })
 
+test('assistant images fit the chat viewport without merging paragraphs or enlarging small images', async ({ buddy }) => {
+  await withArtifactPreview(buddy, {
+    label: 'chat-image-size',
+    markdown: '![Large](large.png)\n\n![Small](small.png)',
+    async prepare(directory) {
+      await fs.copyFile(new URL('../../../apps/buddy/resources/brand/lexora-avatar.png', import.meta.url), path.join(directory, 'large.png'))
+      await fs.writeFile(path.join(directory, 'small.png'), original)
+      return ['large.png', 'small.png']
+    },
+  }, async ({ page }) => {
+    const large = page.locator('img[alt="Large"]')
+    const small = page.locator('img[alt="Small"]')
+    await expect.poll(() => large.evaluate(image => image.naturalHeight)).toBeGreaterThan(400)
+    await expect.poll(() => small.evaluate(image => image.naturalWidth)).toBe(80)
+    const limit = await page.evaluate(() => Math.min(window.innerHeight / 2, 400))
+    const first = await large.boundingBox()
+    const second = await small.boundingBox()
+    expect(first.height).toBeCloseTo(limit, 0)
+    expect(first.width).toBeCloseTo(first.height, 0)
+    expect(second).toMatchObject({ width: 80, height: 48 })
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height)
+  })
+})
+
 test('a chat image temporarily hides the local HTML view without moving or reloading it', async ({ buddy }) => {
   await withArtifactPreview(buddy, {
     label: 'image-over-browser',

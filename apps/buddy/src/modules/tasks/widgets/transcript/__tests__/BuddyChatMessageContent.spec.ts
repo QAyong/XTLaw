@@ -27,11 +27,14 @@ describe('buddyChatMessageContent', () => {
     expect(document.querySelector('a, strong')).toBeNull()
   })
 
-  it('only enables grouped image layout in assistant replies', async () => {
-    const text = '![a](https://example.com/a.png)\n\n![b](https://example.com/b.png)'
+  it('keeps separate image paragraphs and explicit comparison columns in assistant Markdown', async () => {
+    const before = '![Before](lexora-file://media/?path=before.png)'
+    const after = '![After](lexora-file://media/?path=after.png)'
+    const text = `${before}\n\n${after}\n\n| Original | Revised |\n| --- | --- |\n| ${before} | ${after} |`
     const reply = parseHtml(await renderMessage('assistant', text))
-    expect(reply.querySelectorAll('.assistant-image-layout .paragraph-node')).toHaveLength(1)
-    expect(await renderMessage('user', text)).not.toContain('assistant-image-layout')
+
+    expect([...reply.querySelectorAll('p')].map(p => p.querySelector('img')?.alt)).toEqual(['Before', 'After'])
+    expect([...reply.querySelectorAll('td')].map(cell => cell.querySelector('img')?.alt)).toEqual(['Before', 'After'])
   })
 
   it('renders assistant Markdown links and substitutes alt text for remote HTML images', async () => {
